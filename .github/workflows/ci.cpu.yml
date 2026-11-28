@@ -394,7 +394,9 @@ jobs:
           toolset: ${{ matrix.toolset }}
 
       - name: Install sccache
-        uses: Mozilla-Actions/sccache-action@v0.0.9
+        # The repo's action allowlist only admits specific commits of this
+        # action, not tags. This is the merge of the v0.0.11 release.
+        uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
       - if: github.repository_owner == 'NVIDIA'
         name: Get AWS credentials for sccache bucket
