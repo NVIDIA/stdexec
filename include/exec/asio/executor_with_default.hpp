@@ -20,6 +20,8 @@
 
 #include <exec/asio/asio_config.hpp>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::asio
 {
 
@@ -35,3 +37,5 @@ namespace experimental::execution::asio
 }  // namespace experimental::execution::asio
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

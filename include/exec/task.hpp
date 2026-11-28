@@ -35,6 +35,8 @@
 #  include "at_coroutine_exit.hpp"
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wundefined-inline")
 
@@ -739,3 +741,5 @@ namespace STDEXEC
 }  // namespace STDEXEC
 
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

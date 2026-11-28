@@ -25,9 +25,13 @@
 #  error The NVIDIA schedulers and utilities require CUDA support
 #endif
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution::_strm
 {
   using namespace STDEXEC;
 }  // namespace nv::execution::_strm
 
 namespace nvexec = nv::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

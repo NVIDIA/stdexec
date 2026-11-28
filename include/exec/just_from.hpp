@@ -19,6 +19,8 @@
 #include "../stdexec/execution.hpp"
 #include "completion_behavior.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct AN_ERROR_COMPLETION_MUST_HAVE_EXACTLY_ONE_ERROR_ARGUMENT;
@@ -291,3 +293,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

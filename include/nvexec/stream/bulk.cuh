@@ -27,8 +27,7 @@
 #include "adaptor.cuh"
 #include "common.cuh"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 #if defined(STDEXEC_CLANGD_INVOKED) && STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION()
 // clangd doesn't understand CUDA's new/delete operators
@@ -321,4 +320,4 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::bulk_t>
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

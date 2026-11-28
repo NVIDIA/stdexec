@@ -31,8 +31,9 @@
 #include <type_traits>
 #include <utility>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
 namespace nv::execution::_strm
@@ -539,3 +540,5 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::when_all_t>
 namespace nvexec = nv::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../../stdexec/__detail/__epilogue.hpp"

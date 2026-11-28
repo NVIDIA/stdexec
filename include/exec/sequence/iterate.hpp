@@ -44,6 +44,8 @@ import stdexec;
 #  include "../sequence_senders.hpp"
 #  include "../trampoline_scheduler.hpp"
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   namespace __iterate
@@ -371,4 +373,6 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

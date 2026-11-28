@@ -21,6 +21,8 @@
 #include <sys/mman.h>
 #include <utility>
 
+#include "../../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   inline memory_mapped_region::memory_mapped_region(void* __ptr, std::size_t __size) noexcept
@@ -78,3 +80,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../../../stdexec/__detail/__epilogue.hpp"

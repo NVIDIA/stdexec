@@ -24,6 +24,8 @@
 
 #include <utility>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution::detail
 {
   struct cuda_event
@@ -67,3 +69,5 @@ namespace nv::execution::detail
 }  // namespace nv::execution::detail
 
 namespace nvexec = nv::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

@@ -28,9 +28,10 @@
 #include "adaptor.cuh"
 #include "common.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
 
 namespace nv::execution
 {
@@ -150,3 +151,5 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::launch_t>
 namespace nvexec = nv::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../../stdexec/__detail/__epilogue.hpp"

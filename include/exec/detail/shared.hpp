@@ -39,6 +39,8 @@
 #include <type_traits>  // IWYU pragma: keep
 #include <utility>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 ////////////////////////////////////////////////////////////////////////////////
 // shared components of split and ensure_started
 //
@@ -1027,3 +1029,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::__shared::__sender_tag<_Tag>> : exec::__shared::__algo<_Tag>
   {};
 }  // namespace STDEXEC
+
+#include "../../stdexec/__detail/__epilogue.hpp"

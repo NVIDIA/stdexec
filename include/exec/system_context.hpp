@@ -28,6 +28,8 @@
     "The header <exec/system_context.hpp> is deprecated. Please include <stdexec/execution.hpp> instead."
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   using parallel_scheduler
@@ -41,3 +43,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

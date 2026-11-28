@@ -32,6 +32,8 @@ import stdexec;
 #    include <random>
 #  endif
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_MODULE_EXPORT
 namespace experimental::execution
 {
@@ -97,4 +99,6 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

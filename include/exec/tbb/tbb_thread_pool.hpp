@@ -21,6 +21,8 @@
 
 #include "../thread_pool_base.hpp"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::tbb
 {
   class tbb_thread_pool : public exec::thread_pool_base<tbb_thread_pool>
@@ -60,3 +62,5 @@ namespace experimental::execution::tbb
 }  // namespace experimental::execution::tbb
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

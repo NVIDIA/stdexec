@@ -23,6 +23,8 @@
 #include "completion_signatures.hpp"
 #include "sender_for.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct unless_stop_requested_t;
@@ -93,3 +95,5 @@ namespace STDEXEC
     : ::exec::_unless_stop_requested::_algo
   {};
 }  // namespace STDEXEC
+
+#include "../stdexec/__detail/__epilogue.hpp"

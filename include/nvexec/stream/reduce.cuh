@@ -34,6 +34,8 @@
 #include "adaptor.cuh"
 #include "common.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
@@ -197,3 +199,5 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::reduce_t>
 namespace nvexec = nv::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../../stdexec/__detail/__epilogue.hpp"

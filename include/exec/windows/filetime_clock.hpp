@@ -20,6 +20,8 @@
 
 #include <windows.h>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::__win32
 {
 
@@ -162,3 +164,5 @@ namespace experimental::execution::__win32
 }  // namespace experimental::execution::__win32
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

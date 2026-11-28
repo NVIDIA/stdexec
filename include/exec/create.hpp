@@ -18,6 +18,8 @@
 #include "../stdexec/__detail/__meta.hpp"
 #include "../stdexec/execution.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   namespace __create
@@ -113,3 +115,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

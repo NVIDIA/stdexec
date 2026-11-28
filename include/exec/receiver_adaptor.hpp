@@ -17,8 +17,12 @@
 
 #include "../stdexec/__detail/__receiver_adaptor.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   template <class _Derived, class _Base = STDEXEC::__adaptors::__not_a_receiver>
   using receiver_adaptor = STDEXEC::__receiver_adaptor<_Derived, _Base>;
 }  // namespace experimental::execution
+
+#include "../stdexec/__detail/__epilogue.hpp"

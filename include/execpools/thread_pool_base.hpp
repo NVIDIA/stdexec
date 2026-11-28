@@ -29,6 +29,8 @@
 
 #include "../exec/thread_pool_base.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace execpools
 {
   template <class DerivedPoolType>
@@ -36,3 +38,5 @@ namespace execpools
     [[deprecated("execpools::thread_pool_base has been renamed to "
                  "exec::thread_pool_base")]] = exec::thread_pool_base<DerivedPoolType>;
 }  // namespace execpools
+
+#include "../stdexec/__detail/__epilogue.hpp"

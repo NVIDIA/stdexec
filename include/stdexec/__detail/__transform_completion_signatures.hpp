@@ -28,7 +28,6 @@ import stdexec;
 // include these after __execution_fwd.hpp
 #  include "../functional.hpp"
 #  include "__completion_signatures.hpp"
-#  include "__completion_signatures_of.hpp"
 #  include "__concepts.hpp"
 #  include "__debug.hpp"  // IWYU pragma: keep
 #  include "__gather_completion_signatures.hpp"

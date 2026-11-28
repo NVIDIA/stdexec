@@ -48,6 +48,8 @@ STDEXEC_PRAGMA_IGNORE_GNU("-Warray-bounds")
 extern "C" void _mm_pause();
 #  endif
 
+#  include "__detail/__prologue.hpp"
+
 namespace STDEXEC::__stok
 {
   inline void __pause()
@@ -648,4 +650,7 @@ namespace STDEXEC
 }  // namespace STDEXEC
 
 STDEXEC_PRAGMA_POP()
+
+#  include "__detail/__epilogue.hpp"
+
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

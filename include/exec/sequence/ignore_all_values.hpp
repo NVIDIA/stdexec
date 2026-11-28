@@ -28,6 +28,8 @@
 
 #include "../../stdexec/__detail/__atomic.hpp"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   template <class _Variant, class _Type, class... _Args>
@@ -382,3 +384,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::ignore_all_values_t> : exec::__ignore_all_values::__algo
   {};
 }  // namespace STDEXEC
+
+#include "../../stdexec/__detail/__epilogue.hpp"

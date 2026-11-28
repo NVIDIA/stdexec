@@ -53,6 +53,8 @@ import stdexec;
 #      endif
 #    endif
 
+#    include "__detail/__prologue.hpp"
+
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
@@ -350,6 +352,8 @@ namespace STDEXEC
 #    endif  // !defined(STDEXEC_MSVC_CORO_DESTROY_BUG_WORKAROUND)
 
 }  // namespace STDEXEC
+
+#    include "__detail/__epilogue.hpp"
 
 #  endif  // !STDEXEC_NO_STDCPP_COROUTINES()
 #endif    // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

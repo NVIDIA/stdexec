@@ -25,6 +25,8 @@
 #include "adaptor.cuh"
 #include "common.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution
 {
   namespace _strm
@@ -112,3 +114,5 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::schedule_from_t>
 {};
 
 namespace nvexec = nv::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

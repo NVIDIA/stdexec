@@ -16,6 +16,8 @@
  */
 #pragma once
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   class safe_file_descriptor
@@ -47,5 +49,7 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"
 
 #include "detail/safe_file_descriptor.hpp"

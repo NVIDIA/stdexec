@@ -48,6 +48,8 @@ import stdexec;
 #  include <version>
 #endif
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::asio
 {
 
@@ -647,3 +649,5 @@ namespace ASIOEXEC_ASIO_NAMESPACE
 }  // namespace ASIOEXEC_ASIO_NAMESPACE
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

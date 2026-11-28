@@ -38,6 +38,8 @@
 #include <cstring>
 #include <memory>
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 // This file defines function<Signature, ...>, a type-erased sender intended
 // for ABI-stable asynchronous API boundaries, including virtual member
 // functions. Like a task coroutine, it represents an asynchronous function from
@@ -1473,3 +1475,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

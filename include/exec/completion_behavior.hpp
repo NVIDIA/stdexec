@@ -20,6 +20,8 @@
 // include these after __execution_fwd.hpp
 #include "../stdexec/__detail/__completion_behavior.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct completion_behavior
@@ -71,3 +73,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

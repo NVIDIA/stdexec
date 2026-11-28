@@ -42,6 +42,8 @@ import stdexec;
 #  endif
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::__timed_scheduler_fallback
 {
   using namespace STDEXEC;
@@ -354,3 +356,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

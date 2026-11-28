@@ -28,8 +28,7 @@
 
 #include "common.cuh"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 // The pieces that the stream algorithms with one child share. (They are facade algorithms;
 // see stream_algorithm in common.cuh.)
@@ -204,4 +203,4 @@ namespace nv::execution::_strm
   }
 }  // namespace nv::execution::_strm
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

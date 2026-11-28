@@ -65,6 +65,8 @@ import stdexec;
 #  include <dispatch/dispatch.h>
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct libdispatch_queue;
@@ -624,3 +626,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"
