@@ -340,7 +340,9 @@ jobs:
       - run: echo "CI (CPU) success"
 
   build-cpu-windows:
-    runs-on: windows-2022
+    # NVIDIA's self-hosted Windows runners are only available to this repo;
+    # forks fall back to a GitHub-hosted runner (nvbench does the same).
+    runs-on: ${{ github.repository == 'NVIDIA/stdexec' && 'windows-amd64-cpu16' || 'windows-2022' }}
     name: ${{ matrix.name }}
     permissions:
       id-token: write # This is required for configure-aws-credentials
