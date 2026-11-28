@@ -176,15 +176,21 @@ namespace STDEXEC
       using __attach_t =
         __facade::__attach_child_t<__algo, _Sender, _Idx, __receiver_t<_Idx>, _Subscribing...>;
 
-      // The operation of the _Idx-th sender
+      // The operation of the _Idx-th sender. (A class template rather than an alias: MSVC
+      // 14.52 substitutes an alias template used in the pattern of a pack expansion over
+      // _Is, __op_t<_Is>..., before expanding it, and then fails to forward the resulting
+      // arguments through __minvoke_if_c with error C3546.)
       template <std::size_t _Idx>
-      using __op_t = __facade::__child_op_t<__algo,
-                                            _Sender,
-                                            _Idx,
-                                            __seq_state,
-                                            __sender_t<_Idx>,
-                                            __receiver_t<_Idx>,
-                                            _Subscribing...>;
+      struct __op
+      {
+        using __t = __facade::__child_op_t<__algo,
+                                           _Sender,
+                                           _Idx,
+                                           __seq_state,
+                                           __sender_t<_Idx>,
+                                           __receiver_t<_Idx>,
+                                           _Subscribing...>;
+      };
 
       // Can making the operation of the _Idx-th sender throw?
       template <std::size_t _Idx>
@@ -274,7 +280,7 @@ namespace STDEXEC
       // they would be connected to archetypes.)
       struct __ops_lazy
       {
-        using __t = __variant<__op_t<_Is>...>;
+        using __t = __variant<typename __op<_Is>::__t...>;
       };
       static consteval auto __walking() noexcept -> bool
       {
