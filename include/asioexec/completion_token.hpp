@@ -30,6 +30,8 @@
 
 #include "../exec/asio/completion_token.hpp"  // IWYU pragma: export
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace asioexec
 {
   using completion_token_t [[deprecated("asioexec::completion_token_t is deprecated. Please use "
@@ -42,3 +44,5 @@ namespace asioexec
                                                               "instead.")]]
   = exec::asio::completion_token;
 }  // namespace asioexec
+
+#include "../stdexec/__detail/__epilogue.hpp"

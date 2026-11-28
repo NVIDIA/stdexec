@@ -56,6 +56,8 @@ import stdexec;
 #include "sequence/iterate.hpp"
 #include "thread_pool_base.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_EDG(is_constant_evaluated_in_nonconstexpr_context)
 
@@ -1258,3 +1260,5 @@ STDEXEC_MODULE_EXPORT
 namespace exec = experimental::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

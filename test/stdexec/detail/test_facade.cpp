@@ -455,7 +455,11 @@ namespace
 
   // A handler that finds its inputs ill-typed reports a type error, and the sender is not
   // well-formed.
-  static_assert(!is_well_formed_v<decltype(t_then(t_just(1), [](std::string) { return 0; }))>);
+  constexpr auto fn = [](std::string)
+  {
+    return 0;
+  };
+  static_assert(!is_well_formed_v<decltype(t_then(t_just(1), fn))>);
 
   //////////////////////////////////////////////////////////////////////////////////////////
   // 1. Completion signatures fall out of the code.

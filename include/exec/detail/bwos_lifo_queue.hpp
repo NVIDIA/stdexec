@@ -83,6 +83,8 @@ import stdexec;
  * - Block synchronization via head_/steal_tail_ swaps and acquire/release ordering
  */
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_MODULE_EXPORT
 namespace experimental::execution::bwos
 {
@@ -715,4 +717,6 @@ namespace experimental::execution::bwos
 }  // namespace experimental::execution::bwos
 
 namespace exec = experimental::execution;
+
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

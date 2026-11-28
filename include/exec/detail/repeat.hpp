@@ -24,6 +24,8 @@
 #include <exception>
 #include <type_traits>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 // The repeating algorithms (repeat_n, repeat_until, and repeat) are facade algorithms (see
 // __sender_facade.hpp) that share what is here. Each iteration bounces on a trampoline
 // scheduler, so that iterations that complete synchronously do not overflow the stack,
@@ -351,3 +353,5 @@ namespace experimental::execution::__repeat
     }
   };
 }  // namespace experimental::execution::__repeat
+
+#include "../../stdexec/__detail/__epilogue.hpp"

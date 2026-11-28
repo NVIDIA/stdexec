@@ -114,8 +114,8 @@ set_target_properties(
              MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 target_include_directories(common_test_settings
                            INTERFACE "${CMAKE_CURRENT_LIST_DIR}")
-target_compile_definitions(
-  common_test_settings INTERFACE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
+target_compile_definitions(common_test_settings
+                           INTERFACE $<$<PLATFORM_ID:Windows>:NOMINMAX>)
 target_compile_options(
   common_test_settings
   INTERFACE
@@ -131,7 +131,9 @@ target_compile_options(
     -Wno-gnu-line-marker
     -Wno-unused-function
     -Wno-unused-template
-    -Wno-c2y-extensions>)
+    -Wno-c2y-extensions>
+    $<$<CXX_COMPILER_ID:NVHPC>:--diag_suppress=is_constant_evaluated_in_nonconstexpr_context>
+)
 target_link_libraries(common_test_settings
                       INTERFACE $<TARGET_NAME_IF_EXISTS:TBB::tbb>)
 
@@ -262,44 +264,44 @@ if(NOT STDEXEC_BUILD_MODULES)
     stdexec/algos/adaptors/test_when_all_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_let_error_fail1 SOURCE stdexec/algos/adaptors/test_let_error_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_let_error_fail1 SOURCE
+    stdexec/algos/adaptors/test_let_error_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_let_stopped_fail1 SOURCE stdexec/algos/adaptors/test_let_stopped_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_let_stopped_fail1 SOURCE
+    stdexec/algos/adaptors/test_let_stopped_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_let_value_fail2 SOURCE stdexec/algos/adaptors/test_let_value_fail2.cpp
-    LIBRARIES stdexec)
+    NAME test_let_value_fail2 SOURCE
+    stdexec/algos/adaptors/test_let_value_fail2.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_starts_on_fail1 SOURCE stdexec/algos/adaptors/test_starts_on_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_starts_on_fail1 SOURCE
+    stdexec/algos/adaptors/test_starts_on_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_continues_on_fail1 SOURCE stdexec/algos/adaptors/test_continues_on_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_continues_on_fail1 SOURCE
+    stdexec/algos/adaptors/test_continues_on_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_into_variant_fail1 SOURCE stdexec/algos/adaptors/test_into_variant_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_into_variant_fail1 SOURCE
+    stdexec/algos/adaptors/test_into_variant_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_upon_stopped_fail1 SOURCE stdexec/algos/adaptors/test_upon_stopped_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_upon_stopped_fail1 SOURCE
+    stdexec/algos/adaptors/test_upon_stopped_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_upon_error_fail1 SOURCE stdexec/algos/adaptors/test_upon_error_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_upon_error_fail1 SOURCE
+    stdexec/algos/adaptors/test_upon_error_fail1.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
     NAME test_bulk_fail1 SOURCE stdexec/algos/adaptors/test_bulk_fail1.cpp
     LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
-    NAME test_read_env_fail1 SOURCE stdexec/algos/factories/test_read_env_fail1.cpp
-    LIBRARIES stdexec)
+    NAME test_read_env_fail1 SOURCE
+    stdexec/algos/factories/test_read_env_fail1.cpp LIBRARIES stdexec)
 
   # With STDEXEC_ENABLE_EXTRA_TYPE_CHECKING, connect reports a sender that
   # completes with a result it did not declare as a deprecation warning. When
@@ -311,8 +313,8 @@ if(NOT STDEXEC_BUILD_MODULES)
     stdexec_add_build_failure_test(
       NAME test_connect_fail1 SOURCE stdexec/cpos/test_connect_fail1.cpp
       LIBRARIES stdexec)
-    set_target_properties(test_connect_fail1
-                          PROPERTIES CXX_COMPILER_LAUNCHER "")
+    set_target_properties(test_connect_fail1 PROPERTIES CXX_COMPILER_LAUNCHER
+                                                        "")
     target_compile_definitions(test_connect_fail1
                                PRIVATE STDEXEC_ENABLE_EXTRA_TYPE_CHECKING)
     target_compile_options(test_connect_fail1

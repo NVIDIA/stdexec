@@ -21,6 +21,8 @@
 #include "../stdexec/__detail/__type_traits.hpp"
 #include "../stdexec/__detail/__utility.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   //! A forwarding query for a "frame allocator", to be used for dynamically
@@ -54,3 +56,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

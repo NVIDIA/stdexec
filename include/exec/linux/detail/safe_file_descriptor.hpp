@@ -21,6 +21,8 @@
 #include <unistd.h>
 #include <utility>
 
+#include "../../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   inline safe_file_descriptor::safe_file_descriptor(int __fd) noexcept
@@ -76,3 +78,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../../../stdexec/__detail/__epilogue.hpp"

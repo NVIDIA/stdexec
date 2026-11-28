@@ -42,6 +42,8 @@
 #include "stream/upon_stopped.cuh"         // IWYU pragma: export
 #include "stream/when_all.cuh"             // IWYU pragma: export
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution
 {
   namespace _strm
@@ -195,3 +197,5 @@ namespace nv::execution
 }  // namespace nv::execution
 
 namespace nvexec = nv::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

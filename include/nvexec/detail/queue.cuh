@@ -27,6 +27,8 @@
 #include "memory.cuh"
 #include "throw_on_cuda_error.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution::_strm::queue
 {
   struct task_base
@@ -157,3 +159,5 @@ namespace nv::execution::_strm::queue
 }  // namespace nv::execution::_strm::queue
 
 namespace nvexec = nv::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

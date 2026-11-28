@@ -61,6 +61,8 @@ import stdexec;
 #include "sender_for.hpp"
 #include "sequence_senders.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct CANNOT_DISPATCH_BULK_ALGORITHM_TO_THE_POOL_SCHEDULER;
@@ -1082,3 +1084,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

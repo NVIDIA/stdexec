@@ -22,8 +22,7 @@
 
 #include "stream_context.cuh"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution
 {
@@ -232,4 +231,4 @@ namespace nv::execution
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../stdexec/__detail/__epilogue.hpp"

@@ -18,6 +18,8 @@
 #include "../stdexec/execution.hpp"
 #include "exec/completion_signatures.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct _CANNOT_RESCHEDULE_
@@ -106,3 +108,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

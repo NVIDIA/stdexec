@@ -20,6 +20,8 @@
 
 #include <exception>
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct fork_join_t;
@@ -541,3 +543,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::fork_join_t> : exec::_fork_join::_algo
   {};
 }  // namespace STDEXEC
+
+#include "../stdexec/__detail/__epilogue.hpp"

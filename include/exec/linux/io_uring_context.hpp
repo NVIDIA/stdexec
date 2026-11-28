@@ -57,6 +57,8 @@
 
 #    include <cstring>
 
+#    include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   namespace __io_uring
@@ -1399,6 +1401,8 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#    include "../../stdexec/__detail/__epilogue.hpp"
 
 #  endif  // if __has_include(<linux/verison.h>)
 #endif    // if __has_include(<linux/io_uring.h>)

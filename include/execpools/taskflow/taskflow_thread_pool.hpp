@@ -28,6 +28,8 @@
 
 #include "../../exec/taskflow/taskflow_thread_pool.hpp"  // IWYU pragma: export
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace execpools
 {
 
@@ -36,3 +38,5 @@ namespace execpools
     "exec::taskflow::taskflow_thread_pool instead.")]] = exec::taskflow::taskflow_thread_pool;
 
 }  // namespace execpools
+
+#include "../../stdexec/__detail/__epilogue.hpp"

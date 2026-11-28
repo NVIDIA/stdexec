@@ -22,6 +22,8 @@
 
 #include <memory>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wdeprecated-declarations")
 STDEXEC_PRAGMA_IGNORE_MSVC(4996)  // warning C4996: 'function': was declared deprecated
@@ -84,4 +86,5 @@ STDEXEC_PRAGMA_POP()
 
 namespace exec = experimental::execution;
 
+#include "../../stdexec/__detail/__epilogue.hpp"
 #endif

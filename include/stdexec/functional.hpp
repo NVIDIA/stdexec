@@ -38,6 +38,8 @@ import stdexec;
 #    define STDEXEC_COMPOSED_NO_UNIQUE_ADDRESS STDEXEC_ATTRIBUTE(no_unique_address)
 #  endif
 
+#  include "__detail/__prologue.hpp"
+
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
@@ -497,6 +499,8 @@ namespace STDEXEC
     return __flipped{static_cast<_Fn &&>(__fn)};
   }
 }  // namespace STDEXEC
+
+#  include "__detail/__epilogue.hpp"
 
 #  undef STDEXEC_COMPOSED_NO_UNIQUE_ADDRESS
 

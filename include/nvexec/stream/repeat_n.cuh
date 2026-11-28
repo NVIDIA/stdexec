@@ -29,8 +29,7 @@
 #include <exception>
 #include <utility>
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution::_strm
 {
@@ -374,4 +373,4 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::repeat_n_t>
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

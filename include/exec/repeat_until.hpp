@@ -24,6 +24,8 @@
 #include <exception>
 #include <type_traits>
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct repeat_t;
@@ -205,3 +207,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::repeat_t> : exec::__repeat::__forever_algo
   {};
 }  // namespace STDEXEC
+
+#include "../stdexec/__detail/__epilogue.hpp"

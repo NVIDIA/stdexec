@@ -18,6 +18,8 @@
 #include "../stdexec/execution.hpp"
 #include "completion_signatures.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   namespace _into_tuple
@@ -109,3 +111,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::into_tuple_t> : exec::_into_tuple::_algo
   {};
 }  // namespace STDEXEC
+
+#include "../stdexec/__detail/__epilogue.hpp"
