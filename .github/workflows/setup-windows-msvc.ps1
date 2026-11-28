@@ -16,7 +16,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$channel = @{ "2022" = "17"; "2026" = "18" }[$VsYear]
+# aka.ms names the channels differently: VS 2022's is "17/release", VS 2026's "18/stable".
+# (An unknown channel redirects to a web page, not an error, so the download is checked below.)
+$channel = @{ "2022" = "17/release"; "2026" = "18/stable" }[$VsYear]
 
 # Just what the build needs: the compiler and libraries, a Windows SDK, the ASan runtime
 # (the Windows job builds with /fsanitize=address), and the CMake and Ninja that come with
@@ -35,8 +37,11 @@ if ($ToolsetComponent) {
 $installer = Join-Path $env:RUNNER_TEMP "vs_buildtools.exe"
 Write-Host "::group::Installing the Visual Studio $VsYear Build Tools"
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
-curl.exe -fSL --retry 3 --retry-all-errors -o $installer "https://aka.ms/vs/$channel/release/vs_buildtools.exe"
+curl.exe -fSL --retry 3 --retry-all-errors -o $installer "https://aka.ms/vs/$channel/vs_buildtools.exe"
 if ($LASTEXITCODE -ne 0) { throw "Failed to download vs_buildtools.exe (exit $LASTEXITCODE)" }
+# Windows executables start with "MZ"; anything else is an error page.
+$magic = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($installer)[0..1])
+if ($magic -ne "MZ") { throw "https://aka.ms/vs/$channel/vs_buildtools.exe did not download an executable" }
 Write-Host ("Downloaded the bootstrapper in {0:n0}s" -f $sw.Elapsed.TotalSeconds)
 
 $arguments = @("--quiet", "--wait", "--norestart", "--nocache", "--installPath", $InstallPath)
