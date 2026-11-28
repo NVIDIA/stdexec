@@ -355,12 +355,14 @@ jobs:
       matrix:
         include:
           # The Visual Studio Build Tools are installed on the runner by
-          # setup-windows-msvc.ps1. The 14.43 toolset is a side-by-side one of VS 2022;
-          # "latest" is whatever the VS 2026 Build Tools ship.
+          # setup-windows-msvc.ps1, along with a pinned side-by-side toolset: 14.43 from
+          # the VS 2022 Build Tools, 14.50 from the VS 2026 ones. VS 2026's default
+          # toolset (14.52) is newer than 14.50 and currently fails to compile stdexec
+          # (error C3546 on __minvoke_if_c with an empty pack in __sender_facade.hpp).
           - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc 14.43, Debug)",    vs: "2022", toolset: "14.43", toolset_component: "Microsoft.VisualStudio.Component.VC.14.43.17.13.x86.x64" }
           - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc 14.43, Release)",  vs: "2022", toolset: "14.43", toolset_component: "Microsoft.VisualStudio.Component.VC.14.43.17.13.x86.x64" }
-          - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc latest, Debug)",   vs: "2026", toolset: "",      toolset_component: "" }
-          - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc latest, Release)", vs: "2026", toolset: "",      toolset_component: "" }
+          - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc 14.50, Debug)",    vs: "2026", toolset: "14.50", toolset_component: "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64" }
+          - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc 14.50, Release)",  vs: "2026", toolset: "14.50", toolset_component: "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64" }
           #- { compiler: "clang++",  build: "Debug",   name: "CPU (Windows) (clang, Debug)" }
           #- { compiler: "clang++",  build: "Release", name: "CPU (Windows) (clang, Release)" }
           #- { compiler: "clang-cl", build: "Debug",   name: "CPU (Windows) (clang-cl, Debug)" }
