@@ -49,11 +49,24 @@ namespace STDEXEC
   // [exec.into.variant]
   namespace __into_variant
   {
+#  if STDEXEC_NVHPC()
     // A variant of decayed tuples of the child's values, one for each of its value
     // completions
+    // (A struct, not an alias template: nvc++ fails to deduce the return type of __get_state
+    // when it names the alias.)
+    template <class _Completions>
+    struct __variant_of
+    {
+      using __t = __value_types_t<_Completions, __qq<__decayed_std_tuple>, __qq<__std_variant>>;
+    };
+
+    template <class _Completions>
+    using __variant_of_t = __variant_of<_Completions>::__t;
+#  else
     template <class _Completions>
     using __variant_of_t =
       __value_types_t<_Completions, __qq<__decayed_std_tuple>, __qq<__std_variant>>;
+#  endif
 
     template <class _Receiver, class _Variant>
     struct __state
