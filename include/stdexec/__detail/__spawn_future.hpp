@@ -29,6 +29,7 @@ import stdexec;
 #  include "../stop_token.hpp"
 #  include "__atomic.hpp"
 #  include "__concepts.hpp"
+#  include "__just.hpp"
 #  include "__receivers.hpp"
 #  include "__scope.hpp"
 #  include "__scope_concepts.hpp"
@@ -953,45 +954,49 @@ namespace STDEXEC
     template <sender _Sender, scope_token _Token, class _Env>
     auto __impl(_Sender&& __sndr, _Token __tkn, _Env&& __env) const
     {
-      using __alloc_t = decltype(__spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
-      using __senv_t  = decltype(__spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
+      using __senv_t = decltype(__spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
 
       if constexpr (!sender_in<_Sender, __senv_t>)
       {
         __diagnose_sender_concept_failure<_Sender, __senv_t>();
+        // dummy return value to silence follow-on errors
+        return STDEXEC::just();
       }
-
-      using __spawn_future_state_t =
-        __spawn_future::__spawn_future_state<__alloc_t, _Token, _Sender, __senv_t>;
-
-      using __traits =
-        std::allocator_traits<__alloc_t>::template rebind_traits<__spawn_future_state_t>;
-      typename __traits::allocator_type __alloc(
-        __spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
-
-      auto* __op = __traits::allocate(__alloc, 1);
-
-      __scope_guard __guard{[&]() noexcept { __traits::deallocate(__alloc, __op, 1); }};
-
-      __traits::construct(__alloc,
-                          __op,
-                          __alloc,
-                          static_cast<_Sender&&>(__sndr),
-                          static_cast<_Token&&>(__tkn),
-                          __spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
-
-      __guard.__dismiss();
-
-      struct __abandoner
+      else
       {
-        void operator()(__spawn_future_state_t* __p) const noexcept
-        {
-          __p->__abandon();
-        }
-      };
+        using __alloc_t = decltype(__spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
+        using __spawn_future_state_t =
+          __spawn_future::__spawn_future_state<__alloc_t, _Token, _Sender, __senv_t>;
 
-      return __facade::__sender{spawn_future_t(),
-                                std::unique_ptr<__spawn_future_state_t, __abandoner>(__op)};
+        using __traits =
+          std::allocator_traits<__alloc_t>::template rebind_traits<__spawn_future_state_t>;
+        typename __traits::allocator_type __alloc(
+          __spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
+
+        auto* __op = __traits::allocate(__alloc, 1);
+
+        __scope_guard __guard{[&]() noexcept { __traits::deallocate(__alloc, __op, 1); }};
+
+        __traits::construct(__alloc,
+                            __op,
+                            __alloc,
+                            static_cast<_Sender&&>(__sndr),
+                            static_cast<_Token&&>(__tkn),
+                            __spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
+
+        __guard.__dismiss();
+
+        struct __abandoner
+        {
+          void operator()(__spawn_future_state_t* __p) const noexcept
+          {
+            __p->__abandon();
+          }
+        };
+
+        return __facade::__sender{spawn_future_t(),
+                                  std::unique_ptr<__spawn_future_state_t, __abandoner>(__op)};
+      }
     }
   };
 
