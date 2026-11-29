@@ -65,7 +65,7 @@ int main() {
 - **Composable algorithms**: `then`, `let_value`, `when_all`, `bulk`, `split`, `transfer`, `upon_*`, ...
 - **Structured concurrency primitives**: `async_scope`, `task`, `finally`, `when_any`, `repeat_n`, ...
 - **Pluggable schedulers**: system parallel scheduler, static thread pool, Linux `io_uring` context, NVIDIA GPU contexts, your own.
-- **GPU offload** via `nvexec` schedulers (`nvc++` compiler).
+- **GPU offload** via `nvexec` schedulers (`nvc++` or `nvcc` compiler).
 - **Coroutine interop**: senders are awaitable; awaitables are senders.
 - **Generic extensions** (`<exec/...>`) for primitives not (yet) in the standard.
 
@@ -77,12 +77,10 @@ int main() {
 | Clang | 16 | |
 | MSVC | 14.43 | |
 | Xcode (Apple Clang) | 16 | |
-| nvc++ | 26.5 | required for [GPU support](#gpu-support) |
+| nvc++ | 26.5 | for [GPU support](#gpu-support) |
+| nvcc | 13.5 | for [GPU support](#gpu-support); tested with GCC 15 as the host compiler |
 
 Requires `-std=c++20` or later.
-
-> [!NOTE]
-> `stdexec` does not yet support NVIDIA's `nvcc` compiler.
 
 ## Installation
 
@@ -149,7 +147,7 @@ target_link_libraries(example PRIVATE STDEXEC::stdexec)
 
 ## GPU support
 
-`stdexec` ships GPU schedulers in [`<nvexec/...>`](include/nvexec/) for use with `nvc++ -stdpar=gpu`:
+`stdexec` ships GPU schedulers in [`<nvexec/...>`](include/nvexec/) for use with `nvc++ -stdpar=gpu` or `nvcc`:
 
 | Scheduler | Header | Description |
 |---|---|---|
@@ -157,6 +155,8 @@ target_link_libraries(example PRIVATE STDEXEC::stdexec)
 | `nvexec::multi_gpu_stream_scheduler` | [`<nvexec/multi_gpu_context.cuh>`](include/nvexec/multi_gpu_context.cuh) | Multi-GPU scheduler across all visible devices. |
 
 Live example: <https://godbolt.org/z/h7rh5qGhj>
+
+With `nvcc`, compile with `--expt-relaxed-constexpr --extended-lambda` (the CMake target `STDEXEC::nvexec` adds them), and make the lambdas you pass to algorithms in a sender chain that runs on the GPU `__host__ __device__`: `nvcc` can't put any other lambda's type into a kernel's template arguments.
 
 ## Examples gallery
 
