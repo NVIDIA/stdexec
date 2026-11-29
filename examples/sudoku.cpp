@@ -25,7 +25,7 @@
 #include <bit>
 #include <cassert>
 #include <chrono>
-#include <format>
+#include <iomanip>
 #include <iostream>
 #include <memory>
 #include <string_view>
@@ -156,16 +156,16 @@ class board
     {
       for (size_t col = 0; col < board_dim; ++col)
       {
-        std::cout << std::format(" {}", get_cell_at(row, col).solved_element);
+        std::cout << ' ' << get_cell_at(row, col).solved_element;
         if (col == 2 || col == 5)
         {
-          std::cout << std::format(" |");
+          std::cout << " |";
         }
       }
       std::cout << '\n';
       if (row == 2 || row == 5)
       {
-        std::cout << std::format(" ---------------------\n");
+        std::cout << " ---------------------\n";
       }
     }
   }
@@ -178,22 +178,22 @@ class board
       {
         if (get_cell_at(row, col).solved_element != 0)
         {
-          std::cout << std::format(" {:4d} ", get_cell_at(row, col).solved_element);
+          std::cout << ' ' << std::setw(4) << get_cell_at(row, col).solved_element << ' ';
         }
         else
         {
-          std::cout << std::format(" [{:4}]", get_cell_at(row, col).potential_set);
+          std::cout << " [" << std::setw(4) << get_cell_at(row, col).potential_set << ']';
         }
         if (col == 2 || col == 5)
         {
-          std::cout << std::format(" |");
+          std::cout << " |";
         }
       }
       std::cout << '\n';
       if (row == 2 || row == 5)
       {
-        std::cout << std::format(" ----------------------------------------------------------------"
-                                 "--\n");
+        std::cout << " ----------------------------------------------------------------"
+                     "--\n";
       }
     }
   }
@@ -444,7 +444,7 @@ void spawn_partial_solve(solve_context          context,
           ++context.stats.tasks;
           partial_solve(context, std::move(board_to_solve), first_potential_set);
         })
-      | stdexec::upon_error([](auto) noexcept -> void { }),  // no-op, just swallow errors
+      | stdexec::upon_error([](auto) noexcept -> void {}),  // no-op, just swallow errors
     context.scope.get_token());
 }
 
@@ -461,7 +461,7 @@ solve_result solve(stdexec::parallel_scheduler scheduler,
   {
     if (options.verbose)
     {
-      std::cout << std::format("\nCancelled \n\n");
+      std::cout << "\nCancelled \n\n";
     }
   };
   stdexec::inplace_stop_token::template callback_type<decltype(cancelled)> callback(
@@ -469,11 +469,11 @@ solve_result solve(stdexec::parallel_scheduler scheduler,
     cancelled);
   stdexec::simple_counting_scope scope;
   solve_context                  context = {
-    .scheduler   = scheduler,
-    .scope       = scope,
-    .stop_source = stop_source,
-    .stats       = stats,
-    .options     = options,
+                     .scheduler   = scheduler,
+                     .scope       = scope,
+                     .stop_source = stop_source,
+                     .stats       = stats,
+                     .options     = options,
   };
   spawn_partial_solve(context, std::move(start_board), 0);
   stdexec::sync_wait(scope.join());
@@ -505,7 +505,7 @@ int main(int argc, char *argv[])
     }
     else
     {
-      std::cout << std::format("Unrecognized argument: -> {}", arg);
+      std::cout << "Unrecognized argument: -> " << arg;
     }
   }
 
@@ -521,20 +521,17 @@ int main(int argc, char *argv[])
     {
       if (run_options.find_one)
       {
-        std::cout
-          << std::format("Sudoku: Time for first solution using {:5} tasks with {:5} "
-                         "races: {:9.6f}s\n",
-                         result.tasks,
-                         result.races,
-                         std::chrono::duration_cast<double_seconds_t>(result.elapsed).count());
+        std::cout << "Sudoku: Time for first solution using " << std::setw(5) << result.tasks
+                  << " tasks with " << std::setw(5) << result.races << " races: " << std::fixed
+                  << std::setprecision(6) << std::setw(9)
+                  << std::chrono::duration_cast<double_seconds_t>(result.elapsed).count() << "s\n";
       }
       else
       {
-        std::cout
-          << std::format("Sudoku: Time for all {:6} solutions using {:7} tasks: {:9.6f}s\n",
-                         result.solutions,
-                         result.tasks,
-                         std::chrono::duration_cast<double_seconds_t>(result.elapsed).count());
+        std::cout << "Sudoku: Time for all " << std::setw(6) << result.solutions
+                  << " solutions using " << std::setw(7) << result.tasks << " tasks: " << std::fixed
+                  << std::setprecision(6) << std::setw(9)
+                  << std::chrono::duration_cast<double_seconds_t>(result.elapsed).count() << "s\n";
       }
     }
   };
