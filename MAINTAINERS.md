@@ -103,6 +103,7 @@ These algorithms use the facade, and are good examples:
 | `exec::repeat_n`, `exec::repeat_until`, `exec::repeat` | `exec/detail/repeat.hpp` | loops |
 | `exec::split`, `exec::ensure_started` | `exec/detail/shared.hpp` | a shared operation; a sender that describes another |
 | `exec::when_any` | `exec/when_any.hpp` | several children, the first to complete wins; saved results |
+| `exec::transform_each` | `exec/sequence/transform_each.hpp` | a sequence sender that changes its item source's items; it cannot be connected |
 
 ### The shape of an algorithm
 
@@ -463,7 +464,11 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__dispatch_source` | `void`, the domain of the value completions | `transform_sender` should look for customizations in the domain of another completion | `let_value`, `exec::repeat_n` |
 | `__empty_channel_source<Tag>` | `void`, no attributes for a channel that never completes | the algorithm reports attributes for a channel on which nothing completes, as the standard's `SCHED-ATTRS` does | `continues_on`, `starts_on` |
 | `__item_source<Sender>` | `void` | one child's items are the algorithm's items, which makes the sender a sequence sender when that child is one | |
-| `__subscribe(key, state, sndr, rcvr)` | transforms the sender, then subscribes it | the item source must be subscribed in a different way | |
+| `__subscribe(key, state, sndr, rcvr)` | transforms the sender, then subscribes it | the item source must be subscribed in a different way | `exec::transform_each` (`exec::subscribe`) |
+| `__always_sequence` | `false` | the sender is a sequence sender even though its item source is not (a plain sender is subscribed by sending its completion as its only item) | `exec::transform_each` |
+| `__next(key, state, rcvr, item)` | forwards the item to `rcvr.set_next`, unchanged | the algorithm changes the items of its item source. The item types it reports must agree: see `__get_item_types` | `exec::transform_each` |
+| `__get_item_types<Sender, Env...>()` (opt-in) | the item source's items, in the environment it sees | the algorithm changes the items (see `__next`). It returns what `exec::get_item_types` does, and is found before the item source's | `exec::transform_each` |
+| `__supports_connect` | `true` | the sender can only be subscribed, as connecting it would skip what it does to the items | `exec::transform_each` |
 | `__get_completion_signatures<Sender, Env...>()` (opt-in) | the signatures that the walk derives | the signatures cannot be derived, and only as a last resort. Constrain the hook to the senders it is for | `on`, `when_all_with_variant`, `__sequence` |
 | `__get_attrs(sndr)` (opt-in) | the attributes that the facade derives | the same, for the attributes | `on`, `__sequence`, `starts_on` |
 | `__retags_facade_senders` (a domain, opt-in) | not set | a domain customizes facade algorithms by re-tagging their senders, so that the facade answers completion queries as the re-tagged sender would | nvexec's `stream_domain` |

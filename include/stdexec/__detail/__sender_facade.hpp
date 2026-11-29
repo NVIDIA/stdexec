@@ -477,19 +477,12 @@ namespace STDEXEC
     };
 
     // The type of a state's receiver, computed only when _Item is known. (A receiver's state
-    // can be incomplete when its type is: the state can hold an operation connected to it.)
+    // can be incomplete when its type is: the state can hold an operation connected to it.
+    // An algorithm whose state is then incomplete specializes this.)
     template <class _State, class _Item>
     struct __state_receiver
     {
       using __t = decltype(_State::__rcvr_);
-    };
-
-    // Does a receiver of the facade forward _Item to _Receiver, the receiver of the algorithm's
-    // operation? It does if _Receiver accepts it, which it does when the algorithm's sender is
-    // subscribed. (Only the item source is subscribed then, so only it sends items.)
-    template <class _Receiver, class _Item>
-    concept __forwards_items = requires(_Receiver &__rcvr, _Item &&__item) {
-      __rcvr.set_next(static_cast<_Item &&>(__item));
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
@@ -537,15 +530,17 @@ namespace STDEXEC
         (void) _Algo::__complete(_Key(), *__state_, set_stopped_t());
       }
 
-      // Forwards the items of the item source of a subscribed sender (see __forwards_items)
+      // Passes the items of the item source of a subscribed sender to the algorithm's __next
       template <class _Item, class _Rcvr = __state_receiver<_State, _Item>::__t>
-        requires __forwards_items<_Rcvr, _Item>
       STDEXEC_ATTRIBUTE(always_inline)
-      constexpr auto set_next(_Item &&__item) & noexcept(
-        noexcept(__declval<_Rcvr &>().set_next(__declval<_Item>())))
-        -> decltype(__declval<_Rcvr &>().set_next(__declval<_Item>()))
+      constexpr auto set_next(_Item &&__item) & noexcept(noexcept(
+        _Algo::__next(_Key(), __declval<_State &>(), __declval<_Rcvr &>(), __declval<_Item>())))
+        -> decltype(_Algo::__next(_Key(),
+                                  __declval<_State &>(),
+                                  __declval<_Rcvr &>(),
+                                  __declval<_Item>()))
       {
-        return __state_->__rcvr_.set_next(static_cast<_Item &&>(__item));
+        return _Algo::__next(_Key(), *__state_, __state_->__rcvr_, static_cast<_Item &&>(__item));
       }
 
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
@@ -597,15 +592,17 @@ namespace STDEXEC
         (void) _Algo::__complete(_Key(), *__state_, set_stopped_t());
       }
 
-      // Forwards the items of the item source of a subscribed sender (see __forwards_items)
+      // Passes the items of the item source of a subscribed sender to the algorithm's __next
       template <class _Item, class _Rcvr = __state_receiver<_State, _Item>::__t>
-        requires __forwards_items<_Rcvr, _Item>
       STDEXEC_ATTRIBUTE(always_inline)
-      auto set_next(_Item &&__item) & noexcept(
-        noexcept(__declval<_Rcvr &>().set_next(__declval<_Item>())))
-        -> decltype(__declval<_Rcvr &>().set_next(__declval<_Item>()))
+      auto set_next(_Item &&__item) & noexcept(noexcept(
+        _Algo::__next(_Key(), __declval<_State &>(), __declval<_Rcvr &>(), __declval<_Item>())))
+        -> decltype(_Algo::__next(_Key(),
+                                  __declval<_State &>(),
+                                  __declval<_Rcvr &>(),
+                                  __declval<_Item>()))
       {
-        return __state_->__rcvr_.set_next(static_cast<_Item &&>(__item));
+        return _Algo::__next(_Key(), *__state_, __state_->__rcvr_, static_cast<_Item &&>(__item));
       }
 
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
@@ -2234,6 +2231,30 @@ namespace STDEXEC
       template <class _Sender>
       using __item_source = void;
 
+      // Opt-in: is the algorithm's sender a sequence sender even if its item source is not?
+      // (Its item source is then subscribed, which a sender that is not a sequence sender
+      // supports by sending its completion as its only item.) The algorithm describes the items
+      // itself, with __get_item_types, or else they are the item source's.
+      static constexpr bool __always_sequence = false;
+
+      // Opt-out: can the algorithm's sender be connected? A sequence sender whose operation
+      // would not apply to its items cannot.
+      static constexpr bool __supports_connect = true;
+
+      // Sends an item of the item source (when the algorithm's sender is subscribed) to the
+      // algorithm's receiver, _Rcvr (the state's). The default forwards the item unchanged. An algorithm that
+      // changes the items overrides it, and describes the new items with __get_item_types
+      // (a consteval function template <class _Sender, class... _Env>, which returns what
+      // exec::get_item_types does).
+      template <class _Key, class _State, class _Rcvr, class _Item>
+      STDEXEC_ATTRIBUTE(always_inline)
+      static constexpr auto __next(_Key, _State &, _Rcvr &__rcvr, _Item &&__item)
+        noexcept(noexcept(__rcvr.set_next(static_cast<_Item &&>(__item))))
+          -> decltype(__rcvr.set_next(static_cast<_Item &&>(__item)))
+      {
+        return __rcvr.set_next(static_cast<_Item &&>(__item));
+      }
+
       // Subscribes the item source, keyed by _Key, when the algorithm's sender is subscribed.
       // Like exec::subscribe, it transforms the sender first.
       template <class _Key, class _State, class _Sender, class _Receiver>
@@ -2342,7 +2363,7 @@ namespace STDEXEC
     // gives them itself with a hook `__get_attrs(sndr)`
     template <class _Algo, class _Sender>
     STDEXEC_ATTRIBUTE(always_inline, host, device)
-    constexpr auto __attrs_of(_Sender const &__sndr) noexcept
+    constexpr auto __attrs_of(_Sender const &__sndr) noexcept -> decltype(auto)
     {
       if constexpr (requires { _Algo::__get_attrs(__sndr); })
         return _Algo::__get_attrs(__sndr);
@@ -2380,10 +2401,12 @@ namespace STDEXEC
     template <class _Tag, class _Data, class... _Child>
     struct __sender : __tuple<_Tag, _Data, _Child...>
     {
-      // It is a sequence sender if its item source is (see __defaults::__item_source).
+      // It is a sequence sender if its item source is (see __defaults::__item_source), or
+      // the algorithm says it always is (see __defaults::__always_sequence).
       using sender_concept =
-        __if_c<__facade::__is_sequence_sender<_Child...>(
-                 static_cast<__item_source_t<__algorithm<_Tag>, __sender> const *>(nullptr)),
+        __if_c<__algorithm<_Tag>::__always_sequence
+                 || __facade::__is_sequence_sender<_Child...>(
+                   static_cast<__item_source_t<__algorithm<_Tag>, __sender> const *>(nullptr)),
                __sequence_sender_tag,
                sender_tag>;
       using __tag_t      = _Tag;
@@ -2413,8 +2436,20 @@ namespace STDEXEC
                                     __item_source_t<__algorithm<_Tag>, __sender>,
                                     _Env...>::__t;
 
+      // The items of a sequence sender whose algorithm describes them itself (see
+      // __defaults::__next). They are found before the item source's.
+      template <class _Self, class... _Env>
+        requires requires {
+          __algorithm<_Tag>::template __get_item_types<__copy_cvref_t<_Self, __sender>, _Env...>();
+        }
+      static consteval auto get_item_types()
+      {
+        return __algorithm<_Tag>::template __get_item_types<__copy_cvref_t<_Self, __sender>,
+                                                            _Env...>();
+      }
+
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto get_env() const noexcept
+      constexpr auto get_env() const noexcept -> decltype(auto)
       {
         return __facade::__attrs_of<__algorithm<_Tag>>(*this);
       }
@@ -2429,7 +2464,8 @@ namespace STDEXEC
       }
 
       template <class _Self, receiver _Receiver>
-        requires sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
+        requires __algorithm<_Tag>::__supports_connect
+              && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
       constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self &&__self, _Receiver __rcvr)
         noexcept(__opstate_t<_Self, _Receiver>::__nothrow_v) -> __opstate_t<_Self, _Receiver>
