@@ -118,8 +118,16 @@ namespace nv::execution::_strm::queue
             {
               if (stopped_.test())
               {
-                current->free_(current);
-                return;
+                // The owner requests the stop only after all the tasks are
+                // enqueued (it synchronizes with the device first). A task
+                // enqueued after the load above would be lost if we returned
+                // here, so look once more.
+                if (next_ref.load(::cuda::memory_order_acquire) == nullptr)
+                {
+                  current->free_(current);
+                  return;
+                }
+                break;
               }
               std::this_thread::yield();
             }
