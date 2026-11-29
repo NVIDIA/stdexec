@@ -2237,6 +2237,15 @@ namespace STDEXEC
       // itself, with __get_item_types, or else they are the item source's.
       static constexpr bool __always_sequence = false;
 
+      // Opt-in: does the algorithm subscribe its sender itself, with __subscribe_self(sndr,
+      // rcvr), instead of with an operation state that the facade makes? Then the facade is
+      // only the algorithm's sender: its attributes and signatures, which the algorithm gives
+      // with __get_attrs, __get_completion_signatures and __get_item_types, and its
+      // customization by domain. (For an algorithm whose operation does not fit the
+      // facade's handlers.) The algorithm is then a sequence sender (see __always_sequence)
+      // that cannot be connected (see __supports_connect).
+      static constexpr bool __own_subscribe = false;
+
       // Opt-out: can the algorithm's sender be connected? A sequence sender whose operation
       // would not apply to its items cannot.
       static constexpr bool __supports_connect = true;
@@ -2476,18 +2485,52 @@ namespace STDEXEC
       }
       STDEXEC_EXPLICIT_THIS_END(connect)
 
+      // The operation of a subscribed sender whose algorithm subscribes it itself
+      // (_Algo is a parameter, so that the algorithm is not looked into until the type is
+      // used.)
+      template <class _Self, class _Receiver, class _Algo = __algorithm<_Tag>>
+      using __own_subscribe_t =
+        decltype(_Algo::__subscribe_self(__declval<__copy_cvref_t<_Self, __sender>>(),
+                                         __declval<_Receiver>()));
+
+      template <class _Self, class _Receiver>
+      using __subscribe_result_t = __minvoke_if_c<__algorithm<_Tag>::__own_subscribe,
+                                                  __q<__own_subscribe_t>,
+                                                  __q<__subscribe_opstate_t>,
+                                                  _Self,
+                                                  _Receiver>;
+
+      template <class _Self, class _Receiver>
+      static consteval auto __nothrow_subscribe() noexcept -> bool
+      {
+        if constexpr (__algorithm<_Tag>::__own_subscribe)
+          return noexcept(
+            __algorithm<_Tag>::__subscribe_self(__declval<__copy_cvref_t<_Self, __sender>>(),
+                                                __declval<_Receiver>()));
+        else
+          return __subscribe_opstate_t<_Self, _Receiver>::__nothrow_v;
+      }
+
       // A sequence sender is subscribed like this, by exec::subscribe (via STDEXEC::__subscribe)
       template <class _Self, receiver _Receiver>
         requires __sequence_sender_tagged<_Self>
               && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
       STDEXEC_ATTRIBUTE(nodiscard, always_inline)
       static constexpr auto __static_subscribe(_Self &&__self, _Receiver __rcvr)
-        noexcept(__subscribe_opstate_t<_Self, _Receiver>::__nothrow_v)
-          -> __subscribe_opstate_t<_Self, _Receiver>
+        noexcept(__nothrow_subscribe<_Self, _Receiver>()) -> __subscribe_result_t<_Self, _Receiver>
       {
-        return __subscribe_opstate_t<_Self, _Receiver>(STDEXEC::__c_upcast<__sender>(
-                                                         static_cast<_Self &&>(__self)),
-                                                       static_cast<_Receiver &&>(__rcvr));
+        if constexpr (__algorithm<_Tag>::__own_subscribe)
+        {
+          return __algorithm<_Tag>::__subscribe_self(STDEXEC::__c_upcast<__sender>(
+                                                       static_cast<_Self &&>(__self)),
+                                                     static_cast<_Receiver &&>(__rcvr));
+        }
+        else
+        {
+          return __subscribe_opstate_t<_Self, _Receiver>(STDEXEC::__c_upcast<__sender>(
+                                                           static_cast<_Self &&>(__self)),
+                                                         static_cast<_Receiver &&>(__rcvr));
+        }
       }
     };
 

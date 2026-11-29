@@ -18,7 +18,7 @@
 
 #include "../../stdexec/execution.hpp"
 
-#include "../detail/basic_sequence.hpp"
+#include "../detail/sequence_algorithm.hpp"
 #include "../sender_for.hpp"
 #include "../sequence_senders.hpp"
 #include "ignore_all_values.hpp"
@@ -173,7 +173,7 @@ namespace experimental::execution
       auto operator()(_Sequences&&... __sequences) const
         noexcept(__nothrow_decay_copyable<_Sequences...>) -> __well_formed_sequence_sender auto
       {
-        return make_sequence_expr<merge_t>({}, static_cast<_Sequences&&>(__sequences)...);
+        return __facade::__sender{merge_t(), __(), static_cast<_Sequences&&>(__sequences)...};
       }
 
       template <class _Self, class... _Env>
@@ -210,6 +210,14 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::merge_t> : exec::__sequence_algorithm<exec::merge_t>
+  {};
+}  // namespace STDEXEC
 
 STDEXEC_PRAGMA_POP()
 

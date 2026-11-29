@@ -38,7 +38,7 @@ import stdexec;
 #    include <ranges>
 #  endif
 
-#  include "../detail/basic_sequence.hpp"
+#  include "../detail/sequence_algorithm.hpp"
 #  include "../sender_for.hpp"
 #  include "../sequence.hpp"
 #  include "../sequence_senders.hpp"
@@ -309,7 +309,7 @@ namespace experimental::execution
         requires __decay_copyable<_Range>
       constexpr auto operator()(_Range&& __range) const -> __well_formed_sequence_sender auto
       {
-        return make_sequence_expr<iterate_t>(__decay_t<_Range>{static_cast<_Range&&>(__range)});
+        return __facade::__sender{iterate_t(), __decay_t<_Range>{static_cast<_Range&&>(__range)}};
       }
 
       template <class _Range>
@@ -373,6 +373,14 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::iterate_t> : exec::__sequence_algorithm<exec::iterate_t>
+  {};
+}  // namespace STDEXEC
 
 #  include "../../stdexec/__detail/__epilogue.hpp"
 #endif
