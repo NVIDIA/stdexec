@@ -35,6 +35,7 @@ import stdexec;
 #  include "../stdexec/__detail/__type_traits.hpp"
 
 #  if !STDEXEC_USE_MODULES()
+#    include <cassert>
 #    include <compare>
 #    include <condition_variable>
 #    include <cstdint>
@@ -498,6 +499,10 @@ namespace experimental::execution
           , state_(state::running)
           , pool_(pool)
         {
+          // With one block, the owner's block is always its current one, which
+          // the thieves never steal from: no other worker could ever run this
+          // worker's tasks.
+          assert(params.numBlocks >= 2 && "bwos_params::numBlocks must be at least 2");
           std::random_device rd;
           rng_.seed(rd);
         }
