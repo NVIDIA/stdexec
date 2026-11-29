@@ -257,6 +257,8 @@ Contributions are welcome. Before opening a PR, please review:
 - [`MAINTAINERS.md`](MAINTAINERS.md)
 - [`docs/CONTRIBUTING-docs.md`](docs/CONTRIBUTING-docs.md) for documentation contributions.
 
+Code is formatted with clang-format. If the style check fails, run `pre-commit run --all-files` (see [`.pre-commit-config.yaml`](.pre-commit-config.yaml)), or comment or label the PR `pre-commit.ci autofix` and the bot will push the fix.
+
 Bug reports and feature requests belong in [GitHub Issues](https://github.com/NVIDIA/stdexec/issues); design discussion in [GitHub Discussions](https://github.com/NVIDIA/stdexec/discussions).
 
 ## Citation
