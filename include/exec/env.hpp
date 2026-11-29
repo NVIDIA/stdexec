@@ -131,89 +131,90 @@ namespace experimental::execution
   {
     using namespace STDEXEC;
 
-    struct read_with_default_t;
+    struct __read_with_default_t;
 
-    template <class _Query, class _Default, class _Receiver>
-    struct __opstate
-    {
-      constexpr explicit __opstate(_Default&& __default, _Receiver&& __rcvr)
-        noexcept(__nothrow_move_constructible<_Default>)
-        : __default_(static_cast<_Default&&>(__default))
-        , __rcvr_(static_cast<_Receiver&&>(__rcvr))
-      {}
-
-      STDEXEC_IMMOVABLE(__opstate);
-
-      constexpr void start() & noexcept
-      {
-        STDEXEC_TRY
-        {
-          if constexpr (__callable<_Query, env_of_t<_Receiver>>)
-          {
-            auto const & __env = STDEXEC::get_env(__rcvr_);
-            STDEXEC::set_value(std::move(__rcvr_), _Query()(__env));
-          }
-          else
-          {
-            STDEXEC::set_value(std::move(__rcvr_), std::move(__default_));
-          }
-        }
-        STDEXEC_CATCH_ALL
-        {
-          if constexpr (!__nothrow_callable<_Query, env_of_t<_Receiver>>)
-          {
-            STDEXEC::set_error(std::move(__rcvr_), std::current_exception());
-          }
-        }
-      }
-
-      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      _Default  __default_;
-      _Receiver __rcvr_;
-    };
-
+    // The data of the sender: the default, and the query that it is the default of
     template <class _Query, class _Default>
-    struct __sender
+    struct __data
     {
-      using sender_concept = STDEXEC::sender_tag;
-
-      template <class _Env>
-      using __default_t = __if_c<__callable<_Query, _Env>, __ignore, _Default>;
-
-      template <__decays_to<__sender> _Self, class _Receiver>
-      constexpr auto
-      STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _Receiver __rcvr) noexcept(
-        __nothrow_constructible_from<__opstate<_Query, __default_t<env_of_t<_Receiver>>, _Receiver>,
-                                     __default_t<env_of_t<_Receiver>>,
-                                     _Receiver>)
-        -> __opstate<_Query, __default_t<env_of_t<_Receiver>>, _Receiver>
-      {
-        using __opstate_t = __opstate<_Query, __default_t<env_of_t<_Receiver>>, _Receiver>;
-        return __opstate_t{static_cast<_Self&&>(__self).__default_,
-                           static_cast<_Receiver&&>(__rcvr)};
-      }
-      STDEXEC_EXPLICIT_THIS_END(connect)
-
-      template <class, class _Env>
-      static consteval auto get_completion_signatures() noexcept
-      {
-        if constexpr (__nothrow_callable<_Query, _Env>)
-        {
-          return STDEXEC::completion_signatures<set_value_t(__call_result_t<_Query, _Env>)>();
-        }
-        else if constexpr (__callable<_Query, _Env>)
-        {
-          return STDEXEC::completion_signatures<set_value_t(__call_result_t<_Query, _Env>),
-                                                set_error_t(std::exception_ptr)>();
-        }
-        else
-        {
-          return STDEXEC::completion_signatures<set_value_t(_Default)>();
-        }
-      }
+      using __query_t   = _Query;
+      using __default_t = _Default;
 
       STDEXEC_ATTRIBUTE(no_unique_address)
       _Default __default_;
+    };
+
+    // The state holds the default only if the receiver's environment cannot answer the
+    // query. (Otherwise the default is not moved, and _Stored is __ignore.)
+    template <class _Receiver, class _Query, class _Stored>
+    struct __state
+    {
+      using __query_t = _Query;
+
+      template <class _CvDefault>
+      constexpr explicit __state(_Receiver&& __rcvr, _CvDefault&& __default)
+        noexcept(__nothrow_constructible_from<_Stored, _CvDefault>)
+        : __rcvr_(static_cast<_Receiver&&>(__rcvr))
+        , __default_(static_cast<_CvDefault&&>(__default))
+      {}
+
+      STDEXEC_IMMOVABLE(__state);
+
+      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
+      _Receiver __rcvr_;
+      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
+      _Stored   __default_;
+    };
+
+    template <class _Sender, class _Receiver>
+    using __state_for_t = __state<
+      _Receiver,
+      typename __decay_t<_Sender>::__data_t::__query_t,
+      __if_c<__callable<typename __decay_t<_Sender>::__data_t::__query_t, env_of_t<_Receiver>>,
+             __ignore,
+             typename __decay_t<_Sender>::__data_t::__default_t>>;
+
+    // read_with_default(query, default) completes inline with the result of the query on the
+    // receiver's environment, or with the default if the environment has no answer. Its
+    // completions depend on that environment.
+    struct __algo : __facade::__defaults
+    {
+      template <class _Sender>
+      static constexpr bool __depends_on_env = true;
+
+      template <class _Sender, class _Receiver>
+      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
+        noexcept(__nothrow_constructible_from<
+                 __state_for_t<_Sender, _Receiver>,
+                 _Receiver,
+                 __copy_cvref_t<_Sender, typename __decay_t<_Sender>::__data_t::__default_t>>)
+          -> __state_for_t<_Sender, _Receiver>
+      {
+        return __state_for_t<_Sender, _Receiver>(
+          static_cast<_Receiver&&>(__rcvr),
+          __facade::__get_data(static_cast<_Sender&&>(__sndr)).__default_);
+      }
+
+      template <class _State, class _Children>
+      static constexpr auto __start(_State& __state, _Children&) noexcept
+      {
+        using __query_t = _State::__query_t;
+        using __env_t   = decltype(STDEXEC::get_env(__state.__rcvr_));
+        if constexpr (__callable<__query_t, __env_t>)
+        {
+          return __facade::__set_value_from<__read_with_default_t>(__state.__rcvr_,
+                                                                   __query_t(),
+                                                                   STDEXEC::get_env(
+                                                                     __state.__rcvr_));
+        }
+        else
+        {
+          using __default_t = decltype(__state.__default_);
+          return __facade::__send(__state.__rcvr_,
+                                  set_value,
+                                  static_cast<__default_t&&>(__state.__default_));
+        }
+      }
     };
 
     struct __read_with_default_t
@@ -222,7 +223,9 @@ namespace experimental::execution
       constexpr auto operator()(_Query, _Default&& __default) const  //
         noexcept(__nothrow_decay_copyable<_Default>)
       {
-        return __sender<_Query, __decay_t<_Default>>{static_cast<_Default&&>(__default)};
+        return __facade::__sender{__read_with_default_t(),
+                                  __data<_Query, __decay_t<_Default>>{
+                                    static_cast<_Default&&>(__default)}};
       }
     };
   }  // namespace __read_with_default
@@ -239,43 +242,33 @@ namespace experimental::execution
   {
     using namespace STDEXEC;
 
-    template <class _Sender, class _Attrs>
-    struct __sender
+    struct __write_attrs_t;
+
+    // write_attrs(sndr, attrs): the child's completions, and its attributes, except that the
+    // ones in attrs override the others. A query that attrs answers gets its answer, and any
+    // other query gets the attributes that the facade derives from the child.
+    struct __algo : __facade::__defaults
     {
-      using sender_concept = sender_tag;
-
-      constexpr auto get_env() const noexcept -> __join_env_t<_Attrs const &, env_of_t<_Sender>>
+      template <class _Sender>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __get_attrs(_Sender const & __sndr) noexcept
       {
-        return STDEXEC::__env::__join(__attrs_, STDEXEC::get_env(__sndr_));
+        using __attrs_t   = __decay_t<decltype(__facade::__get_data(__sndr))>;
+        using __derived_t = __facade::__attrs<__algo, _Sender>;
+        return env<__attrs_t const &, __derived_t>{__facade::__get_data(__sndr),
+                                                   __derived_t{__sndr}};
       }
-
-      template <__decays_to<__sender> _Self, class... _Env>
-      static consteval auto get_completion_signatures()
-      {
-        return STDEXEC::get_completion_signatures<__copy_cvref_t<_Self, _Sender>, _Env...>();
-      }
-
-      template <__decays_to<__sender> _Self, class _Receiver>
-        requires sender_in<__copy_cvref_t<_Self, _Sender>, env_of_t<_Receiver>>
-      constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _Receiver __rcvr)
-        -> connect_result_t<__copy_cvref_t<_Self, _Sender>, _Receiver>
-      {
-        return STDEXEC::connect(std::forward<_Self>(__self).__sndr_, std::move(__rcvr));
-      }
-      STDEXEC_EXPLICIT_THIS_END(connect)
-
-      _Sender __sndr_;
-      _Attrs  __attrs_;
     };
 
     struct __write_attrs_t
     {
       template <class _Sender, class _Attrs>
       STDEXEC_ATTRIBUTE(host, device)
-      constexpr auto operator()(_Sender snd, _Attrs __attrs_) const -> __sender<_Sender, _Attrs>
+      constexpr auto operator()(_Sender snd, _Attrs __attrs_) const
       {
-        return __sender<_Sender, _Attrs>{static_cast<_Sender&&>(snd),
-                                         static_cast<_Attrs&&>(__attrs_)};
+        return __facade::__sender{__write_attrs_t(),
+                                  static_cast<_Attrs&&>(__attrs_),
+                                  static_cast<_Sender&&>(snd)};
       }
 
       template <class _Attrs>
@@ -292,6 +285,19 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::__read_with_default::__read_with_default_t>
+    : exec::__read_with_default::__algo
+  {};
+
+  template <>
+  struct __facade::__algorithm<exec::__write_attrs::__write_attrs_t> : exec::__write_attrs::__algo
+  {};
+}  // namespace STDEXEC
 
 STDEXEC_PRAGMA_POP()
 

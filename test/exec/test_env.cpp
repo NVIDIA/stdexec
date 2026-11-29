@@ -17,6 +17,7 @@
 #include <exec/env.hpp>
 #include <stdexec/execution.hpp>
 #include <test_common/catch2.hpp>
+#include <test_common/schedulers.hpp>
 
 #include <type_traits>
 #include <utility>
@@ -210,4 +211,92 @@ namespace
     CHECK(&result == &copy_env);
 #endif
   }
+  struct domain_a
+  {};
+
+  struct domain_b
+  {};
+
+  TEST_CASE("write_attrs overrides the attributes it inherits", "[env]")
+  {
+    using namespace STDEXEC;
+    using sched_a_t = basic_inline_scheduler<domain_a>;
+    using sched_b_t = basic_inline_scheduler<domain_b>;
+
+    auto child = just(42) | continues_on(sched_a_t());
+
+    // (A scheduler and its domain agree, as a sender's must)
+    auto proclaimed = env{
+      prop{get_completion_scheduler<set_value_t>, sched_b_t()},
+      prop{   get_completion_domain<set_value_t>,  domain_b()}
+    };
+
+    SECTION("an attribute that is given replaces the child's")
+    {
+      auto sndr  = exec::write_attrs(child, proclaimed);
+      auto attrs = get_env(sndr);
+      static_assert(
+        std::same_as<decltype(get_completion_scheduler<set_value_t>(attrs, env<>())), sched_b_t>);
+      static_assert(
+        std::same_as<decltype(get_completion_domain<set_value_t>(attrs, env<>())), domain_b>);
+    }
+
+    SECTION("an attribute that is not given is the child's")
+    {
+      auto sndr = exec::write_attrs(child, proclaimed);
+      static_assert(__get_completion_behavior<set_value_t, decltype(sndr), env<>>()
+                    == __get_completion_behavior<set_value_t, decltype(child), env<>>());
+    }
+
+    SECTION("a query of its own is answered by the attributes")
+    {
+      auto sndr = exec::write_attrs(child, prop{foo, 7});
+      CHECK(foo(get_env(sndr)) == 7);
+    }
+
+    SECTION("the completions are the child's")
+    {
+      auto sndr = exec::write_attrs(child, prop{foo, 7});
+      static_assert(set_equivalent<completion_signatures_of_t<decltype(sndr), env<>>,
+                                   completion_signatures_of_t<decltype(child), env<>>>);
+      auto [i] = *sync_wait(std::move(sndr));
+      CHECK(i == 42);
+    }
+
+    SECTION("the closure form")
+    {
+      auto sndr = child | exec::write_attrs(prop{foo, 7});
+      CHECK(foo(get_env(sndr)) == 7);
+    }
+  }
+
+  TEST_CASE("read_with_default reads the environment, or sends the default", "[env]")
+  {
+    using namespace STDEXEC;
+
+    auto sndr = exec::read_with_default(foo, std::string("default"));
+
+    SECTION("the environment has an answer")
+    {
+      using env_t = env<prop<Foo, int>>;
+      static_assert(set_equivalent<completion_signatures_of_t<decltype(sndr), env_t>,
+                                   completion_signatures<set_value_t(int const &)>>);
+      auto [i] = *sync_wait(write_env(sndr, prop{foo, 42}));
+      CHECK(i == 42);
+    }
+
+    SECTION("the environment has none")
+    {
+      static_assert(set_equivalent<completion_signatures_of_t<decltype(sndr), env<>>,
+                                   completion_signatures<set_value_t(std::string)>>);
+      auto [s] = *sync_wait(std::move(sndr));
+      CHECK(s == "default");
+    }
+
+    SECTION("it depends on the environment")
+    {
+      static_assert(!sender_in<decltype(sndr)>);
+    }
+  }
+
 }  // namespace
