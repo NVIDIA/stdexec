@@ -65,6 +65,14 @@ import stdexec;
  *    - Synchronized through takeover()/grant() atomic swaps
  *    - Verified by is_writable() before block reuse
  *
+ * CHOOSING THE NUMBER OF BLOCKS:
+ * ------------------------------
+ * The owner's current block is never stolen from, so a queue with one block
+ * works as a plain LIFO stack and its thieves never get anything. Use at least
+ * two blocks for stealing. The paper recommends at least 8 blocks of at least 64
+ * items each, and warns that a queue holding fewer items than a block can
+ * prevent stealing altogether.
+ *
  * GRANTING BLOCKS:
  * ---------------
  * Thieves never steal from the owner's current block. The owner grants a block

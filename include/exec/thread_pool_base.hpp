@@ -113,6 +113,11 @@ namespace experimental::execution
   //! `sync_wait`, say), only if `blockSize` is 1 and the queue had room for
   //! them can other workers be relied on to run them. Otherwise the task can
   //! wait forever.
+  //!
+  //! `numBlocks` must be at least 2, because with one block the owner is always
+  //! working in its only block and nothing can be stolen. The BWoS paper
+  //! (Wang et al., OSDI '23, section 6.1) recommends at least 8 blocks of at
+  //! least 64 tasks each.
   struct bwos_params
   {
     std::size_t numBlocks{32};
