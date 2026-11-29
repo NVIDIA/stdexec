@@ -31,7 +31,9 @@ STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
 using nvexec::variant_t;
 using nvexec::visit;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_variant_test
 {
   int variant_destructor_calls = 0;
 
@@ -200,6 +202,6 @@ namespace
       v,
       1);
   }
-}  // namespace
+}  // namespace nvexec_variant_test
 
 STDEXEC_PRAGMA_POP()

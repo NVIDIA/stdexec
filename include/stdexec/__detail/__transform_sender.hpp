@@ -293,7 +293,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr transform_sender_t transform_sender{};
+  STDEXEC_GLOBAL_CONSTANT transform_sender_t transform_sender{};
 
   //////////////////////////////////////////////////////////////////////////////
   template <class _Tag, class _Domain, class _Sender, class... _Args>
@@ -304,7 +304,7 @@ namespace STDEXEC
   //////////////////////////////////////////////////////////////////////////////
   // [exec.snd.apply]
   STDEXEC_MODULE_EXPORT
-  inline constexpr struct apply_sender_t
+  STDEXEC_GLOBAL_CONSTANT struct apply_sender_t
   {
     template <class _Domain, class _Tag, class _Sender, class... _Args>
       requires __has_implementation_for<_Tag, _Domain, _Sender, _Args...>

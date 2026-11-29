@@ -524,7 +524,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr __sequence_t __sequence{};
+  STDEXEC_GLOBAL_CONSTANT __sequence_t __sequence{};
 
   template <>
   struct __facade::__algorithm<__sequence_t> : __seq::__algo

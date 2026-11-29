@@ -374,7 +374,7 @@ namespace STDEXEC
   //! a usage example.
   //!
   //! @hideinitializer
-  inline constexpr when_all_t when_all{};
+  STDEXEC_GLOBAL_CONSTANT when_all_t when_all{};
 
   //! @brief The customization point object for the @c when_all_with_variant
   //!        sender factory.
@@ -383,7 +383,7 @@ namespace STDEXEC
   //! See @ref when_all_with_variant_t for the full description.
   //!
   //! @hideinitializer
-  inline constexpr when_all_with_variant_t when_all_with_variant{};
+  STDEXEC_GLOBAL_CONSTANT when_all_with_variant_t when_all_with_variant{};
 
   //! @brief The customization point object for the @c __transfer_when_all
   //!        sender factory.
@@ -392,7 +392,7 @@ namespace STDEXEC
   //!             `when_all(...) | continues_on(sch)` instead.
   //!
   //! @hideinitializer
-  inline constexpr __transfer_when_all_t __transfer_when_all{};
+  STDEXEC_GLOBAL_CONSTANT __transfer_when_all_t __transfer_when_all{};
 
   //! @brief The customization point object for the
   //!        @c __transfer_when_all_with_variant sender factory.
@@ -401,7 +401,7 @@ namespace STDEXEC
   //!             `when_all_with_variant(...) | continues_on(sch)` instead.
   //!
   //! @hideinitializer
-  inline constexpr __transfer_when_all_with_variant_t __transfer_when_all_with_variant{};
+  STDEXEC_GLOBAL_CONSTANT __transfer_when_all_with_variant_t __transfer_when_all_with_variant{};
 
   namespace __when_all
   {

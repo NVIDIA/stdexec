@@ -9,7 +9,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_transfer_test
 {
 
   TEST_CASE("nvexec continues_on to stream context returns a sender",
@@ -51,7 +53,7 @@ namespace
 
     auto snd = ex::schedule(cpu)  //
              | ex::then(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (!is_on_gpu())
                    {
@@ -61,7 +63,7 @@ namespace
                  })
              | ex::continues_on(gpu)  //
              | ex::then(
-                 [=](int val) -> int
+                 [=] __host__ __device__(int val) -> int
                  {
                    if (is_on_gpu() && val == 1)
                    {
@@ -85,7 +87,7 @@ namespace
 
     auto snd = ex::schedule(gpu)  //
              | ex::then(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -95,7 +97,7 @@ namespace
                  })
              | ex::continues_on(cpu)  //
              | ex::then(
-                 [=](int val) -> int
+                 [=] __host__ __device__(int val) -> int
                  {
                    if (!is_on_gpu() && val == 1)
                    {
@@ -116,7 +118,7 @@ namespace
 
     auto snd = ex::just(42) | ex::continues_on(gpu)  //
              | ex::then(
-                 [=](auto i)
+                 [=] __host__ __device__(int i)
                  {
                    if (is_on_gpu() && i == 42)
                    {
@@ -136,7 +138,7 @@ namespace
     nvexec::stream_scheduler gpu = stream_ctx.get_scheduler();
 
     auto snd = ex::just(move_only_t{42}) | ex::continues_on(gpu)  //
-             | ex::then([=](move_only_t&& val) noexcept
+             | ex::then([=] __host__ __device__(move_only_t&& val) noexcept
                         { return is_on_gpu() && val.contains(42); });
 
     auto const [result] = STDEXEC::sync_wait(std::move(snd)).value();
@@ -152,12 +154,13 @@ namespace
     auto                        cpu = cpu_ctx.get_scheduler();
     nvexec::stream_scheduler    gpu = stream_ctx.get_scheduler();
 
-    auto snd = ex::schedule(gpu)                         //
-             | ex::then([] { return move_only_t{42}; })  //
-             | ex::continues_on(cpu)                     //
-             | ex::then([=](move_only_t val) noexcept { return !is_on_gpu() && val.contains(42); });
+    auto snd = ex::schedule(gpu)                                               //
+             | ex::then([] __host__ __device__() { return move_only_t{42}; })  //
+             | ex::continues_on(cpu)                                           //
+             | ex::then([=] __host__ __device__(move_only_t val) noexcept
+                        { return !is_on_gpu() && val.contains(42); });
 
     auto const [result] = STDEXEC::sync_wait(std::move(snd)).value();
     REQUIRE(result == true);
   }
-}  // namespace
+}  // namespace nvexec_transfer_test

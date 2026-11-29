@@ -202,7 +202,7 @@ namespace STDEXEC
   //! cancellation behavior, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr then_t then{};
+  STDEXEC_GLOBAL_CONSTANT then_t then{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

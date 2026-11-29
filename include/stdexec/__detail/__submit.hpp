@@ -100,7 +100,7 @@ namespace STDEXEC
   }  // namespace __submit_
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __submit_::__submit_t __submit{};
+  STDEXEC_GLOBAL_CONSTANT __submit_::__submit_t __submit{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender, class _Receiver, class _Default = __void>

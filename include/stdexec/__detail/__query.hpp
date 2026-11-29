@@ -66,7 +66,7 @@ namespace STDEXEC
   using __query_result_t = decltype(__declval<_Env const &>().query(__declval<_Qy const &>(),
                                                                     __declval<_Args>()...));
 
-  inline constexpr __none_such __no_default{};
+  STDEXEC_GLOBAL_CONSTANT __none_such __no_default{};
 
   template <class _Query, class _Env, class... _Args>
   concept __has_validation = requires { _Query::template __validate<_Env, _Args...>(); };
@@ -166,7 +166,7 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   };
 
-  inline constexpr forwarding_query_t forwarding_query{};
+  STDEXEC_GLOBAL_CONSTANT forwarding_query_t forwarding_query{};
 STDEXEC_P2300_NAMESPACE_END()
 
 #  include "__epilogue.hpp"

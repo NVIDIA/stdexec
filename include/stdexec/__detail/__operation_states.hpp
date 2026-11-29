@@ -148,7 +148,7 @@ namespace STDEXEC
   //! full description, the lifetime contract, and customization examples.
   //!
   //! @hideinitializer
-  inline constexpr start_t start{};
+  STDEXEC_GLOBAL_CONSTANT start_t start{};
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.opstate]

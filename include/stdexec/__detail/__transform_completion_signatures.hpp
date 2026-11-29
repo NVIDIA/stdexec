@@ -330,6 +330,13 @@ namespace STDEXEC
     }
   };
 
+  // nvcc and nvc++ (EDG) misparse a pack of function types in the explicit template
+  // arguments of a function call, as in `__f<_WHERE_(_IN_ALGORITHM_, _AlgoTag)...>()`:
+  // they take `_WHERE_(...)` for a functional cast and report "type name is not
+  // allowed". Expanding an alias template instead avoids that.
+  template <class _AlgoTag>
+  using __where_in_algorithm_t = _WHERE_(_IN_ALGORITHM_, _AlgoTag);
+
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _SetTag, class _Fn, class... _AlgoTag>
   struct __transform_arguments
@@ -358,7 +365,7 @@ namespace STDEXEC
       else
       {
         return STDEXEC::__throw_compile_time_error<
-          _WHERE_(_IN_ALGORITHM_, _AlgoTag)...,
+          __where_in_algorithm_t<_AlgoTag>...,
           _FUNCTION_IS_NOT_CALLABLE_WITH_THE_GIVEN_ARGUMENTS_,
           _WITH_METAFUNCTION_(_Fn),
           _WITH_ARGUMENTS_(_Arg)>();
@@ -401,7 +408,7 @@ namespace STDEXEC
       else
       {
         return STDEXEC::__throw_compile_time_error<_WHAT_(_TYPE_IS_NOT_DECAY_COPYABLE_),
-                                                   _WHERE_(_IN_ALGORITHM_, _AlgoTag)...,
+                                                   __where_in_algorithm_t<_AlgoTag>...,
                                                    _WITH_TYPE_<_Arg>>();
       }
     }

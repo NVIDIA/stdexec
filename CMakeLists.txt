@@ -375,16 +375,21 @@ add_library(stdexec_executable_flags INTERFACE)
 # suppress Wunused-parameter in cased of fno-exceptions due to Catch2 bug
 # https://github.com/catchorg/Catch2/issues/3114
 if(CMAKE_CXX_FLAGS MATCHES "-fno-exceptions")
-  set(SUPPRESS_WUNUSED_PARAMETER 1)
+  set(stdexec_unused_parameter_flag -Wno-unused-parameter)
 else()
-  set(SUPPRESS_WUNUSED_PARAMETER 0)
+  set(stdexec_unused_parameter_flag -Werror=unused-parameter)
 endif()
+
+# nvcc parses -Werror=<kind> itself and rejects GCC's warning names, so the
+# host compiler's warning flags must be passed to it with -Xcompiler.
+set(_is_nvcc "$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>")
 
 # Enable warnings
 target_compile_options(
   stdexec_executable_flags
   INTERFACE
-    $<$<STREQUAL:${stdexec_compiler_frontend},GNU>:-Wall;$<IF:${SUPPRESS_WUNUSED_PARAMETER},-Wno-unused-parameter,-Werror=unused-parameter>>
+    $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},GNU>,$<NOT:${_is_nvcc}>>:-Wall;${stdexec_unused_parameter_flag}>
+    $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},GNU>,${_is_nvcc}>:-Xcompiler=-Wall$<COMMA>${stdexec_unused_parameter_flag}>
     $<$<STREQUAL:${stdexec_compiler_frontend},AppleClang>:-Wall>
     $<$<STREQUAL:${stdexec_compiler_frontend},MSVC>:/W4>)
 
@@ -395,7 +400,8 @@ target_compile_options(stdexec_executable_flags
 # Silence warnings
 target_compile_options(
   stdexec_executable_flags
-  INTERFACE $<$<CXX_COMPILER_ID:GNU>:-Wno-non-template-friend>
+  INTERFACE $<$<AND:$<CXX_COMPILER_ID:GNU>,$<NOT:${_is_nvcc}>>:-Wno-non-template-friend>
+            $<$<AND:$<CXX_COMPILER_ID:GNU>,${_is_nvcc}>:-Xcompiler=-Wno-non-template-friend>
             $<$<CXX_COMPILER_ID:NVHPC>:--diag_suppress177,550,111,497,554>
             $<$<CXX_COMPILER_ID:MSVC>:/wd4100
             /wd4101
@@ -522,6 +528,26 @@ if(STDEXEC_ENABLE_CUDA)
     set(CMAKE_INCLUDE_SYSTEM_FLAG_CUDA "-isystem ")
 
     set_source_files_properties(${nvexec_headers} PROPERTIES LANGUAGE CUDA)
+
+    # nvc++ compiles every function for both the host and the device, and nvexec
+    # relies on that. With nvcc, constexpr functions (which include the call
+    # operators of lambdas) are host-only unless --expt-relaxed-constexpr is
+    # given, and the closure type of a __host__ __device__ lambda can be a
+    # kernel's template argument only with --extended-lambda.
+    target_compile_options(
+      nvexec INTERFACE $<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:--expt-relaxed-constexpr
+                       --extended-lambda>)
+
+    # FindCUDAToolkit looks for libcudart in the system library directories
+    # before the CUDA compiler's toolkit. When a distribution's CUDA package is
+    # also installed (e.g. Ubuntu's nvidia-cuda-toolkit), CUDA::cudart would
+    # name that package's libcudart rather than the one that goes with the CUDA
+    # compiler. Look in the compiler's toolkit unless told otherwise.
+    if(NOT DEFINED CUDAToolkit_ROOT
+       AND NOT DEFINED ENV{CUDAToolkit_ROOT}
+       AND DEFINED CMAKE_CUDA_COMPILER_TOOLKIT_ROOT)
+      set(CUDAToolkit_ROOT "${CMAKE_CUDA_COMPILER_TOOLKIT_ROOT}")
+    endif()
 
     rapids_find_package(CUDAToolkit REQUIRED BUILD_EXPORT_SET stdexec-exports
                         INSTALL_EXPORT_SET stdexec-exports)

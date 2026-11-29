@@ -73,11 +73,11 @@ namespace STDEXEC
   {};
 
   STDEXEC_MODULE_EXPORT
-  inline constexpr sequenced_policy seq{};
+  STDEXEC_GLOBAL_CONSTANT sequenced_policy seq{};
   STDEXEC_MODULE_EXPORT
-  inline constexpr parallel_policy par{};
+  STDEXEC_GLOBAL_CONSTANT parallel_policy par{};
   STDEXEC_MODULE_EXPORT
-  inline constexpr parallel_unsequenced_policy par_unseq{};
+  STDEXEC_GLOBAL_CONSTANT parallel_unsequenced_policy par_unseq{};
 
   template <typename>
   inline constexpr bool is_execution_policy_v = false;
@@ -113,7 +113,7 @@ namespace STDEXEC
   {};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr unsequenced_policy unseq{};
+  STDEXEC_GLOBAL_CONSTANT unsequenced_policy unseq{};
 
   template <>
   inline constexpr bool is_execution_policy_v<unsequenced_policy> = true;

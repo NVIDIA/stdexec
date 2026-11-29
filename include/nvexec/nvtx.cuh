@@ -108,8 +108,8 @@ namespace nv::execution
       }
     };
 
-    inline constexpr push_t push{};
-    inline constexpr pop_t  pop{};
+    STDEXEC_GLOBAL_CONSTANT push_t push{};
+    STDEXEC_GLOBAL_CONSTANT pop_t  pop{};
 
     struct scoped_t
     {
@@ -127,7 +127,7 @@ namespace nv::execution
       }
     };
 
-    inline constexpr scoped_t scoped{};
+    STDEXEC_GLOBAL_CONSTANT scoped_t scoped{};
 
   }  // namespace _strm::nvtx
 

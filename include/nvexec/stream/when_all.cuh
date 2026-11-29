@@ -55,9 +55,9 @@ namespace nv::execution::_strm
       stopped
     };
 
-    template <class... Args, class TupleT>
+    template <class TupleT, class... Args>
     STDEXEC_ATTRIBUTE(launch_bounds(1))
-    __global__ void copy_kernel(TupleT* tpl, Args... args)
+    __global__ void copy_kernel(TupleT* tpl, _strm::_kernel_param_t<Args>... args)
     {
       static_assert(trivially_copyable<Args...>);
       *tpl = __decayed_tuple<Args...>{static_cast<Args&&>(args)...};
@@ -307,8 +307,8 @@ namespace nv::execution::_strm
             cudaStream_t stream = state.stream_providers_[I].own_stream_.value();
             if constexpr (sizeof...(Args) != 0)
             {
-              copy_kernel<Args&&...><<<1, 1, 0, stream>>>(&STDEXEC::__get<I>(*state.values_),
-                                                          static_cast<Args&&>(args)...);
+              auto* tpl = &STDEXEC::__get<I>(*state.values_);
+              copy_kernel<__decay_t<decltype(*tpl)>, Args&&...><<<1, 1, 0, stream>>>(tpl, args...);
               state.statuses_[I] = cudaGetLastError();
             }
 

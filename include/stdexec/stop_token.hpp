@@ -608,7 +608,7 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   };
 
-  inline constexpr get_stop_token_t get_stop_token{};
+  STDEXEC_GLOBAL_CONSTANT get_stop_token_t get_stop_token{};
 
 STDEXEC_P2300_NAMESPACE_END()
 

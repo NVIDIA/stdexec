@@ -445,7 +445,7 @@ namespace STDEXEC
   //! and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr continues_on_t continues_on{};
+  STDEXEC_GLOBAL_CONSTANT continues_on_t continues_on{};
 
   template <>
   struct __facade::__algorithm<continues_on_t> : __trnsfr::__algo

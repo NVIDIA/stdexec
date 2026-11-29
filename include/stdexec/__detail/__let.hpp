@@ -743,7 +743,7 @@ namespace STDEXEC
   //! exception and cancellation behavior, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr let_value_t let_value{};
+  STDEXEC_GLOBAL_CONSTANT let_value_t let_value{};
 
   //! @brief The customization point object for the @c let_error sender adaptor.
   //!
@@ -751,7 +751,7 @@ namespace STDEXEC
   //! for the full description and example.
   //!
   //! @hideinitializer
-  inline constexpr let_error_t let_error{};
+  STDEXEC_GLOBAL_CONSTANT let_error_t let_error{};
 
   //! @brief The customization point object for the @c let_stopped sender
   //! adaptor.
@@ -760,7 +760,7 @@ namespace STDEXEC
   //! @ref let_stopped_t for the full description and example.
   //!
   //! @hideinitializer
-  inline constexpr let_stopped_t let_stopped{};
+  STDEXEC_GLOBAL_CONSTANT let_stopped_t let_stopped{};
 
   template <>
   struct __facade::__algorithm<let_value_t> : __let::__algo<let_value_t, set_value_t>

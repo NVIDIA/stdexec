@@ -74,7 +74,7 @@ namespace STDEXEC
   };
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __finally_t __finally_{};
+  STDEXEC_GLOBAL_CONSTANT __finally_t __finally_{};
 
   namespace __final
   {

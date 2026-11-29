@@ -43,7 +43,7 @@ namespace nv::execution::_strm
 
   namespace _bulk
   {
-    template <int BlockThreads, class... Args, std::integral Shape, class Fun>
+    template <int BlockThreads, std::integral Shape, class Fun, class... Args>
     STDEXEC_ATTRIBUTE(launch_bounds(BlockThreads))
     __global__ void _bulk_kernel(Shape shape, Fun fn, Args... args)
     {
@@ -56,7 +56,7 @@ namespace nv::execution::_strm
       }
     }
 
-    template <int BlockThreads, class... Args, std::integral Shape, class Fun>
+    template <int BlockThreads, std::integral Shape, class Fun, class... Args>
     STDEXEC_ATTRIBUTE(launch_bounds(BlockThreads))
     __global__ void _multi_bulk_kernel(Shape begin, Shape end, Fun fn, Args... args)
     {
@@ -143,7 +143,9 @@ namespace nv::execution::_strm
         cudaStream_t  stream        = state.get_stream();
         constexpr int block_threads = 256;
         int const     grid_blocks   = (static_cast<int>(shape) + block_threads - 1) / block_threads;
-        _bulk_kernel<block_threads, Args&...>
+        using shape_t               = decltype(state.data_.__shape_);
+        using fun_t                 = decltype(state.data_.__fun_);
+        _bulk_kernel<block_threads, shape_t, fun_t, Args&...>
           <<<grid_blocks, block_threads, 0, stream>>>(shape,
                                                       std::move(state.data_.__fun_),
                                                       args...);
@@ -155,8 +157,10 @@ namespace nv::execution::_strm
     void _launch(multi_gpu_state<Data, Receiver>& state, Args&... args) noexcept
     {
       // TODO Manage errors
-      auto const   shape           = state.data_.__shape_;
-      auto&        fun             = state.data_.__fun_;
+      auto const shape             = state.data_.__shape_;
+      auto&      fun               = state.data_.__fun_;
+      using shape_t                = decltype(state.data_.__shape_);
+      using fun_t                  = decltype(state.data_.__fun_);
       cudaStream_t baseline_stream = state.get_stream();
       cudaEventRecord(state.ready_to_launch_, baseline_stream);
 
@@ -176,7 +180,7 @@ namespace nv::execution::_strm
             {
               cudaSetDevice(dev);
               cudaStreamWaitEvent(stream, state.ready_to_launch_, 0);
-              _multi_bulk_kernel<block_threads, Args&...>
+              _multi_bulk_kernel<block_threads, shape_t, fun_t, Args&...>
                 <<<grid_size, block_threads, 0, stream>>>(begin, end, fun, args...);
               cudaEventRecord(state.ready_to_complete_[dev], state.streams_[dev]);
             }
@@ -192,7 +196,7 @@ namespace nv::execution::_strm
 
           if (begin < end)
           {
-            _multi_bulk_kernel<block_threads, Args&...>
+            _multi_bulk_kernel<block_threads, shape_t, fun_t, Args&...>
               <<<grid_size, block_threads, 0, baseline_stream>>>(begin, end, fun, args...);
           }
         }

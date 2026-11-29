@@ -362,7 +362,7 @@ namespace STDEXEC
   using __tup::__tuple;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __tup::__apply_t __apply{};
+  STDEXEC_GLOBAL_CONSTANT __tup::__apply_t __apply{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Fn, class _Tuple, class... _Us>
@@ -539,7 +539,7 @@ namespace STDEXEC
     };
   }  // namespace __tup
 
-  inline constexpr __tup::__cat_apply_t __cat_apply{};
+  STDEXEC_GLOBAL_CONSTANT __tup::__cat_apply_t __cat_apply{};
 
   //
   // __mktuple(ts...)
@@ -552,7 +552,7 @@ namespace STDEXEC
     operator()(_Ts&&... __ts) const STDEXEC_AUTO_RETURN(__tuple{static_cast<_Ts&&>(__ts)...})
   };
 
-  inline constexpr __mktuple_t __mktuple{};
+  STDEXEC_GLOBAL_CONSTANT __mktuple_t __mktuple{};
 
   //
   // __fold_left(tuple, init, fn)

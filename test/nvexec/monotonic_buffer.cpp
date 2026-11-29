@@ -4,7 +4,9 @@
 #include "nvexec/detail/memory.cuh"
 #include "tracer_resource.h"
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_monotonic_buffer_test
 {
 
   TEST_CASE("monotonic buffer releases storage", "[cuda][stream][memory][monotonic buffer]")
@@ -89,4 +91,4 @@ namespace
       buffer.deallocate(ptr, 32, alignment);
     }
   }
-}  // namespace
+}  // namespace nvexec_monotonic_buffer_test

@@ -255,7 +255,7 @@ namespace STDEXEC
   //! @ref into_variant_t for the full description and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr into_variant_t into_variant{};
+  STDEXEC_GLOBAL_CONSTANT into_variant_t into_variant{};
 
   template <>
   struct __facade::__algorithm<into_variant_t> : __into_variant::__algo

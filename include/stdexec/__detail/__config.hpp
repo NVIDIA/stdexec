@@ -55,10 +55,19 @@ import std;
 
 #include <cassert>
 
+// nvcc is a compiler driver. Its host and device passes preprocess the code with the
+// host compiler, parse it with nvcc's EDG-based front end, and then compile the host
+// code with the host compiler. So the code needs the workarounds for both EDG and the
+// host compiler: under nvcc, STDEXEC_EDG() is 1 and the macros below also describe the
+// host compiler (GCC, Clang, ...). __EDG__ and __EDG_VERSION__ are not defined, so
+// STDEXEC_EDG_VERSION is not either.
 #if defined(__NVCC__)
 #  define STDEXEC_NVCC()       1
 #  define STDEXEC_NVCC_VERSION (__CUDACC_VER_MAJOR__ * 100 + __CUDACC_VER_MINOR__)
-#elif defined(__EDG__)
+#  define STDEXEC_EDG()        1
+#endif
+
+#if defined(__EDG__)
 #  define STDEXEC_EDG()       1
 #  define STDEXEC_EDG_VERSION __EDG_VERSION__
 #  if defined(__NVCOMPILER)
@@ -183,7 +192,7 @@ import std;
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
-#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION()
+#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION() && !STDEXEC_NVCC()
 #  define STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __host__ __device__
 #else
 #  define STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
@@ -448,9 +457,30 @@ namespace STDEXEC::__std
 
 ////////////////////////////////////////////////////////////////////////////////
 // warning push/pop portability macros
+#if STDEXEC_CLANG() || STDEXEC_GCC()
+#  define STDEXEC_PRAGMA_PUSH_GNU_()                                                               \
+    STDEXEC_PRAGMA(GCC diagnostic push)                                                            \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wpragmas")                                                         \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-pragmas")                                                 \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-warning-option")                                          \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-attributes")                                              \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wattributes")
+#  define STDEXEC_PRAGMA_POP_GNU_()      STDEXEC_PRAGMA(GCC diagnostic pop)
+#  define STDEXEC_PRAGMA_IGNORE_GNU(...) STDEXEC_PRAGMA(GCC diagnostic ignored __VA_ARGS__)
+#else
+#  define STDEXEC_PRAGMA_PUSH_GNU_()
+#  define STDEXEC_PRAGMA_POP_GNU_()
+#endif
+
 #if STDEXEC_NVCC()
-#  define STDEXEC_PRAGMA_PUSH()          STDEXEC_PRAGMA(nv_diagnostic push)
-#  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA(nv_diagnostic pop)
+// nvcc's front end and its host compiler each warn about the code, so tell both. (nvcc
+// passes the GCC pragmas on to the host compiler.)
+#  define STDEXEC_PRAGMA_PUSH()                                                                    \
+    STDEXEC_PRAGMA(nv_diagnostic push)                                                             \
+    STDEXEC_PRAGMA_IGNORE_EDG(invalid_error_number)                                                \
+    STDEXEC_PRAGMA_IGNORE_EDG(invalid_error_tag)                                                   \
+    STDEXEC_PRAGMA_PUSH_GNU_()
+#  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA_POP_GNU_() STDEXEC_PRAGMA(nv_diagnostic pop)
 #  define STDEXEC_PRAGMA_IGNORE_EDG(...) STDEXEC_PRAGMA(nv_diag_suppress __VA_ARGS__)
 #elif STDEXEC_EDG()
 #  define STDEXEC_PRAGMA_PUSH()                                                                    \
@@ -460,15 +490,8 @@ namespace STDEXEC::__std
 #  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA(diagnostic pop)
 #  define STDEXEC_PRAGMA_IGNORE_EDG(...) STDEXEC_PRAGMA(diag_suppress __VA_ARGS__)
 #elif STDEXEC_CLANG() || STDEXEC_GCC()
-#  define STDEXEC_PRAGMA_PUSH()                                                                    \
-    STDEXEC_PRAGMA(GCC diagnostic push)                                                            \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wpragmas")                                                         \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-pragmas")                                                 \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-warning-option")                                          \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-attributes")                                              \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wattributes")
-#  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA(GCC diagnostic pop)
-#  define STDEXEC_PRAGMA_IGNORE_GNU(...) STDEXEC_PRAGMA(GCC diagnostic ignored __VA_ARGS__)
+#  define STDEXEC_PRAGMA_PUSH() STDEXEC_PRAGMA_PUSH_GNU_()
+#  define STDEXEC_PRAGMA_POP()  STDEXEC_PRAGMA_POP_GNU_()
 #elif STDEXEC_MSVC()
 #  define STDEXEC_PRAGMA_PUSH()           STDEXEC_PRAGMA(warning(push))
 #  define STDEXEC_PRAGMA_POP()            STDEXEC_PRAGMA(warning(pop))
@@ -782,11 +805,16 @@ namespace STDEXEC
 #  define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 1
 #endif
 
-// We need to treat host and device separately
+// We need to treat host and device separately. With nvcc, a namespace-scope object
+// that device code uses at run time (e.g., a CPO like `get_env`) must be a __device__
+// variable in the device compilation. Forward declarations of such objects are written
+// `extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT T const x;`.
 #if STDEXEC_CUDA_COMPILATION() && defined(__CUDA_ARCH__) && !STDEXEC_NVHPC()
-#  define STDEXEC_GLOBAL_CONSTANT STDEXEC_ATTRIBUTE(device) constexpr
+#  define STDEXEC_GLOBAL_CONSTANT          STDEXEC_ATTRIBUTE(device) constexpr
+#  define STDEXEC_FWD_DECL_GLOBAL_CONSTANT STDEXEC_ATTRIBUTE(device)
 #else
-#  define STDEXEC_GLOBAL_CONSTANT inline constexpr
+#  define STDEXEC_GLOBAL_CONSTANT          inline constexpr
+#  define STDEXEC_FWD_DECL_GLOBAL_CONSTANT STDEXEC_FWD_DECL_INLINE
 #endif
 
 #if STDEXEC_CUDA_COMPILATION() || __has_include(<cuda_runtime_api.h>)
@@ -856,7 +884,7 @@ namespace STDEXEC
 {
   // Used by the STDEXEC_CATCH macro to provide a stub initialization of the
   // exception object.
-  inline constexpr struct __catch_any_lvalue_t
+  STDEXEC_GLOBAL_CONSTANT struct __catch_any_lvalue_t
   {
     template <class _Tp>
     STDEXEC_ATTRIBUTE(host, device)
@@ -972,7 +1000,8 @@ namespace STDEXEC
 #endif  // STDEXEC_NO_STDCPP_EXPLICIT_THIS_PARAMETER()
 
 ////////////////////////////////////////////////////////////////////////////////
-#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION() && !defined(STDEXEC_CLANG_TIDY_INVOKED)
+#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION() && !STDEXEC_NVCC()                               \
+  && !defined(STDEXEC_CLANG_TIDY_INVOKED)
 #  define STDEXEC_HAS_HOST_DEVICE_OVERLOADS() 1
 #else
 #  define STDEXEC_HAS_HOST_DEVICE_OVERLOADS() 0

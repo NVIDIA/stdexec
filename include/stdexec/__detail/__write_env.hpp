@@ -155,7 +155,7 @@ namespace STDEXEC
   //!
   //! @hideinitializer
   STDEXEC_MODULE_EXPORT
-  inline constexpr __write_env_t write_env{};
+  STDEXEC_GLOBAL_CONSTANT __write_env_t write_env{};
 
   template <>
   struct __facade::__algorithm<__write_env_t> : __write::__algo
