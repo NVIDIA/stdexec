@@ -415,10 +415,18 @@ namespace STDEXEC
     // The environment that the operation keyed by _Key sees, given the
     // environment of the receiver connected to the algorithm's sender. See
     // __defaults::__env_for.
+    //
+    // (An attribute query names the environment by its decayed type. Some environments
+    // exist only by reference, and cannot be held by value: the environment of a type-erased
+    // receiver is its interface. For them, the walk's environment is a const reference, as
+    // the receiver's environment is.)
+    template <class _Env>
+    using __env_arg_t = __if_c<__nothrow_move_constructible<_Env>, _Env, _Env const &>;
+
     template <class _Algo, class _Key, class _Sender, class _Env>
     using __env_t = decltype(_Algo::__env_for(_Key(),
                                               __declval<__decay_t<_Sender> const &>(),
-                                              __declval<_Env>()));
+                                              __declval<__env_arg_t<_Env>>()));
 
     ////////////////////////////////////////////////////////////////////////////////////////
     // Sequence senders. An algorithm can name one of its children as the source of its
