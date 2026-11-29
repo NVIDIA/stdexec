@@ -677,11 +677,6 @@ namespace experimental::execution
           __coro_.promise().__context_.emplace(__parent.promise());
           __context_.emplace(*__coro_.promise().__context_, __parent.promise());
           __coro_.promise().set_continuation(__parent);
-          if constexpr (requires { __coro_.promise().stop_requested() ? 0 : 1; })
-          {
-            if (__coro_.promise().stop_requested())
-              return STDEXEC::__coroutine_unhandled_stopped(__parent);
-          }
           return __coro_;
         }
 
