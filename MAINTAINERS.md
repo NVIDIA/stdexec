@@ -103,6 +103,7 @@ These algorithms use the facade, and are good examples:
 | `exec::repeat_n`, `exec::repeat_until`, `exec::repeat` | `exec/detail/repeat.hpp` | loops |
 | `exec::split`, `exec::ensure_started` | `exec/detail/shared.hpp` | a shared operation; a sender that describes another |
 | `exec::when_any` | `exec/when_any.hpp` | several children, the first to complete wins; saved results |
+| `exec::iterate`, `exec::merge`, `exec::merge_each` | `exec/sequence/iterate.hpp`, `merge.hpp`, `merge_each.hpp` | sequence senders with their own operation (`__sequence_algorithm`) |
 | `exec::transform_each` | `exec/sequence/transform_each.hpp` | a sequence sender that changes its item source's items; it cannot be connected |
 
 ### The shape of an algorithm
@@ -468,6 +469,7 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__always_sequence` | `false` | the sender is a sequence sender even though its item source is not (a plain sender is subscribed by sending its completion as its only item) | `exec::transform_each` |
 | `__next(key, state, rcvr, item)` | forwards the item to `rcvr.set_next`, unchanged | the algorithm changes the items of its item source. The item types it reports must agree: see `__get_item_types` | `exec::transform_each` |
 | `__get_item_types<Sender, Env...>()` (opt-in) | the item source's items, in the environment it sees | the algorithm changes the items (see `__next`). It returns what `exec::get_item_types` does, and is found before the item source's | `exec::transform_each` |
+| `__own_subscribe` | `false` | the algorithm's operation does not fit the facade's handlers, so the algorithm subscribes the sender itself, with `__subscribe_self(sndr, rcvr)`. The facade is then only the sender: attributes (`__get_attrs`), signatures (`__get_completion_signatures`), items (`__get_item_types`) and domain customization. Use it with `__always_sequence` and `__supports_connect = false`. `exec::__sequence_algorithm<Tag>` (in `exec/detail/sequence_algorithm.hpp`) does all of that for a tag with static `get_completion_signatures`, `get_item_types`, `subscribe` and (optionally) `get_env` | `exec::iterate`, `exec::merge`, `exec::merge_each` |
 | `__supports_connect` | `true` | the sender can only be subscribed, as connecting it would skip what it does to the items | `exec::transform_each` |
 | `__get_completion_signatures<Sender, Env...>()` (opt-in) | the signatures that the walk derives | the signatures cannot be derived, and only as a last resort. Constrain the hook to the senders it is for | `on`, `when_all_with_variant`, `__sequence` |
 | `__get_attrs(sndr)` (opt-in) | the attributes that the facade derives | the same, for the attributes | `on`, `__sequence`, `starts_on` |

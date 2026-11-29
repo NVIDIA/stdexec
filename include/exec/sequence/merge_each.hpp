@@ -34,7 +34,7 @@
 #include "../../stdexec/__detail/__sender_introspection.hpp"
 #include "../../stdexec/__detail/__stop_token.hpp"
 #include "../../stdexec/__detail/__variant.hpp"
-#include "../detail/basic_sequence.hpp"
+#include "../detail/sequence_algorithm.hpp"
 #include "../sender_for.hpp"
 
 #include <atomic>
@@ -1249,7 +1249,7 @@ namespace experimental::execution
       auto operator()(_Sequence&& __sequence) const noexcept(__nothrow_decay_copyable<_Sequence>)
         -> __well_formed_sequence_sender auto
       {
-        return make_sequence_expr<merge_each_t>(__(), static_cast<_Sequence&&>(__sequence));
+        return __facade::__sender{merge_each_t(), __(), static_cast<_Sequence&&>(__sequence)};
       }
 
       // Concatenates and uniques lists of types (or propagates errors).
@@ -1427,5 +1427,13 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::merge_each_t> : exec::__sequence_algorithm<exec::merge_each_t>
+  {};
+}  // namespace STDEXEC
 
 #include "../../stdexec/__detail/__epilogue.hpp"
