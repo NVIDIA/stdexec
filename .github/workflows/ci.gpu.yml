@@ -25,6 +25,9 @@ jobs:
           - { name: "nvc++ 26.5",  cuda: "13.2", cxx: "mpic++",  build: "Debug",   tag: "nvhpc26.5",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "-pthread" }
           - { name: "nvc++ 26.9",  cuda: "13.3", cxx: "mpic++",  build: "Release", tag: "nvhpc26.9",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "-pthread" }
           - { name: "nvc++ 26.9",  cuda: "13.3", cxx: "mpic++",  build: "Debug",   tag: "nvhpc26.9",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "-pthread" }
+          # nvcc compiles the CUDA sources; g++ compiles the rest, and is nvcc's host compiler
+          - { name: "nvcc, gcc 15", cuda: "13.5", cxx: "g++", cudacxx: "nvcc", build: "Release", tag: "gcc15-cuda13.5", gpu: "l4", sm: "89", driver: "latest", arch: "amd64", flags: "" }
+          - { name: "nvcc, gcc 15", cuda: "13.5", cxx: "g++", cudacxx: "nvcc", build: "Debug",   tag: "gcc15-cuda13.5", gpu: "l4", sm: "89", driver: "latest", arch: "amd64", flags: "" }
     runs-on: linux-${{ matrix.arch }}-gpu-${{ matrix.gpu }}-${{ matrix.driver }}-1
     container:
       options: -u root
@@ -102,7 +105,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="${{ matrix.flags }}" \
             -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_CUDA_FLAGS="${{ matrix.flags }}" \
-            -DCMAKE_CUDA_COMPILER=${{ matrix.cxx }} \
+            -DCMAKE_CUDA_COMPILER=${{ matrix.cudacxx || matrix.cxx }} \
             -DCMAKE_CUDA_ARCHITECTURES=${{ matrix.sm }} \
             -DSTDEXEC_BUILD_TESTS:BOOL=ON \
             ;
