@@ -102,6 +102,7 @@ These algorithms use the facade, and are good examples:
 | `bulk`, `bulk_chunked`, `bulk_unchunked` | `__bulk.hpp` | one algorithm for several tags |
 | `exec::repeat_n`, `exec::repeat_until`, `exec::repeat` | `exec/detail/repeat.hpp` | loops |
 | `exec::split`, `exec::ensure_started` | `exec/detail/shared.hpp` | a shared operation; a sender that describes another |
+| `exec::when_any` | `exec/when_any.hpp` | several children, the first to complete wins; saved results |
 
 ### The shape of an algorithm
 
