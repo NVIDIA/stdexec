@@ -20,344 +20,475 @@
 // the leaks. The code was later modified by David Olsen to use stdexec instead
 // of libunifex to be a test in the NVHPC test suite for stdexec.
 
-#include <cstdio>
-#include <cstdlib>
-
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cassert>
 #include <chrono>
+#include <format>
+#include <iostream>
+#include <memory>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 #include <stdexec/execution.hpp>
 
-unsigned const        BOARD_SIZE = 81;
-unsigned const        BOARD_DIM  = 9;
-std::atomic<unsigned> nSols;
-std::atomic<unsigned> nTasks;
-std::atomic<unsigned> nRaces;
-bool                  find_one                 = false;
-bool                  verbose                  = false;
-unsigned short        init_values0[BOARD_SIZE] = {1, 0, 0, 9, 0, 0, 0, 8, 0,  //
-                                                  0, 8, 0, 2, 0, 0, 0, 0, 0,  //
-                                                  0, 0, 5, 0, 0, 0, 7, 0, 0,  //
-                                                  0, 5, 2, 1, 0, 0, 4, 0, 0,  //
-                                                  0, 0, 0, 0, 0, 5, 0, 0, 7,  //
-                                                  4, 0, 0, 7, 0, 0, 0, 3, 0,  //
-                                                  0, 3, 0, 0, 0, 2, 0, 0, 5,  //
-                                                  0, 0, 0, 0, 0, 0, 1, 0, 0,  //
-                                                  5, 0, 0, 0, 1, 0, 0, 0, 0};
-unsigned short        init_values1[BOARD_SIZE] = {2, 0, 1, 0, 0, 0, 0, 8, 0,  //
-                                                  0, 8, 0, 2, 1, 9, 6, 0, 0,  //
-                                                  0, 0, 5, 0, 0, 0, 7, 0, 0,  //
-                                                  0, 5, 2, 1, 0, 0, 4, 0, 0,  //
-                                                  0, 0, 0, 0, 0, 5, 0, 0, 7,  //
-                                                  4, 0, 0, 7, 0, 0, 0, 3, 0,  //
-                                                  0, 3, 0, 0, 0, 2, 0, 0, 5,  //
-                                                  0, 0, 0, 0, 3, 0, 1, 0, 0,  //
-                                                  5, 0, 0, 0, 8, 0, 0, 0, 6};
-unsigned short        init_values2[BOARD_SIZE] = {1, 0, 0, 9, 0, 0, 0, 8, 0,  //
-                                                  0, 0, 0, 2, 0, 0, 0, 0, 0,  //
-                                                  0, 0, 5, 0, 0, 0, 7, 0, 0,  //
-                                                  0, 5, 2, 6, 0, 0, 4, 0, 0,  //
-                                                  0, 0, 0, 0, 0, 5, 0, 0, 7,  //
-                                                  4, 0, 0, 7, 0, 0, 0, 3, 0,  //
-                                                  0, 3, 0, 0, 0, 2, 0, 0, 5,  //
-                                                  0, 0, 0, 0, 0, 0, 1, 0, 0,  //
-                                                  5, 0, 0, 0, 1, 0, 0, 0, 0};
-unsigned short        init_values3[BOARD_SIZE] = {1, 0, 0, 9, 0, 0, 0, 8, 0,  //
-                                                  0, 0, 0, 2, 0, 0, 0, 0, 0,  //
-                                                  0, 0, 5, 0, 0, 0, 7, 0, 0,  //
-                                                  0, 0, 2, 6, 0, 0, 0, 0, 0,  //
-                                                  0, 0, 0, 0, 0, 5, 0, 0, 7,  //
-                                                  4, 0, 0, 0, 0, 0, 0, 3, 0,  //
-                                                  0, 3, 0, 0, 0, 2, 0, 0, 5,  //
-                                                  0, 0, 0, 0, 0, 0, 1, 0, 0,  //
-                                                  5, 0, 0, 0, 1, 0, 0, 0, 0};
-unsigned short       *all_init_values[] = {init_values0, init_values1, init_values2, init_values3};
+constexpr size_t BOARD_DIM = 9;
 
-struct board_element
+using DoubleSeconds = std::chrono::duration<double>;
+using InitValues    = std::array<std::array<unsigned short, BOARD_DIM>, BOARD_DIM>;
+
+constexpr InitValues initValues0 = {
+  {{1, 0, 0, 9, 0, 0, 0, 8, 0},
+   {0, 8, 0, 2, 0, 0, 0, 0, 0},
+   {0, 0, 5, 0, 0, 0, 7, 0, 0},
+   {0, 5, 2, 1, 0, 0, 4, 0, 0},
+   {0, 0, 0, 0, 0, 5, 0, 0, 7},
+   {4, 0, 0, 7, 0, 0, 0, 3, 0},
+   {0, 3, 0, 0, 0, 2, 0, 0, 5},
+   {0, 0, 0, 0, 0, 0, 1, 0, 0},
+   {5, 0, 0, 0, 1, 0, 0, 0, 0}}
+};
+constexpr InitValues initValues1 = {
+  {{2, 0, 1, 0, 0, 0, 0, 8, 0},
+   {0, 8, 0, 2, 1, 9, 6, 0, 0},
+   {0, 0, 5, 0, 0, 0, 7, 0, 0},
+   {0, 5, 2, 1, 0, 0, 4, 0, 0},
+   {0, 0, 0, 0, 0, 5, 0, 0, 7},
+   {4, 0, 0, 7, 0, 0, 0, 3, 0},
+   {0, 3, 0, 0, 0, 2, 0, 0, 5},
+   {0, 0, 0, 0, 3, 0, 1, 0, 0},
+   {5, 0, 0, 0, 8, 0, 0, 0, 6}}
+};
+constexpr InitValues initValues2 = {
+  {{1, 0, 0, 9, 0, 0, 0, 8, 0},
+   {0, 0, 0, 2, 0, 0, 0, 0, 0},
+   {0, 0, 5, 0, 0, 0, 7, 0, 0},
+   {0, 5, 2, 6, 0, 0, 4, 0, 0},
+   {0, 0, 0, 0, 0, 5, 0, 0, 7},
+   {4, 0, 0, 7, 0, 0, 0, 3, 0},
+   {0, 3, 0, 0, 0, 2, 0, 0, 5},
+   {0, 0, 0, 0, 0, 0, 1, 0, 0},
+   {5, 0, 0, 0, 1, 0, 0, 0, 0}}
+};
+constexpr InitValues initValues3 = {
+  {{1, 0, 0, 9, 0, 0, 0, 8, 0},
+   {0, 0, 0, 2, 0, 0, 0, 0, 0},
+   {0, 0, 5, 0, 0, 0, 7, 0, 0},
+   {0, 0, 2, 6, 0, 0, 0, 0, 0},
+   {0, 0, 0, 0, 0, 5, 0, 0, 7},
+   {4, 0, 0, 0, 0, 0, 0, 3, 0},
+   {0, 3, 0, 0, 0, 2, 0, 0, 5},
+   {0, 0, 0, 0, 0, 0, 1, 0, 0},
+   {5, 0, 0, 0, 1, 0, 0, 0, 0}}
+};
+constexpr std::array<InitValues, 4> allInitValues = {initValues0,
+                                                     initValues1,
+                                                     initValues2,
+                                                     initValues3};
+
+struct BoardElement
 {
-  unsigned short solved_element;
-  unsigned       potential_set;
+  unsigned short solvedElement;
+  size_t         potentialSet;
 };
 
-void print_board(board_element *b)
+// A 9x9 board. The board owns its cells and implements the rules that operate on them.
+class Board
 {
-  for (unsigned row = 0; row < BOARD_DIM; ++row)
+ private:
+  std::array<std::array<BoardElement, BOARD_DIM>, BOARD_DIM> cells;
+
+ public:
+  [[nodiscard]]
+  BoardElement const &getCellAt(size_t row, size_t col) const noexcept
   {
-    for (unsigned col = 0; col < BOARD_DIM; ++col)
+    return cells[row][col];
+  }
+
+  void setCellAt(size_t row, size_t col, BoardElement value) noexcept
+  {
+    cells[row][col] = value;
+  }
+
+  explicit Board(InitValues const &values) noexcept
+  {
+    for (size_t row = 0; row < BOARD_DIM; ++row)
     {
-      printf(" %d", b[row * BOARD_DIM + col].solved_element);
-      if (col == 2 || col == 5)
-        printf(" |");
-    }
-    printf("\n");
-    if (row == 2 || row == 5)
-      printf(" ---------------------\n");
-  }
-}
-
-void print_potential_board(board_element *b)
-{
-  for (unsigned row = 0; row < BOARD_DIM; ++row)
-  {
-    for (unsigned col = 0; col < BOARD_DIM; ++col)
-    {
-      if (b[row * BOARD_DIM + col].solved_element)
-        printf("  %4d ", b[row * BOARD_DIM + col].solved_element);
-      else
-        printf(" [%4d]", b[row * BOARD_DIM + col].potential_set);
-      if (col == 2 || col == 5)
-        printf(" |");
-    }
-    printf("\n");
-    if (row == 2 || row == 5)
-      printf(" ----------------------------------------------------------------"
-             "--\n");
-  }
-}
-
-void init_board(board_element *b)
-{
-  for (unsigned i = 0; i < BOARD_SIZE; ++i)
-    b[i].solved_element = b[i].potential_set = 0;
-}
-
-void init_board(board_element *b, unsigned short const arr[81])
-{
-  for (unsigned i = 0; i < BOARD_SIZE; ++i)
-  {
-    b[i].solved_element = arr[i];
-    b[i].potential_set  = 0;
-  }
-}
-
-void init_potentials(board_element *b)
-{
-  for (unsigned i = 0; i < BOARD_SIZE; ++i)
-    b[i].potential_set = 0;
-}
-
-void copy_board(board_element *src, board_element *dst)
-{
-  for (unsigned i = 0; i < BOARD_SIZE; ++i)
-    dst[i].solved_element = src[i].solved_element;
-}
-
-bool fixed_board(board_element *b)
-{
-  for (int i = BOARD_SIZE - 1; i >= 0; --i)
-    if (b[i].solved_element == 0)
-      return false;
-  return true;
-}
-
-bool in_row(board_element *b, unsigned row, unsigned col, unsigned short p)
-{
-  for (unsigned c = 0; c < BOARD_DIM; ++c)
-    if (c != col && b[row * BOARD_DIM + c].solved_element == p)
-      return true;
-  return false;
-}
-
-bool in_col(board_element *b, unsigned row, unsigned col, unsigned short p)
-{
-  for (unsigned r = 0; r < BOARD_DIM; ++r)
-    if (r != row && b[r * BOARD_DIM + col].solved_element == p)
-      return true;
-  return false;
-}
-
-bool in_block(board_element *b, unsigned row, unsigned col, unsigned short p)
-{
-  unsigned b_row = row / 3 * 3, b_col = col / 3 * 3;
-  for (unsigned i = b_row; i < b_row + 3; ++i)
-    for (unsigned j = b_col; j < b_col + 3; ++j)
-      if (!(i == row && j == col) && b[i * BOARD_DIM + j].solved_element == p)
-        return true;
-  return false;
-}
-
-void calculate_potentials(board_element *b)
-{
-  for (unsigned i = 0; i < BOARD_SIZE; ++i)
-  {
-    b[i].potential_set = 0;
-    if (!b[i].solved_element)
-    {  // element is not yet fixed
-      unsigned row = i / BOARD_DIM, col = i % BOARD_DIM;
-      for (unsigned potential = 1; potential <= BOARD_DIM; ++potential)
+      for (size_t col = 0; col < BOARD_DIM; ++col)
       {
-        if (!in_row(b, row, col, potential) && !in_col(b, row, col, potential)
-            && !in_block(b, row, col, potential))
-          b[i].potential_set |= 1 << (potential - 1);
+        setCellAt(row, col, {values[row][col], 0});
       }
     }
   }
-}
 
-bool valid_board(board_element *b)
-{
-  bool success = true;
-  for (unsigned i = 0; i < BOARD_SIZE; ++i)
+  void clear() noexcept
   {
-    if (success && b[i].solved_element)
-    {  // element is fixed
-      unsigned row = i / BOARD_DIM, col = i % BOARD_DIM;
-      if (in_row(b, row, col, b[i].solved_element) || in_col(b, row, col, b[i].solved_element)
-          || in_block(b, row, col, b[i].solved_element))
-        success = false;
-    }
-  }
-  return success;
-}
-
-bool examine_potentials(board_element *b, bool *progress)
-{
-  bool singletons = false;
-  for (unsigned i = 0; i < BOARD_SIZE; ++i)
-  {
-    if (b[i].solved_element == 0 && b[i].potential_set == 0)  // empty set
-      return false;
-    // Check if potential_set is a power of 2 (only one bit set)
-    if (std::popcount(b[i].potential_set) == 1)
+    for (size_t row = 0; row < BOARD_DIM; ++row)
     {
-      // It's a singleton - solve it countr_zero gives the bit position
-      // (0-indexed), add 1 to get the element value
-      b[i].solved_element = std::countr_zero(b[i].potential_set) + 1;
-      singletons          = true;
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        setCellAt(row, col, {0, 0});
+      }
     }
   }
-  *progress = singletons;
-  return valid_board(b);
-}
 
-void spawn_partial_solve(stdexec::parallel_scheduler      sch,
-                         stdexec::simple_counting_scope  &scope,
-                         stdexec::inplace_stop_source    &stop,
-                         std::unique_ptr<board_element[]> board,
-                         unsigned                         first_potential_set);
-
-void partial_solve(stdexec::parallel_scheduler      sch,
-                   stdexec::simple_counting_scope  &scope,
-                   stdexec::inplace_stop_source    &stop,
-                   std::unique_ptr<board_element[]> board,
-                   unsigned                         first_potential_set)
-{
-  if (stop.stop_requested())
+  void clearPotentials() noexcept
   {
-    ++nRaces;
+    for (size_t row = 0; row < BOARD_DIM; ++row)
+    {
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        BoardElement cell = getCellAt(row, col);
+        cell.potentialSet = 0;
+        setCellAt(row, col, cell);
+      }
+    }
+  }
+
+  void print() const
+  {
+    for (size_t row = 0; row < BOARD_DIM; ++row)
+    {
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        std::cout << std::format(" {}", getCellAt(row, col).solvedElement);
+        if (col == 2 || col == 5)
+        {
+          std::cout << std::format(" |");
+        }
+      }
+      std::cout << '\n';
+      if (row == 2 || row == 5)
+      {
+        std::cout << std::format(" ---------------------\n");
+      }
+    }
+  }
+
+  void printPotentials() const
+  {
+    for (size_t row = 0; row < BOARD_DIM; ++row)
+    {
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        if (getCellAt(row, col).solvedElement)
+        {
+          std::cout << std::format(" {:4d} ", getCellAt(row, col).solvedElement);
+        }
+        else
+        {
+          std::cout << std::format(" [{:4}]", getCellAt(row, col).potentialSet);
+        }
+        if (col == 2 || col == 5)
+        {
+          std::cout << std::format(" |");
+        }
+      }
+      std::cout << '\n';
+      if (row == 2 || row == 5)
+      {
+        std::cout << std::format(" ----------------------------------------------------------------"
+                                 "--\n");
+      }
+    }
+  }
+
+  [[nodiscard]]
+  bool isFixed() const noexcept
+  {
+    for (size_t row = 0; row < BOARD_DIM; ++row)
+    {
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        if (getCellAt(row, col).solvedElement == 0)
+        {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  [[nodiscard]]
+  bool inRow(size_t row, size_t col, unsigned short value) const noexcept
+  {
+    for (size_t c = 0; c < BOARD_DIM; ++c)
+    {
+      if (c != col && getCellAt(row, c).solvedElement == value)
+      {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  [[nodiscard]]
+  bool inCol(size_t row, size_t col, unsigned short value) const noexcept
+  {
+    for (size_t r = 0; r < BOARD_DIM; ++r)
+    {
+      if (r != row && getCellAt(r, col).solvedElement == value)
+      {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  [[nodiscard]]
+  bool inBlock(size_t row, size_t col, unsigned short value) const noexcept
+  {
+    size_t blockRow = row / 3 * 3;
+    size_t blockCol = col / 3 * 3;
+    for (size_t i = blockRow; i < blockRow + 3; ++i)
+    {
+      for (size_t j = blockCol; j < blockCol + 3; ++j)
+      {
+        if (!(i == row && j == col) && getCellAt(i, j).solvedElement == value)
+        {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void calculatePotentials() noexcept
+  {
+    for (size_t row = 0; row < BOARD_DIM; ++row)
+    {
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        BoardElement cell = getCellAt(row, col);
+        cell.potentialSet = 0;
+        if (!cell.solvedElement)
+        {
+          for (size_t potential = 1; potential <= BOARD_DIM; ++potential)
+          {
+            if (!inRow(row, col, potential) && !inCol(row, col, potential)
+                && !inBlock(row, col, potential))
+            {
+              cell.potentialSet |= 1 << (potential - 1);
+            }
+          }
+        }
+        setCellAt(row, col, cell);
+      }
+    }
+  }
+
+  [[nodiscard]]
+  bool isValid() const noexcept
+  {
+    for (size_t row = 0; row < BOARD_DIM; ++row)
+    {
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        BoardElement const &cell = getCellAt(row, col);
+        if (cell.solvedElement)
+        {
+          if (inRow(row, col, cell.solvedElement) || inCol(row, col, cell.solvedElement)
+              || inBlock(row, col, cell.solvedElement))
+          {
+            return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  [[nodiscard]]
+  bool examinePotentials(bool &progress) noexcept
+  {
+    bool singletons = false;
+    for (size_t row = 0; row < BOARD_DIM; ++row)
+    {
+      for (size_t col = 0; col < BOARD_DIM; ++col)
+      {
+        BoardElement cell = getCellAt(row, col);
+        if (cell.solvedElement == 0 && cell.potentialSet == 0)  // empty set
+        {
+          return false;
+        }
+        // Check if potentialSet is a power of 2 (only one bit set)
+        if (std::popcount(cell.potentialSet) == 1)
+        {
+          // It's a singleton - solve it countr_zero gives the bit position
+          // (0-indexed), add 1 to get the element value
+          cell.solvedElement = std::countr_zero(cell.potentialSet) + 1;
+          singletons         = true;
+        }
+        setCellAt(row, col, cell);
+      }
+    }
+    progress = singletons;
+    return isValid();
+  }
+};
+
+// Configuration for a single solve. Set once per run and only read afterwards.
+struct SolveOptions
+{
+  bool findOne = false;
+  bool verbose = false;
+};
+
+// Counters for a single solve. Updated concurrently by the solver tasks.
+struct SolveStats
+{
+  std::atomic<size_t> solutions = 0;
+  std::atomic<size_t> tasks     = 0;
+  std::atomic<size_t> races     = 0;
+};
+
+// Everything a solver task needs. The scope, stop source, and stats are owned by
+// solve() and must outlive every task spawned for that solve.
+struct SolveContext
+{
+  stdexec::parallel_scheduler     scheduler;
+  stdexec::simple_counting_scope &scope;
+  stdexec::inplace_stop_source   &stopSource;
+  SolveStats                     &stats;
+  SolveOptions const             &options;
+};
+
+struct SolveResult
+{
+  size_t                              solutions;
+  size_t                              tasks;
+  size_t                              races;
+  std::chrono::steady_clock::duration elapsed;
+};
+
+void spawnPartialSolve(SolveContext           context,
+                       std::unique_ptr<Board> board,
+                       size_t                 firstPotentialSet);
+
+void partialSolve(SolveContext context, std::unique_ptr<Board> board, size_t firstPotentialSet)
+{
+  if (context.stopSource.stop_requested())
+  {
+    ++context.stats.races;
     return;
   }
-  if (fixed_board(board.get()))
+  if (board->isFixed())
   {
-    if (++nSols == 1 && verbose)
+    if (++context.stats.solutions == 1 && context.options.verbose)
     {
-      print_board(board.get());
+      board->print();
     }
-    if (find_one)
+    if (context.options.findOne)
     {
-      stop.request_stop();
+      context.stopSource.request_stop();
     }
     return;
   }
-  calculate_potentials(board.get());
+  board->calculatePotentials();
   bool progress = true;
-  bool success  = examine_potentials(board.get(), &progress);
+  bool success  = board->examinePotentials(progress);
   if (success && progress)
   {
-    partial_solve(sch, scope, stop, std::move(board), first_potential_set);
+    partialSolve(context, std::move(board), firstPotentialSet);
     return;
   }
   else if (success && !progress)
   {
-    while (board.get()[first_potential_set].solved_element != 0)
+    size_t row = firstPotentialSet / BOARD_DIM;
+    size_t col = firstPotentialSet % BOARD_DIM;
+    while (row < BOARD_DIM && board->getCellAt(row, col).solvedElement != 0)
     {
-      ++first_potential_set;
+      ++firstPotentialSet;
+      row = firstPotentialSet / BOARD_DIM;
+      col = firstPotentialSet % BOARD_DIM;
     }
-    auto potential_board =
-      [=, &scope, &stop, board = std::move(board)](unsigned short potential) mutable noexcept
+    auto potentialBoard = [context, firstPotentialSet, board = std::move(board)](
+                            unsigned short potential) mutable -> void
     {
-      if (1 << (potential - 1) & board.get()[first_potential_set].potential_set)
+      size_t row = firstPotentialSet / BOARD_DIM;
+      size_t col = firstPotentialSet % BOARD_DIM;
+      if (1 << (potential - 1) & board->getCellAt(row, col).potentialSet)
       {
-        // NOLINTNEXTLINE(bugprone-unhandled-exception-at-new)
-        std::unique_ptr<board_element[]> new_board(new board_element[BOARD_SIZE]);
-        copy_board(board.get(), new_board.get());
-        new_board.get()[first_potential_set].solved_element = potential;
-        spawn_partial_solve(sch, scope, stop, std::move(new_board), first_potential_set);
+        // The copy also carries potentialSet, which is recalculated before it is read.
+        std::unique_ptr<Board> newBoard = std::make_unique<Board>(*board);
+        BoardElement           cell     = newBoard->getCellAt(row, col);
+        cell.solvedElement              = potential;
+        newBoard->setCellAt(row, col, cell);
+        spawnPartialSolve(context, std::move(newBoard), firstPotentialSet);
       }
     };
     for (int i = 1; i < 10; ++i)
     {
-      potential_board(i);
+      potentialBoard(i);
     }
   }
 }
 
-void spawn_partial_solve(stdexec::parallel_scheduler      sch,
-                         stdexec::simple_counting_scope  &scope,
-                         stdexec::inplace_stop_source    &stop,
-                         std::unique_ptr<board_element[]> board,
-                         unsigned                         first_potential_set)
+void spawnPartialSolve(SolveContext context, std::unique_ptr<Board> board, size_t firstPotentialSet)
 {
-  stdexec::spawn(stdexec::schedule(sch)
+  stdexec::spawn(stdexec::schedule(context.scheduler)
                    | stdexec::then(
-                     [=, &scope, &stop, board = std::move(board)]() mutable noexcept
+                     [context, firstPotentialSet, board = std::move(board)]() mutable -> void
                      {
-                       ++nTasks;
-                       partial_solve(sch, scope, stop, std::move(board), first_potential_set);
+                       ++context.stats.tasks;
+                       partialSolve(context, std::move(board), firstPotentialSet);
                      })
-                   | stdexec::upon_error([](auto) noexcept {}),  // no-op, just swallow errors
-                 scope.get_token());
+                   | stdexec::upon_error(
+                     [](auto) noexcept -> void { }),  // no-op, just swallow errors
+                 context.scope.get_token());
 }
 
-std::tuple<unsigned, unsigned, unsigned, std::chrono::steady_clock::duration>
-solve(stdexec::parallel_scheduler sch, unsigned short const *init_values)
+[[nodiscard]]
+SolveResult solve(stdexec::parallel_scheduler scheduler,
+                  InitValues const           &initValues,
+                  SolveOptions const         &options)
 {
-  nSols  = 0;
-  nTasks = 0;
-  nRaces = 0;
-  std::unique_ptr<board_element[]> start_board{new board_element[BOARD_SIZE]};
-  init_board(start_board.get(), init_values);
-  auto                         start = std::chrono::steady_clock::now();
-  stdexec::inplace_stop_source stop;
-  auto                         canceled = []()
+  SolveStats                   stats;
+  std::unique_ptr<Board>       startBoard = std::make_unique<Board>(initValues);
+  auto                         start      = std::chrono::steady_clock::now();
+  stdexec::inplace_stop_source stopSource;
+  auto                         canceled = [&options]() -> void
   {
-    if (verbose)
+    if (options.verbose)
     {
-      printf("\ncanceled \n\n");
+      std::cout << std::format("\ncanceled \n\n");
     }
   };
-  stdexec::inplace_stop_token::template callback_type<decltype(canceled)> callback(stop.get_token(),
-                                                                                   canceled);
-  stdexec::simple_counting_scope                                          scope;
-  spawn_partial_solve(sch, scope, stop, std::move(start_board), 0);
+  stdexec::inplace_stop_token::template callback_type<decltype(canceled)> callback(
+    stopSource.get_token(),
+    canceled);
+  stdexec::simple_counting_scope scope;
+  SolveContext                   context = {
+    .scheduler  = scheduler,
+    .scope      = scope,
+    .stopSource = stopSource,
+    .stats      = stats,
+    .options    = options,
+  };
+  spawnPartialSolve(context, std::move(startBoard), 0);
   stdexec::sync_wait(scope.join());
-  return std::make_tuple((unsigned) nSols,
-                         (unsigned) nTasks,
-                         (unsigned) nRaces,
-                         std::chrono::steady_clock::now() - start);
+  return SolveResult{.solutions = stats.solutions.load(),
+                     .tasks     = stats.tasks.load(),
+                     .races     = stats.races.load(),
+                     .elapsed   = std::chrono::steady_clock::now() - start};
 }
-
-using double_sec = std::chrono::duration<double>;
 
 int main(int argc, char *argv[])
 {
-  bool silent = false;
+  bool         silent = false;
+  SolveOptions options;
 
   std::vector<std::string_view> args(argv + 1, argv + argc);
-  for (auto arg: args)
+  for (std::string_view arg: args)
   {
     if (arg == "find-one")
     {
-      find_one = true;
+      options.findOne = true;
     }
     else if (arg == "verbose")
     {
-      verbose = true;
+      options.verbose = true;
     }
     else if (arg == "silent")
     {
@@ -365,42 +496,46 @@ int main(int argc, char *argv[])
     }
     else
     {
-      printf("unrecognized argument: -> %.*s", static_cast<int>(arg.size()), arg.data());
+      std::cout << std::format("unrecognized argument: -> {}", arg);
     }
   }
 
   if (silent)
-    verbose = false;
-
-  auto one_solve = [&](unsigned short const *init_values)
   {
-    auto [number, tasks, races, solve_time] = solve(stdexec::get_parallel_scheduler(), init_values);
+    options.verbose = false;
+  }
+
+  auto oneSolve = [&](InitValues const &initValues, SolveOptions const &runOptions) -> void
+  {
+    SolveResult result = solve(stdexec::get_parallel_scheduler(), initValues, runOptions);
     if (!silent)
     {
-      if (find_one)
+      if (runOptions.findOne)
       {
-        printf("Sudoku: Time for first solution using %5u tasks with %5u "
-               "races: %9.6fs\n",
-               tasks,
-               races,
-               std::chrono::duration_cast<double_sec>(solve_time).count());
+        std::cout << std::format("Sudoku: Time for first solution using {:5} tasks with {:5} "
+                                 "races: {:9.6f}s\n",
+                                 result.tasks,
+                                 result.races,
+                                 std::chrono::duration_cast<DoubleSeconds>(result.elapsed).count());
       }
       else
       {
-        printf("Sudoku: Time for all %6u solutions using %7u tasks: %9.6fs\n",
-               number,
-               tasks,
-               std::chrono::duration_cast<double_sec>(solve_time).count());
+        std::cout << std::format("Sudoku: Time for all {:6} solutions using {:7} tasks: {:9.6f}s\n",
+                                 result.solutions,
+                                 result.tasks,
+                                 std::chrono::duration_cast<DoubleSeconds>(result.elapsed).count());
       }
     }
-    fflush(stdout);
   };
 
-  for (auto init_values: all_init_values)
+  for (InitValues const &initValues: allInitValues)
   {
-    find_one = false;
-    one_solve(init_values);
-    find_one = true;
-    one_solve(init_values);
+    SolveOptions allSolutions = options;
+    allSolutions.findOne      = false;
+    oneSolve(initValues, allSolutions);
+
+    SolveOptions firstSolution = options;
+    firstSolution.findOne      = true;
+    oneSolve(initValues, firstSolution);
   }
 }
