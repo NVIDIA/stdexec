@@ -33,6 +33,14 @@ enum
   scaling = 2
 };
 
+// The index of the calling thread in the grid. The function given to nvexec::launch
+// is a __host__ __device__ lambda, which nvcc also compiles for the host, where
+// threadIdx and friends don't exist.
+__host__ __device__ auto grid_thread_index() noexcept -> std::size_t
+{
+  NV_IF_TARGET(NV_IS_DEVICE, (return blockIdx.x * blockDim.x + threadIdx.x;), (return 0;));
+}
+
 auto bench() -> int
 {
   std::vector<int> input(N, 0);
@@ -53,17 +61,17 @@ auto main() -> int
   auto snd = stdexec::just(first, last)  //
            | stdexec::continues_on(stream.get_scheduler())
            | nvexec::launch({.grid_size = NUM_BLOCKS, .block_size = THREAD_BLOCK_SIZE},
-                            [](cudaStream_t, int* first, int* last)
+                            [] __host__ __device__(cudaStream_t, int* first, int* last)
                             {
                               assert(nvexec::is_on_gpu());
-                              ptrdiff_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+                              ptrdiff_t idx = grid_thread_index();
                               if (idx < (last - first))
                               {
                                 first[idx] *= scaling;
                               }
                             })
            | stdexec::then(
-               [](int* first, int* last)
+               [] __host__ __device__(int* first, int* last)
                {
                  assert(nvexec::is_on_gpu());
                  return std::accumulate(first, last, 0);

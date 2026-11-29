@@ -24,7 +24,9 @@ static cudaError_t test_stream_pool_cudaStreamDestroy(cudaStream_t) noexcept
 
 #include <test_common/catch2.hpp>
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_stream_pool_test
 {
   TEST_CASE("stream provider does not pool a failed stream", "[cuda][stream][stream_pool]")
   {
@@ -52,4 +54,4 @@ namespace
 
     CHECK(test_stream_pool_destroy_calls == 0);
   }
-}  // namespace
+}  // namespace nvexec_stream_pool_test

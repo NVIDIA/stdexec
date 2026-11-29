@@ -94,7 +94,9 @@ namespace nv::execution
 
       using stream_scheduler_attrs::query;
 
-     private:
+      // These are public because nvcc rejects kernels whose template arguments mention a
+      // private or protected nested type, and the receivers that continuation_kernel is
+      // instantiated with can mention them.
       template <class Receiver>
       struct opstate : _strm::opstate_base<Receiver>
       {

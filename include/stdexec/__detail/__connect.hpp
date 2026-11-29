@@ -346,7 +346,7 @@ namespace STDEXEC
   //! the full description, the lookup order, and customization examples.
   //!
   //! @hideinitializer
-  inline constexpr connect_t connect{};
+  STDEXEC_GLOBAL_CONSTANT connect_t connect{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender, class _Receiver>

@@ -420,7 +420,8 @@ template <class SchedulerT>
 [[nodiscard]]
 auto is_gpu_scheduler([[maybe_unused]] SchedulerT&& scheduler) -> bool
 {
-  auto snd      = ex::just() | ex::on(scheduler, ex::then([] { return nvexec::is_on_gpu(); }));
+  auto snd = ex::just()
+           | ex::on(scheduler, ex::then([] __host__ __device__() { return nvexec::is_on_gpu(); }));
   auto [on_gpu] = ex::sync_wait(std::move(snd)).value();
   return on_gpu;
 }

@@ -12,7 +12,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_start_detached_test
 {
 
   TEST_CASE("nvexec start_detached doesn't block", "[cuda][stream][consumers][start_detached]")
@@ -35,7 +37,7 @@ namespace
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::then(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -67,4 +69,4 @@ namespace
     STDEXEC_TRY_CUDA_API(cudaFreeHost(host_flag));
     STDEXEC_TRY_CUDA_API(cudaFreeHost(device_flag));
   }
-}  // namespace
+}  // namespace nvexec_start_detached_test

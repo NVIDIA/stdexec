@@ -9,7 +9,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_repeat_n_test
 {
   struct custom_error
   {};
@@ -33,7 +35,7 @@ namespace
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::then(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -57,10 +59,10 @@ namespace
     // Without repetitions, exec::repeat_n would complete where it starts. The stream
     // domain's repeat_n completes on the stream, and sync_wait sees that, because the
     // stream domain customizes repeat_n by re-tagging it.
-    auto snd = ex::schedule(stream_ctx.get_scheduler()) | ex::then([=] { flags.set(); })
-             | exec::repeat_n(0);
+    auto snd = ex::schedule(stream_ctx.get_scheduler())
+             | ex::then([=] __host__ __device__() { flags.set(); }) | exec::repeat_n(0);
     STDEXEC::sync_wait(std::move(snd));
 
     REQUIRE(flags_storage.is_set_n_times(0));
   }
-}  // namespace
+}  // namespace nvexec_repeat_n_test

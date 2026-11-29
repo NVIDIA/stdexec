@@ -59,17 +59,14 @@ namespace STDEXEC
 
   namespace __as_awaitable
   {
-    template <std::size_t _Count>
-    extern __q<__decayed_std_tuple> const __as_single;
-
-    template <>
-    inline constexpr __q1<__midentity> __as_single<1>;
-
-    template <>
-    inline constexpr __mconst<void> __as_single<0>;
-
+    // This was once a variable template whose explicit specializations had different
+    // types, but nvcc's cudafe++ (CUDA 13.5) segfaults on that.
     template <class... _Values>
-    using __single_value_t = __mcall<decltype(__as_single<sizeof...(_Values)>), _Values...>;
+    using __single_value_t =
+      __mcall<__if_c<sizeof...(_Values) == 0,
+                     __mconst<void>,
+                     __if_c<sizeof...(_Values) == 1, __q1<__midentity>, __q<__decayed_std_tuple>>>,
+              _Values...>;
 
     template <class _Sender, class _Promise>
     using __value_t = __decay_t<
@@ -491,7 +488,7 @@ namespace STDEXEC
   struct as_awaitable_t : decltype(__as_awaitable::__as_awaitable_impl)
   {};
 
-  inline constexpr as_awaitable_t as_awaitable{};
+  STDEXEC_GLOBAL_CONSTANT as_awaitable_t as_awaitable{};
 #  endif
 }  // namespace STDEXEC
 

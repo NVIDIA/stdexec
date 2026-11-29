@@ -477,19 +477,20 @@ namespace STDEXEC
 
 #  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <class _Tag>
-  inline constexpr get_completion_domain_t<_Tag> get_completion_domain{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<_Tag> get_completion_domain{};
 #  else
   template <>
-  inline constexpr get_completion_domain_t<> get_completion_domain<>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<> get_completion_domain<>{};
   template <>
-  inline constexpr get_completion_domain_t<set_value_t> get_completion_domain<set_value_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<set_value_t> get_completion_domain<set_value_t>{};
   template <>
-  inline constexpr get_completion_domain_t<set_error_t> get_completion_domain<set_error_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<set_error_t> get_completion_domain<set_error_t>{};
   template <>
-  inline constexpr get_completion_domain_t<set_stopped_t> get_completion_domain<set_stopped_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<set_stopped_t>
+                          get_completion_domain<set_stopped_t>{};
 #  endif
 
-  inline constexpr get_domain_t get_domain{};
+  STDEXEC_GLOBAL_CONSTANT get_domain_t get_domain{};
 }  // namespace STDEXEC
 
 // Specializations of std::common_type for STDEXEC::indeterminate_domain

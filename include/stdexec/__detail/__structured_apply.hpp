@@ -166,7 +166,7 @@ namespace STDEXEC
   }  // namespace __detail
 
   using __structured_apply_t = __detail::__structured_apply;
-  inline constexpr __structured_apply_t __structured_apply{};
+  STDEXEC_GLOBAL_CONSTANT __structured_apply_t __structured_apply{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

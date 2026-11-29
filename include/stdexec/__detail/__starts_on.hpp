@@ -378,7 +378,7 @@ namespace STDEXEC
   //! the full description, completion signatures, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr starts_on_t starts_on{};
+  STDEXEC_GLOBAL_CONSTANT starts_on_t starts_on{};
 
   template <>
   struct __facade::__algorithm<starts_on_t> : __starts_on::__algo

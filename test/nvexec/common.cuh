@@ -21,7 +21,10 @@
 #include "../../include/exec/env.hpp"
 #include "../../include/exec/receiver_adaptor.hpp"
 #include "../../include/nvexec/detail/throw_on_cuda_error.cuh"
+#include "../../include/nvexec/stream/common.cuh"
 #include "../../include/stdexec/execution.hpp"
+
+#include <cuda/std/functional>
 
 #include <algorithm>
 #include <cstdio>
@@ -126,8 +129,8 @@ namespace
     {
       friend exec::receiver_adaptor<receiver<Receiver, Fun>, Receiver>;
 
-      static_assert(std::is_trivially_copyable_v<Receiver>);
-      static_assert(std::is_trivially_copyable_v<Fun>);
+      static_assert(nvexec::_strm::trivially_copyable<Receiver>);
+      static_assert(nvexec::_strm::trivially_copyable<Fun>);
       Fun fun_;
 
      public:
@@ -138,6 +141,12 @@ namespace
         , fun_(static_cast<Fun&&>(fun))
       {}
 
+      // Receivers must be nothrow movable. In host code, nvcc represents a __host__
+      // __device__ lambda with a type whose move constructor doesn't throw but isn't
+      // noexcept.
+      receiver(receiver&&) noexcept = default;
+      receiver(receiver const &)    = default;
+
       template <class... As>
         requires std::invocable<Fun, As...>
       STDEXEC_ATTRIBUTE(host, device)
@@ -145,14 +154,18 @@ namespace
       {
         using result_t = std::invoke_result_t<Fun, As...>;
 
+        // cuda::std::invoke rather than std::invoke, which isn't a __device__ function.
+        // (nvcc lets device code call std::invoke only when it is constexpr, and it is not
+        // when it returns a type that is not a literal type.)
         if constexpr (std::is_same_v<void, result_t>)
         {
-          std::invoke(fun_, static_cast<As&&>(as)...);
+          ::cuda::std::invoke(fun_, static_cast<As&&>(as)...);
           STDEXEC::set_value(std::move(this->base()));
         }
         else
         {
-          STDEXEC::set_value(std::move(this->base()), std::invoke(fun_, static_cast<As&&>(as)...));
+          STDEXEC::set_value(std::move(this->base()),
+                             ::cuda::std::invoke(fun_, static_cast<As&&>(as)...));
         }
       }
     };

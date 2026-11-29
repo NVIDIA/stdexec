@@ -185,7 +185,7 @@ namespace STDEXEC
   //! relationship, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr schedule_t schedule{};
+  STDEXEC_GLOBAL_CONSTANT schedule_t schedule{};
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.sched]
@@ -545,23 +545,25 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr __execute_may_block_caller_t     __execute_may_block_caller{};
-  inline constexpr get_forward_progress_guarantee_t get_forward_progress_guarantee{};
-  inline constexpr get_scheduler_t                  get_scheduler{};
-  inline constexpr get_start_scheduler_t            get_start_scheduler{};
-  inline constexpr get_delegation_scheduler_t       get_delegation_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT __execute_may_block_caller_t     __execute_may_block_caller{};
+  STDEXEC_GLOBAL_CONSTANT get_forward_progress_guarantee_t get_forward_progress_guarantee{};
+  STDEXEC_GLOBAL_CONSTANT get_scheduler_t                  get_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT get_start_scheduler_t            get_start_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT get_delegation_scheduler_t       get_delegation_scheduler{};
 
 #  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <__completion_tag _Query>
-  inline constexpr get_completion_scheduler_t<_Query> get_completion_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<_Query> get_completion_scheduler{};
 #  else
   template <>
-  inline constexpr get_completion_scheduler_t<set_value_t> get_completion_scheduler<set_value_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<set_value_t>
+                          get_completion_scheduler<set_value_t>{};
   template <>
-  inline constexpr get_completion_scheduler_t<set_error_t> get_completion_scheduler<set_error_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<set_error_t>
+                          get_completion_scheduler<set_error_t>{};
   template <>
-  inline constexpr get_completion_scheduler_t<set_stopped_t>
-    get_completion_scheduler<set_stopped_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<set_stopped_t>
+                          get_completion_scheduler<set_stopped_t>{};
 #  endif
 
   STDEXEC_MODULE_EXPORT_AUTHORING

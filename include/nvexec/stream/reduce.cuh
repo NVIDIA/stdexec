@@ -117,10 +117,19 @@ namespace nv::execution
           void*       d_temp_storage{};
           std::size_t temp_storage_size{};
 
-          auto first = std::ranges::begin(range);
-          auto last  = std::ranges::end(range);
+          // Give CUB the elements of a contiguous range as a pointer. nvcc can't compile
+          // kernels whose template arguments name a private type, and libstdc++'s
+          // std::span<T>::iterator is __normal_iterator<T*, std::span<T>::__iter_tag>,
+          // with __iter_tag private.
+          auto first = [&]() noexcept
+          {
+            if constexpr (std::ranges::contiguous_range<Range>)
+              return std::ranges::data(range);
+            else
+              return std::ranges::begin(range);
+          }();
 
-          std::size_t num_items = std::distance(first, last);
+          auto const num_items = static_cast<std::size_t>(std::ranges::distance(range));
 
           if (cudaError_t status = STDEXEC_LOG_CUDA_API(cub::DeviceReduce::Reduce(d_temp_storage,
                                                                                   temp_storage_size,
@@ -188,7 +197,7 @@ namespace nv::execution
     };
   }  // namespace _strm
 
-  inline constexpr _strm::reduce_t reduce{};
+  STDEXEC_GLOBAL_CONSTANT _strm::reduce_t reduce{};
 }  // namespace nv::execution
 
 template <>

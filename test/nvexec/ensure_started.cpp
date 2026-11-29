@@ -11,7 +11,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_ensure_started_test
 {
   class mapped_flag_t
   {
@@ -159,7 +161,7 @@ namespace
 
     auto snd = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
                                     | ex::then(
-                                      [=]
+                                      [=] __host__ __device__()
                                       {
                                         if (is_on_gpu())
                                         {
@@ -177,11 +179,13 @@ namespace
   {
     nvexec::stream_context stream_ctx{};
 
-    auto snd1 = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
-                                     | ex::then([]() -> bool { return is_on_gpu(); }));
+    auto snd1 = exec::ensure_started(
+      ex::schedule(stream_ctx.get_scheduler())
+      | ex::then([] __host__ __device__() -> bool { return is_on_gpu(); }));
 
     auto snd2 = std::move(snd1)
-              | ex::then([](bool prev_on_gpu) -> int { return prev_on_gpu && is_on_gpu(); });
+              | ex::then([] __host__ __device__(bool prev_on_gpu) -> int
+                         { return prev_on_gpu && is_on_gpu(); });
 
     auto [v] = STDEXEC::sync_wait(std::move(snd2)).value();
 
@@ -192,8 +196,9 @@ namespace
   {
     nvexec::stream_context stream_ctx{};
 
-    auto snd1 = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
-                                     | ex::then([]() -> bool { return is_on_gpu(); }));
+    auto snd1 = exec::ensure_started(
+      ex::schedule(stream_ctx.get_scheduler())
+      | ex::then([] __host__ __device__() -> bool { return is_on_gpu(); }));
     // The stream domain's ensure_started sender is an ensure_started sender too, so it is
     // not wrapped again.
     auto snd2 = exec::ensure_started(std::move(snd1));
@@ -213,8 +218,8 @@ namespace
     // set_stopped on its stream, as its other completions do. So let_stopped finds its
     // customization in the stream domain.
     auto snd = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
-                                    | ex::then([]() noexcept { return 42; }))
-             | ex::let_stopped([]() noexcept { return ex::just(0); })
+                                    | ex::then([] __host__ __device__() noexcept { return 42; }))
+             | ex::let_stopped([] __host__ __device__() noexcept { return ex::just(0); })
              // let_stopped completes with a value both when its child does and when the
              // sender that its function returns does, so it does not know one completion
              // scheduler for its values. Proclaim the one they share, for sync_wait:
@@ -232,9 +237,9 @@ namespace
     auto                   handle = counter.get();
 
     {
-      auto snd = exec::ensure_started(
-        ex::schedule(stream_ctx.get_scheduler())
-        | a_sender([handle]() -> lifetime_tracer_t { return lifetime_tracer_t{handle}; }));
+      auto snd    = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
+                                      | a_sender([handle] __host__ __device__() -> lifetime_tracer_t
+                                                 { return lifetime_tracer_t{handle}; }));
       auto result = STDEXEC::sync_wait(std::move(snd));
       REQUIRE(result.has_value());
     }
@@ -249,8 +254,8 @@ namespace
 
     {
       nvexec::stream_context stream_ctx{};
-      auto                   handle      = counter.get();
-      auto                   make_tracer = [handle]() -> lifetime_tracer_t
+      auto                   handle = counter.get();
+      auto make_tracer              = [handle] __host__ __device__() -> lifetime_tracer_t
       {
         NV_IF_TARGET(NV_IS_DEVICE,
                      (auto const start = clock64(); while (clock64() - start < 10'000'000){}));
@@ -289,7 +294,7 @@ namespace
       auto                   flag        = completion.get();
       auto                   predecessor = ex::schedule(stream_ctx.get_scheduler())
                        | ex::then(
-                           [flag]() -> int
+                           [flag] __host__ __device__() -> int
                            {
                              NV_IF_TARGET(NV_IS_DEVICE,
                                           (auto const start = clock64();
@@ -320,7 +325,7 @@ namespace
 
     auto snd = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
                                     | ex::then(
-                                      [flags]
+                                      [flags] __host__ __device__()
                                       {
                                         if (is_on_gpu())
                                         {
@@ -328,7 +333,7 @@ namespace
                                         }
                                       }))
              | a_sender(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -351,7 +356,7 @@ namespace
 
       auto snd = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
                                       | a_sender(
-                                        [flags]
+                                        [flags] __host__ __device__()
                                         {
                                           if (is_on_gpu())
                                           {
@@ -359,7 +364,7 @@ namespace
                                           }
                                         }))
                | ex::then(
-                   [flags]
+                   [flags] __host__ __device__()
                    {
                      if (is_on_gpu())
                      {
@@ -377,10 +382,11 @@ namespace
       flags_storage_t        flags_storage{};
       auto                   flags = flags_storage.get();
 
-      auto snd = exec::ensure_started(ex::schedule(stream_ctx.get_scheduler())
-                                      | a_sender([]() -> bool { return is_on_gpu(); }))
+      auto snd = exec::ensure_started(
+                   ex::schedule(stream_ctx.get_scheduler())
+                   | a_sender([] __host__ __device__() -> bool { return is_on_gpu(); }))
                | ex::then(
-                   [flags](bool a_sender_was_on_gpu)
+                   [flags] __host__ __device__(bool a_sender_was_on_gpu)
                    {
                      if (a_sender_was_on_gpu && is_on_gpu())
                      {
@@ -392,4 +398,4 @@ namespace
       REQUIRE(flags_storage.all_set_once());
     }
   }
-}  // namespace
+}  // namespace nvexec_ensure_started_test

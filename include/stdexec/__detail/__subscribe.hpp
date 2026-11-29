@@ -98,7 +98,7 @@ namespace STDEXEC
   }  // namespace __subscribe_
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __subscribe_::__subscribe_t __subscribe{};
+  STDEXEC_GLOBAL_CONSTANT __subscribe_::__subscribe_t __subscribe{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender, class _Receiver>

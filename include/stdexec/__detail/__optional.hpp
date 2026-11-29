@@ -59,7 +59,7 @@ namespace STDEXEC
       return __scope_guard{[&]() noexcept { __has_value = false; }};
     }
 
-    inline constexpr struct __nullopt_t
+    STDEXEC_GLOBAL_CONSTANT struct __nullopt_t
     {
     } __nullopt{};
 

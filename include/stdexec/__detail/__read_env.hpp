@@ -218,7 +218,7 @@ namespace STDEXEC
   //! @see stdexec::get_scheduler  — equivalent to `read_env(get_scheduler)`
   //!
   //! @hideinitializer
-  inline constexpr __read_env_t read_env{};
+  STDEXEC_GLOBAL_CONSTANT __read_env_t read_env{};
 
   template <>
   struct __facade::__algorithm<__read_env_t> : __read_env::__algo

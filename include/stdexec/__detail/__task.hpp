@@ -296,7 +296,7 @@ namespace STDEXEC
     template <class _Env, class _StopSource>
     using __stop_callback_box_t = __stop_callback_box<_StopSource, stop_token_of_t<_Env>>;
 
-    inline constexpr struct __throw_error_t
+    STDEXEC_GLOBAL_CONSTANT struct __throw_error_t
     {
       template <class _Error>
       [[noreturn]]

@@ -151,7 +151,7 @@ namespace STDEXEC
     };
 
     STDEXEC_MODULE_EXPORT_AUTHORING
-    inline constexpr __join_fn __join{};
+    STDEXEC_GLOBAL_CONSTANT __join_fn __join{};
 
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _First, class... _Second>
@@ -201,9 +201,9 @@ namespace STDEXEC
   using __env::__root_env;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __env::__fwd_fn __fwd_env{};
+  STDEXEC_GLOBAL_CONSTANT __env::__fwd_fn __fwd_env{};
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __env::__as_root_env_fn __as_root_env{};
+  STDEXEC_GLOBAL_CONSTANT __env::__as_root_env_fn __as_root_env{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Env>
@@ -392,7 +392,7 @@ namespace STDEXEC
   //! the full description and customization examples.
   //!
   //! @hideinitializer
-  inline constexpr get_env_t get_env{};
+  STDEXEC_GLOBAL_CONSTANT get_env_t get_env{};
 
   template <class _EnvProvider>
   concept __environment_provider = __minvocable_q<__call_result_t, get_env_t, _EnvProvider const &>;

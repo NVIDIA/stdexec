@@ -8,7 +8,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_starts_on_test
 {
   // a_sender's receiver is not a stream receiver, so the stream operation inside it
   // completes it from a kernel, and it completes starts_on's receiver from there.
@@ -24,7 +26,7 @@ namespace
     auto snd = ex::starts_on(sch,
                              ex::schedule(sch)
                                | a_sender(
-                                 [=]() noexcept
+                                 [=] __host__ __device__() noexcept
                                  {
                                    if (is_on_gpu())
                                    {
@@ -43,11 +45,13 @@ namespace
     nvexec::stream_context   stream_ctx{};
     nvexec::stream_scheduler sch = stream_ctx.get_scheduler();
 
-    auto snd = ex::starts_on(sch, ex::schedule(sch) | a_sender([]() noexcept { return 42; }))
+    auto snd = ex::starts_on(sch,
+                             ex::schedule(sch)
+                               | a_sender([] __host__ __device__() noexcept { return 42; }))
              | ::_proclaim_completes_on(sch)
-             | ex::then([](int i) { return is_on_gpu() && i == 42; });
+             | ex::then([] __host__ __device__(int i) { return is_on_gpu() && i == 42; });
     auto [ok] = STDEXEC::sync_wait(std::move(snd)).value();
 
     REQUIRE(ok);
   }
-}  // namespace
+}  // namespace nvexec_starts_on_test

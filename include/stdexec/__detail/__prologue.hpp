@@ -49,6 +49,18 @@ STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
 // (E.g., []<class T>(/*T not used here*/) {})
 STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
 
+#if STDEXEC_NVCC()
+// nvcc warns about every instantiation of a __host__ __device__ function template that
+// calls a __host__ function, which stdexec's generic code does whenever it is used with
+// host-only types. The call matters only if device code makes it (it traps).
+STDEXEC_PRAGMA_IGNORE_EDG(20011)  // calling a __host__ function("f") from a __host__
+                                  // __device__ function("g") is not allowed
+STDEXEC_PRAGMA_IGNORE_EDG(20013)  // calling a constexpr __host__ function("f") from a
+                                  // __host__ __device__ function("g") is not allowed
+STDEXEC_PRAGMA_IGNORE_EDG(20014)  // calling a __host__ function from a __host__ __device__
+                                  // function is not allowed
+#endif
+
 // Windows.h macros:
 
 #if defined(interface)

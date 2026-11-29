@@ -248,7 +248,7 @@ namespace STDEXEC
   //! example.
   //!
   //! @hideinitializer
-  inline constexpr stopped_as_optional_t stopped_as_optional{};
+  STDEXEC_GLOBAL_CONSTANT stopped_as_optional_t stopped_as_optional{};
 
   template <>
   struct __facade::__algorithm<stopped_as_optional_t> : __sao::__algo

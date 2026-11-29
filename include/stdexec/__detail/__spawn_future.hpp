@@ -1009,7 +1009,7 @@ namespace STDEXEC
   //!
   //! @hideinitializer
   STDEXEC_MODULE_EXPORT
-  inline constexpr spawn_future_t spawn_future{};
+  STDEXEC_GLOBAL_CONSTANT spawn_future_t spawn_future{};
 
   template <>
   struct __facade::__algorithm<spawn_future_t> : __spawn_future::__future_algo

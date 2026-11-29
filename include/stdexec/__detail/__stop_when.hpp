@@ -225,7 +225,7 @@ namespace STDEXEC
   //!        requests from both the given stop token and the receiver's token
   //! @hideinitializer
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __stop_when_t __stop_when{};
+  STDEXEC_GLOBAL_CONSTANT __stop_when_t __stop_when{};
 
   template <>
   struct __facade::__algorithm<__stop_when_t> : __stop_when_::__algo

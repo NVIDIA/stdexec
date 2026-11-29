@@ -47,7 +47,7 @@ namespace __detail
 
   __device__ void __atomic_signal_fence_cuda(memory_order order);
 
-#  if STDEXEC_CLANG()
+#  if STDEXEC_CLANG() && !STDEXEC_NVCC()
   template <class Tag>
   __device__ void __atomic_thread_fence_cuda(int order, Tag);
 

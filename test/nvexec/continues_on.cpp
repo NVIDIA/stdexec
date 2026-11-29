@@ -9,7 +9,9 @@
 #include <optional>
 #include <tuple>
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_continues_on_test
 {
   class pinned_memory_resource_t : public std::pmr::memory_resource
   {
@@ -246,9 +248,10 @@ namespace
     nvexec::stream_context&               dst = DestroySourceFirst ? *second : *first;
 
     auto sndr = STDEXEC::schedule(src.get_scheduler())
-              | STDEXEC::then([]() -> int { return nvexec::is_on_gpu() ? 1 : 0; })
+              | STDEXEC::then([] __host__ __device__() -> int
+                              { return nvexec::is_on_gpu() ? 1 : 0; })
               | STDEXEC::continues_on(dst.get_scheduler())
-              | STDEXEC::then([](int val) -> int
+              | STDEXEC::then([] __host__ __device__(int val) -> int
                               { return nvexec::is_on_gpu() && val == 1 ? 2 : 0; });
 
     auto [result] = STDEXEC::sync_wait(std::move(sndr)).value();
@@ -281,7 +284,7 @@ namespace
 
       auto sndr = STDEXEC::schedule(src.get_scheduler())
                 | STDEXEC::continues_on(dst.get_scheduler())
-                | STDEXEC::then([]() -> bool { return nvexec::is_on_gpu(); });
+                | STDEXEC::then([] __host__ __device__() -> bool { return nvexec::is_on_gpu(); });
 
       on_gpu = std::get<0>(STDEXEC::sync_wait(std::move(sndr)).value());
     }
@@ -313,13 +316,15 @@ namespace
   void record_streams_across(FirstSched first, SecondSched second, cudaStream_t* streams)
   {
     auto sndr = STDEXEC::starts_on(first, nvexec::get_stream())
-              | STDEXEC::then([streams](cudaStream_t stream) { streams[0] = stream; })
+              | STDEXEC::then([streams] __host__ __device__(cudaStream_t stream)
+                              { streams[0] = stream; })
               | STDEXEC::continues_on(second)
-              | STDEXEC::let_value([] { return nvexec::get_stream(); })
+              | STDEXEC::let_value([] __host__ __device__() { return nvexec::get_stream(); })
               // proclaim that value completions will happen on the specified scheduler:
               | exec::write_attrs(
                   STDEXEC::prop{STDEXEC::get_completion_scheduler<STDEXEC::set_value_t>, second})
-              | STDEXEC::then([streams](cudaStream_t stream) { streams[1] = stream; });
+              | STDEXEC::then([streams] __host__ __device__(cudaStream_t stream)
+                              { streams[1] = stream; });
 
     STDEXEC::sync_wait(std::move(sndr));
   }
@@ -393,7 +398,7 @@ namespace
     // The first step is slow, so the second one would read 0 if it did not wait.
     auto sndr = STDEXEC::schedule(ctx_0.get_scheduler())
               | STDEXEC::then(
-                  [data]
+                  [data] __host__ __device__()
                   {
                     int volatile spin = 0;
                     for (int i = 0; i < (1 << 24); ++i)
@@ -403,10 +408,10 @@ namespace
                     *data = 42;
                   })
               | STDEXEC::continues_on(ctx_1.get_scheduler())
-              | STDEXEC::then([data] { return *data; });
+              | STDEXEC::then([data] __host__ __device__() { return *data; });
 
     auto [result] = STDEXEC::sync_wait(std::move(sndr)).value();
     STDEXEC_ASSERT_CUDA_API(cudaFree(data));
     CHECK(result == 42);
   }
-}  // namespace
+}  // namespace nvexec_continues_on_test

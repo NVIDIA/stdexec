@@ -139,7 +139,9 @@ namespace
       return *this;
     }
 
-   private:
+    // The nested types are public because nvcc can't compile kernels whose template
+    // arguments name a private nested type (see test/nvexec/split.cpp).
+
     //! Command type that can store the action of firing up a sender
     using oper_command_t = std::function<void()>;
     using cmd_vec_t      = std::vector<oper_command_t>;
@@ -212,6 +214,7 @@ namespace
       std::shared_ptr<data> data_;
     };
 
+   private:
     explicit impulse_scheduler(std::shared_ptr<data> shared_data) noexcept
       : shared_data_(std::move(shared_data))
     {}

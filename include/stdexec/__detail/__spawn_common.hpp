@@ -73,7 +73,7 @@ namespace STDEXEC::__spawn_common
     }
   };
 
-  inline constexpr __choose_alloc_fn __choose_alloc{};
+  STDEXEC_GLOBAL_CONSTANT __choose_alloc_fn __choose_alloc{};
 
   struct __choose_senv_fn
   {
@@ -105,7 +105,7 @@ namespace STDEXEC::__spawn_common
     }
   };
 
-  inline constexpr __choose_senv_fn __choose_senv{};
+  STDEXEC_GLOBAL_CONSTANT __choose_senv_fn __choose_senv{};
 }  // namespace STDEXEC::__spawn_common
 
 #  include "__epilogue.hpp"

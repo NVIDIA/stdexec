@@ -284,7 +284,7 @@ namespace STDEXEC
   //!        async scope referred to by the given token
   //! @hideinitializer
   STDEXEC_MODULE_EXPORT
-  inline constexpr associate_t associate{};
+  STDEXEC_GLOBAL_CONSTANT associate_t associate{};
 
   template <>
   struct __facade::__algorithm<associate_t> : __associate::__algo

@@ -136,18 +136,19 @@ namespace nv::execution::_strm
     }
   };
 
-  template <class... Args, class Fun>
+  template <class Fun, class... Args>
   STDEXEC_ATTRIBUTE(launch_bounds(1))
-  __global__ void _invoke_kernel(Fun fn, Args... args)
+  __global__ void _invoke_kernel(Fun fn, _strm::_kernel_param_t<Args>... args)
   {
     static_assert(trivially_copyable<Fun, Args...>);
     ::cuda::std::move(fn)(static_cast<Args&&>(args)...);
   }
 
-  template <class ResultT, class... Args, class Fun>
+  template <class ResultT, class Fun, class... Args>
   STDEXEC_ATTRIBUTE(launch_bounds(1))
-  __global__
-    void _invoke_kernel_with_result(Fun fn, _stored_result_t<ResultT>* result, Args... args)
+  __global__ void _invoke_kernel_with_result(Fun                        fn,
+                                             _stored_result_t<ResultT>* result,
+                                             _strm::_kernel_param_t<Args>... args)
   {
     static_assert(trivially_copyable<Fun, Args...>);
     _store_result<ResultT>(result, ::cuda::std::move(fn), static_cast<Args&&>(args)...);
@@ -163,8 +164,7 @@ namespace nv::execution::_strm
 
     if constexpr (std::is_same_v<void, result_t>)
     {
-      _strm::_invoke_kernel<Args&&...>
-        <<<1, 1, 0, stream>>>(std::move(fun), static_cast<Args&&>(args)...);
+      _strm::_invoke_kernel<Fun, Args&&...><<<1, 1, 0, stream>>>(std::move(fun), args...);
       cudaError_t status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
       return STDEXEC::__facade::__choose(
         status == cudaSuccess,
@@ -179,8 +179,8 @@ namespace nv::execution::_strm
       auto launch = [&]() noexcept
       {
         auto* d_result = static_cast<stored_t*>(storage);
-        _strm::_invoke_kernel_with_result<result_t, Args&&...>
-          <<<1, 1, 0, stream>>>(std::move(fun), d_result, static_cast<Args&&>(args)...);
+        _strm::_invoke_kernel_with_result<result_t, Fun, Args&&...>
+          <<<1, 1, 0, stream>>>(std::move(fun), d_result, args...);
         state.defer_temp_storage_destruction(d_result);
 
         cudaError_t status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
