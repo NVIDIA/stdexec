@@ -36,6 +36,7 @@ set(stdexec_test_sources
     stdexec/algos/adaptors/test_continues_on.cpp
     stdexec/algos/adaptors/test_finally.cpp
     stdexec/algos/adaptors/test_into_variant.cpp
+    stdexec/algos/adaptors/test_sender_tree_moves.cpp
     stdexec/algos/adaptors/test_sequence.cpp
     stdexec/algos/adaptors/test_spawn_future.cpp
     stdexec/algos/adaptors/test_starts_on.cpp
