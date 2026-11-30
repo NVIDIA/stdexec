@@ -116,7 +116,7 @@ namespace STDEXEC::__sync_wait
     }
 
     template <class _Error>
-    constexpr void set_error(_Error __err) noexcept
+    constexpr void set_error(_Error&& __err) noexcept
     {
 #  if STDEXEC_NO_STDCPP_EXCEPTIONS()
       // sync_wait's only way to deliver an error to its caller is to rethrow
@@ -128,12 +128,12 @@ namespace STDEXEC::__sync_wait
       (void) __err;
       STDEXEC_TERMINATE();
 #  else
-      if constexpr (__same_as<_Error, std::exception_ptr>)
+      if constexpr (__decays_to<_Error, std::exception_ptr>)
       {
         STDEXEC_ASSERT(__err != nullptr);  // std::exception_ptr must not be null.
         __state_->__eptr_ = static_cast<_Error&&>(__err);
       }
-      else if constexpr (__same_as<_Error, std::error_code>)
+      else if constexpr (__decays_to<_Error, std::error_code>)
       {
         __state_->__eptr_ = std::make_exception_ptr(std::system_error(__err));
       }
