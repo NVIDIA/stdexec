@@ -379,6 +379,16 @@ namespace experimental::execution
     // values, or with an exception that the function threw. It is started on the pool (where
     // the child completes), and the last of its tasks to finish completes it, on the pool:
     // it completes where it starts. It is known only by its type.
+    struct _bulk_results_attrs
+    {
+      template <class Tag, class... Env>
+      [[nodiscard]]
+      static constexpr auto query(__get_completion_behavior_t<Tag>, Env const &...) noexcept
+      {
+        return completion_behavior::asynchronous_affine;
+      }
+    };
+
     template <class Fun, class Shape, class... Ts>
     struct _bulk_results_sender
     {
@@ -388,41 +398,14 @@ namespace experimental::execution
                STDEXEC::completion_signatures<set_value_t(Ts...)>,
                STDEXEC::completion_signatures<set_value_t(Ts...), set_error_t(std::exception_ptr)>>;
 
-      struct attrs
-      {
-        template <class Tag, class... Env>
-        [[nodiscard]]
-        static constexpr auto query(__get_completion_behavior_t<Tag>, Env const &...) noexcept
-        {
-          return completion_behavior::asynchronous_affine;
-        }
-      };
-
       [[nodiscard]]
-      auto get_env() const noexcept -> attrs
+      auto get_env() const noexcept -> _bulk_results_attrs
       {
         return {};
       }
     };
 
     struct _bulk_algo;
-
-    template <class Sig>
-    struct _bulk_values_of
-    {
-      using __t = __mlist<>;
-    };
-
-    template <class... As>
-    struct _bulk_values_of<set_value_t(As...)>
-    {
-      using __t = __mlist<__decayed_tuple<As...>>;
-    };
-
-    // The storage for the child's values, decayed
-    template <class... Sigs>
-    using _bulk_values_t =
-      __mcall<__mconcat<__munique<__qq<__variant>>>, typename _bulk_values_of<Sigs>::__t...>;
 
     // Starts the operation keyed by _bulk_op<Ts...>: enqueues the state's tasks
     template <class State>
@@ -441,13 +424,15 @@ namespace experimental::execution
     template <class Sender, class Receiver>
     struct _bulk_state
     {
-      using data_t   = __decay_t<__facade::__data_of_t<Sender>>;
-      using pool_t   = std::remove_pointer_t<decltype(data_t::pool_)>;
-      using shape_t  = decltype(data_t::shape_);
-      using fun_t    = decltype(data_t::fun_);
-      using values_t = __mapply_q<
-        _bulk_values_t,
-        __facade::__completions_of_t<_bulk_algo, __facade::__child<0>, Sender, Receiver>>;
+      using data_t  = __decay_t<__facade::__data_of_t<Sender>>;
+      using pool_t  = std::remove_pointer_t<decltype(data_t::pool_)>;
+      using shape_t = decltype(data_t::shape_);
+      using fun_t   = decltype(data_t::fun_);
+      // The child's values, decayed
+      using values_t = __value_types_t<
+        __facade::__completions_of_t<_bulk_algo, __facade::__child<0>, Sender, Receiver>,
+        __qq<__decayed_tuple>,
+        __munique<__qq<__variant>>>;
       using task_t = _bulk_task<_bulk_state>;
 
       // The receiver of the operation keyed by _bulk_op<Ts...>
