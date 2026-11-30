@@ -159,18 +159,19 @@ namespace STDEXEC
 
       STDEXEC_IMMOVABLE(__state);
 
-      _Receiver                                        __rcvr_;
-      __env2_t const                                   __env2_;
-      __storage_t                                      __storage_{};
-      connect_result_t<__sched_sndr_t, __sched_rcvr_t> __op_;
+      _Receiver      __rcvr_;
+      __env2_t const __env2_;
+      __storage_t    __storage_{};
+      __facade::__state_op_t<_Receiver, connect_result_t, __sched_sndr_t, __sched_rcvr_t> __op_;
 
      private:
       template <class _Child>
       constexpr explicit __state(__scheduler_t __sch, _Child const & __child, _Receiver&& __rcvr)
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
         , __env2_(__trnsfr::__mk_env2(__child, STDEXEC::get_env(__rcvr_)))
-        , __op_(STDEXEC::connect(STDEXEC::schedule(static_cast<__scheduler_t const &>(__sch)),
-                                 __sched_rcvr_t{this}))
+        , __op_(__facade::__make_state_op<_Receiver>(STDEXEC::connect,
+                                                     STDEXEC::schedule(__sch),
+                                                     __sched_rcvr_t{this}))
       {}
     };
 

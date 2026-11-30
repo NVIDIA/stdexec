@@ -341,13 +341,20 @@ namespace
 
     explicit t_schedule_state(Sender &&sndr, Receiver &&rcvr)
       : __rcvr_(static_cast<Receiver &&>(rcvr))
-      , op_(ex::connect(ex::schedule(ex::__facade::__get_data(sndr)), sched_rcvr_t{this}))
+      , op_(ex::__facade::__make_state_op<Receiver>(ex::connect,
+                                                    ex::schedule(static_cast<scheduler_t const &>(
+                                                      ex::__facade::__get_data(sndr))),
+                                                    sched_rcvr_t{this}))
     {}
 
     t_schedule_state(t_schedule_state &&) = delete;
 
-    Receiver                                         __rcvr_;
-    ex::connect_result_t<sched_sndr_t, sched_rcvr_t> op_;
+    // A walk's state holds a placeholder for the operation (see __facade::__state_op_t).
+    using op_t =
+      ex::__facade::__state_op_t<Receiver, ex::connect_result_t, sched_sndr_t, sched_rcvr_t>;
+
+    Receiver __rcvr_;
+    op_t     op_;
   };
 
   // The completions of the schedule operation are passed on, by the default __complete.
