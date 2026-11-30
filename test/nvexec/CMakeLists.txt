@@ -81,3 +81,10 @@ stdexec_add_build_failure_test(
 if(NOT (CMAKE_CXX_COMPILER_ID STREQUAL "NVHPC"))
   set_source_files_properties(when_all_fail.cpp PROPERTIES LANGUAGE CUDA)
 endif()
+
+stdexec_add_build_failure_test(
+  NAME when_all_fail_no_stream_scheduler SOURCE when_all_fail_no_stream_scheduler.cpp
+  LIBRARIES stdexec nvexec)
+if(NOT (CMAKE_CXX_COMPILER_ID STREQUAL "NVHPC"))
+  set_source_files_properties(when_all_fail_no_stream_scheduler.cpp PROPERTIES LANGUAGE CUDA)
+endif()
