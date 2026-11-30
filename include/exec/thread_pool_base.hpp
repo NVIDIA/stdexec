@@ -25,28 +25,34 @@ import stdexec;
 #else
 #  include "../stdexec/__detail/__execution_fwd.hpp"
 
+#  include "../stdexec/__detail/__atomic.hpp"
 #  include "../stdexec/__detail/__bulk.hpp"
+#  include "../stdexec/__detail/__concepts.hpp"
 #  include "../stdexec/__detail/__connect.hpp"
+#  include "../stdexec/__detail/__diagnostics.hpp"
 #  include "../stdexec/__detail/__env.hpp"
 #  include "../stdexec/__detail/__intrusive_queue.hpp"
 #  include "../stdexec/__detail/__manual_lifetime.hpp"
 #  include "../stdexec/__detail/__meta.hpp"
 #  include "../stdexec/__detail/__operation_states.hpp"
+#  include "../stdexec/__detail/__partition_completion_signatures.hpp"
 #  include "../stdexec/__detail/__receivers.hpp"
 #  include "../stdexec/__detail/__schedulers.hpp"
 #  include "../stdexec/__detail/__sender_facade.hpp"
 #  include "../stdexec/__detail/__stop_token.hpp"
+#  include "../stdexec/__detail/__transform_sender.hpp"
+#  include "../stdexec/__detail/__tuple.hpp"
 #  include "../stdexec/__detail/__type_traits.hpp"
+#  include "../stdexec/__detail/__typeinfo.hpp"
 #  include "../stdexec/__detail/__utility.hpp"
 #  include "../stdexec/__detail/__variant.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <algorithm>
 #    include <atomic>
-#    include <concepts>
+#    include <cstddef>
 #    include <cstdint>
 #    include <exception>
-#    include <functional>
 #    include <memory>
 #    include <mutex>
 #    include <ranges>
@@ -58,7 +64,6 @@ import stdexec;
 #endif
 
 #include "completion_behavior.hpp"
-#include "completion_signatures.hpp"
 #include "sender_for.hpp"
 #include "sequence_senders.hpp"
 
@@ -462,14 +467,14 @@ namespace experimental::execution
       {
         using common_t         = std::common_type_t<shape_t, std::uint32_t>;
         auto const parallelism = data_.parallelize_ ? data_.pool_->available_parallelism()
-                                                    : std::uint32_t(1);
+                                                    : std::uint32_t{1};
 
         // With work stealing, is std::min necessary, or can we feel free to
         // ask for more agents (tasks) than we can actually deal with at one
         // time?
         return shape_t{} < data_.shape_
-               ? std::uint32_t(std::min<common_t>(data_.shape_, parallelism))
-               : std::uint32_t(0);
+               ? static_cast<std::uint32_t>(std::min<common_t>(data_.shape_, parallelism))
+               : std::uint32_t{0};
       }
 
       void enqueue() noexcept

@@ -15,11 +15,13 @@
  */
 
 #include <exec/thread_pool_base.hpp>
+#include <stdexec/__detail/__completion_behavior.hpp>
 #include <stdexec/execution.hpp>
 #include <test_common/catch2.hpp>
 #include <test_common/type_helpers.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <limits>
