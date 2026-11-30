@@ -356,11 +356,15 @@ namespace STDEXEC
 
     struct __proxy_env
     {
+      // This is a template only so that its body, and the type-erasure
+      // machinery behind __any_allocator, is not instantiated in every TU
+      // that includes this header.
+      template <class _Default = std::allocator<std::byte>>
       [[nodiscard]]
       auto query(get_allocator_t) const noexcept -> __any_allocator<std::byte>
       {
         auto __alloc = __rcvr_.template try_query<__any_allocator<std::byte>>(get_allocator);
-        return __alloc ? *__alloc : __any_allocator<std::byte>{std::allocator<std::byte>()};
+        return __alloc ? *__alloc : __any_allocator<std::byte>{_Default()};
       }
 
       [[nodiscard]]
