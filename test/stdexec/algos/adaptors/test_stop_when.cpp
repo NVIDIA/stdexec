@@ -20,6 +20,8 @@
 
 #include <test_common/receivers.hpp>
 
+#include <stop_token>
+
 namespace ex = STDEXEC;
 
 namespace
