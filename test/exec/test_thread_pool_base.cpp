@@ -17,6 +17,7 @@
 #include <exec/thread_pool_base.hpp>
 #include <stdexec/execution.hpp>
 #include <test_common/catch2.hpp>
+#include <test_common/type_helpers.hpp>
 
 #include <array>
 #include <cstdint>
@@ -272,6 +273,65 @@ namespace
     CHECK_FALSE(state.error_);
     CHECK(bulk_calls == 0);
     CHECK(pool.enqueued_ == 1);
+  }
+
+  TEST_CASE("thread_pool_base bulk reports an exception that the function throws",
+            "[thread_pool_base][bulk]")
+  {
+    inline_test_thread_pool pool;
+    pool.parallelism_ = 2;
+    completion_state state;
+    int              bulk_calls = 0;
+
+    auto sndr = ex::schedule(pool.get_scheduler())
+              | ex::bulk_chunked(ex::par,
+                                 4,
+                                 [&](int begin, int)
+                                 {
+                                   ++bulk_calls;
+                                   if (begin == 0)
+                                     throw value_capture_error{};
+                                 });
+    auto op = ex::connect(std::move(sndr), counting_receiver{&state});
+
+    ex::start(op);
+
+    CHECK(state.completions_ == 1);
+    REQUIRE(state.error_);
+    CHECK_THROWS_AS(std::rethrow_exception(state.error_), value_capture_error);
+    CHECK(bulk_calls == 2);  // every chunk runs, even after one throws
+  }
+
+  TEST_CASE("thread_pool_base bulk completes on the pool", "[thread_pool_base][bulk]")
+  {
+    inline_test_thread_pool pool;
+    auto                    sch = pool.get_scheduler();
+    ex::env<>               env;
+
+    auto child = ex::schedule(sch) | ex::then([]() noexcept { return 42; });
+    auto sndr  = child | ex::bulk_chunked(ex::par, 4, [](int, int, int &) noexcept {});
+    // The sender of the pool's bulk algorithm
+    auto pool_sndr    = ex::transform_sender(std::move(sndr), env);
+    using pool_sndr_t = decltype(pool_sndr);
+    using child_t     = decltype(child);
+
+    STATIC_REQUIRE(ex::sender_in<pool_sndr_t, ex::env<>>);
+    check_val_types<ex::__mset<pack<int>>>(pool_sndr);
+    check_err_types<ex::__mset<>>(pool_sndr);
+    check_sends_stopped<false>(pool_sndr);
+
+    // Whether the function runs on the pool's threads or not (with an empty shape), the
+    // values are sent on the pool, after the child completes there.
+    CHECK(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(pool_sndr), env) == sch);
+    STATIC_REQUIRE(ex::__get_completion_behavior<ex::set_value_t, pool_sndr_t, ex::env<>>()
+                   == ex::__get_completion_behavior<ex::set_value_t, child_t, ex::env<>>());
+
+    // A function that can throw adds an error completion.
+    auto sndr2 = ex::schedule(sch) | ex::then([]() noexcept { return 42; })
+               | ex::bulk_chunked(ex::par, 4, [](int, int, int &) {});
+    auto pool_sndr2 = ex::transform_sender(std::move(sndr2), env);
+    check_val_types<ex::__mset<pack<int>>>(pool_sndr2);
+    check_err_types<ex::__mset<std::exception_ptr>>(pool_sndr2);
   }
 }  // namespace
 #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
