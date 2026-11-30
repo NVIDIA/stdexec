@@ -474,18 +474,15 @@ namespace STDEXEC
     {
       return static_cast<_Tp&&>(__t);
     };
-
-    inline constexpr auto __as_awaitable_impl =  //
-      __first_callable{__with_member,
-                       __with_transform_member,
-                       __with_await,
-                       __with_sender,
-                       __with_incompatible_sender,
-                       __identity};
-
   }  // namespace __as_awaitable
 
-  struct as_awaitable_t : decltype(__as_awaitable::__as_awaitable_impl)
+  struct as_awaitable_t
+    : decltype(__first_callable{__as_awaitable::__with_member,
+                                __as_awaitable::__with_transform_member,
+                                __as_awaitable::__with_await,
+                                __as_awaitable::__with_sender,
+                                __as_awaitable::__with_incompatible_sender,
+                                __as_awaitable::__identity})
   {};
 
   STDEXEC_GLOBAL_CONSTANT as_awaitable_t as_awaitable{};
