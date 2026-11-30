@@ -236,12 +236,11 @@ namespace STDEXEC
         , __env2_(__mk_secondary_env_t<__set_tag_t>()(__facade::__get_child<0>(__sndr),
                                                       STDEXEC::get_env(__rcvr_)))
       {
-        if constexpr (!__walking())
-        {
-          __ops_.__emplace_from(STDEXEC::connect,
-                                __facade::__get_child<0>(static_cast<_Sender&&>(__sndr)),
-                                __child_rcvr_t{this});
-        }
+        __facade::__emplace_state_op<_Receiver>(__ops_,
+                                                STDEXEC::connect,
+                                                __facade::__get_child<0>(
+                                                  static_cast<_Sender&&>(__sndr)),
+                                                __child_rcvr_t{this});
       }
 
       STDEXEC_IMMOVABLE(__state);
