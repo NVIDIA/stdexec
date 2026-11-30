@@ -64,6 +64,7 @@ import stdexec;
 #endif
 
 #include "completion_behavior.hpp"
+#include "detail/sequence_algorithm.hpp"
 #include "sender_for.hpp"
 #include "sequence_senders.hpp"
 
@@ -968,35 +969,11 @@ namespace experimental::execution
         std::size_t                                                      items_constructed_{};
       };
 
+      // The data of a sender of schedule_all: the range, and the pool on whose threads its
+      // elements are sent
       template <class Range, class Pool>
-      struct _sequence
+      struct _data
       {
-        using sender_concept = sequence_sender_tag;
-        using item_types     = exec::item_types<_item_sender<Range, Pool>>;
-        using completion_signatures =
-          STDEXEC::completion_signatures<set_value_t(),
-                                         set_error_t(std::exception_ptr),
-                                         set_stopped_t()>;
-
-        explicit _sequence(Range range, Pool& pool)
-          : range_(static_cast<Range&&>(range))
-          , pool_(std::addressof(pool))
-        {}
-
-        template <exec::sequence_receiver_of<item_types> Receiver>
-        auto subscribe(Receiver rcvr) && noexcept -> _opstate<Range, Receiver, Pool>
-        {
-          return _opstate<Range, Receiver, Pool>{std::move(range_), *pool_, std::move(rcvr)};
-        }
-
-        template <exec::sequence_receiver_of<item_types> Receiver>
-          requires __decay_copyable<Range const &>
-        auto subscribe(Receiver rcvr) const & noexcept -> _opstate<Range, Receiver, Pool>
-        {
-          return _opstate<Range, Receiver, Pool>{range_, *pool_, std::move(rcvr)};
-        }
-
-       private:
         Range range_;
         Pool* pool_;
       };
@@ -1090,12 +1067,63 @@ namespace experimental::execution
     };
   }  // namespace _pool
 
+  //! `schedule_all(pool, range)` is a sequence sender whose items send the elements of
+  //! `range`, each from one of `pool`'s threads. It is a facade sender (see
+  //! `__sequence_algorithm`) whose operation is its own.
   struct schedule_all_t
   {
     template <class Pool, class Range>
     auto operator()(Pool& pool, Range&& range) const
     {
-      return _pool::_schedule_all::_sequence{static_cast<Range&&>(range), pool};
+      using data_t = _pool::_schedule_all::_data<STDEXEC::__decay_t<Range>, Pool>;
+      return STDEXEC::__facade::__sender{
+        schedule_all_t(),
+        data_t{static_cast<Range&&>(range), &pool}
+      };
+    }
+
+    template <class Sequence>
+    using _data_t = STDEXEC::__decay_t<STDEXEC::__facade::__data_of_t<Sequence>>;
+
+    template <class Sequence>
+    using _range_t = decltype(_data_t<Sequence>::range_);
+
+    template <class Sequence>
+    using _pool_t = std::remove_pointer_t<decltype(_data_t<Sequence>::pool_)>;
+
+    template <class Sequence>
+    using _item_types_t =
+      exec::item_types<_pool::_schedule_all::_item_sender<_range_t<Sequence>, _pool_t<Sequence>>>;
+
+    template <class Sequence, class Receiver>
+    using _opstate_t =
+      _pool::_schedule_all::_opstate<_range_t<Sequence>, Receiver, _pool_t<Sequence>>;
+
+    // The operation iterates a copy of the range, or the range itself if the sender is an
+    // rvalue.
+    template <class Sequence, exec::sequence_receiver_of<_item_types_t<Sequence>> Receiver>
+      requires STDEXEC::__decay_copyable<
+        STDEXEC::__copy_cvref_t<STDEXEC::__facade::__data_of_t<Sequence>, _range_t<Sequence>>>
+    static auto subscribe(Sequence&& seq, Receiver rcvr) noexcept -> _opstate_t<Sequence, Receiver>
+    {
+      auto&& data = STDEXEC::__facade::__get_data(static_cast<Sequence&&>(seq));
+      return _opstate_t<Sequence, Receiver>{static_cast<decltype(data)&&>(data).range_,
+                                            *data.pool_,
+                                            static_cast<Receiver&&>(rcvr)};
+    }
+
+    template <class, class...>
+    static consteval auto get_completion_signatures() noexcept
+    {
+      return STDEXEC::completion_signatures<STDEXEC::set_value_t(),
+                                            STDEXEC::set_error_t(std::exception_ptr),
+                                            STDEXEC::set_stopped_t()>();
+    }
+
+    template <class Sequence, class...>
+    static consteval auto get_item_types() noexcept
+    {
+      return _item_types_t<Sequence>();
     }
   };
 
@@ -1105,6 +1133,11 @@ namespace experimental::execution
 template <>
 struct STDEXEC::__facade::__algorithm<experimental::execution::_pool::_bulk_t>
   : experimental::execution::_pool::_bulk_algo
+{};
+
+template <>
+struct STDEXEC::__facade::__algorithm<experimental::execution::schedule_all_t>
+  : experimental::execution::__sequence_algorithm<experimental::execution::schedule_all_t>
 {};
 
 namespace exec = experimental::execution;
