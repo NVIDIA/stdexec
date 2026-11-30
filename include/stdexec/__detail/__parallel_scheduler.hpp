@@ -683,12 +683,10 @@ namespace STDEXEC
       //! the previous sender to the bulk intermediate receiver.
       using __inner_op_state = connect_result_t<_Previous, __intermediate_receiver_t>;
 
-      static constexpr size_t _PreallocatedSize =
-        (std::max) (size_t(STDEXEC_PARALLEL_SCHEDULER_BULK_SCHEDULE_OP_SIZE),
-                    sizeof(__inner_op_state));
-      static constexpr size_t _PreallocatedAlign =
-        (std::max) (size_t(STDEXEC_PARALLEL_SCHEDULER_BULK_SCHEDULE_OP_ALIGN),
-                    alignof(__inner_op_state));
+      static constexpr size_t _PreallocatedSize = STDEXEC::__umax(
+        {size_t(STDEXEC_PARALLEL_SCHEDULER_BULK_SCHEDULE_OP_SIZE), sizeof(__inner_op_state)});
+      static constexpr size_t _PreallocatedAlign = STDEXEC::__umax(
+        {size_t(STDEXEC_PARALLEL_SCHEDULER_BULK_SCHEDULE_OP_ALIGN), alignof(__inner_op_state)});
 
       //! Preallocated space for storing the inner operation state, and then
       //! storage space for the backend call.

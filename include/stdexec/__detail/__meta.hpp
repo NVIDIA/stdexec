@@ -28,7 +28,6 @@ import stdexec;
 #  include "__typeinfo.hpp"
 
 #  if !STDEXEC_USE_MODULES()
-#    include <algorithm>
 #    include <array>
 #    include <cassert>
 #    include <cstddef>
@@ -1042,7 +1041,32 @@ namespace STDEXEC
     template <std::size_t _Ny>
     consteval auto __msort_impl(std::array<__type_index, _Ny> __arr) noexcept
     {
-      std::ranges::sort(__arr);
+      // A hand-rolled heapsort: including <algorithm> just for
+      // std::ranges::sort is not worth its parse time.
+      auto __sift_down = [&](std::size_t __root, std::size_t __end) noexcept
+      {
+        while (2 * __root + 1 < __end)
+        {
+          std::size_t __child = 2 * __root + 1;
+          if (__child + 1 < __end && __arr[__child] < __arr[__child + 1])
+            ++__child;
+          if (!(__arr[__root] < __arr[__child]))
+            return;
+          auto __tmp     = __arr[__root];
+          __arr[__root]  = __arr[__child];
+          __arr[__child] = __tmp;
+          __root         = __child;
+        }
+      };
+      for (std::size_t __i = _Ny / 2; __i-- > 0;)
+        __sift_down(__i, _Ny);
+      for (std::size_t __end = _Ny; __end-- > 1;)
+      {
+        auto __tmp   = __arr[0];
+        __arr[0]     = __arr[__end];
+        __arr[__end] = __tmp;
+        __sift_down(0, __end);
+      }
       return __arr;
     }
 
