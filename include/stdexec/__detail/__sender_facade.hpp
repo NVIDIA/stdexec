@@ -196,9 +196,9 @@ namespace STDEXEC
     ////////////////////////////////////////////////////////////////////////////////////////
     // 2. Completing. __send is the only way an algorithm completes: it sends a completion to
     // the algorithm's receiver, and returns the token that records the completion.
-    // __start_nested is the only way it starts a child or nested operation. (Call these
-    // with qualified names, so that argument-dependent lookup does not look in the
-    // receiver's namespaces.)
+    // (__send_tuple sends the elements of a tuple.) __start_nested is the only way it starts
+    // a child or nested operation. (Call these with qualified names, so that
+    // argument-dependent lookup does not look in the receiver's namespaces.)
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Receiver, class _Tag, class... _As>
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
@@ -216,6 +216,29 @@ namespace STDEXEC
     {
       STDEXEC::start(__op);
       return {};
+    }
+
+    // Sends its arguments as the arguments of a completion (for __send_tuple)
+    struct __send_fn
+    {
+      template <class _Receiver, class _Tag, class... _As>
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto operator()(_Receiver &__rcvr, _Tag, _As &&...__as) const noexcept  //
+        -> __effects<_Tag(_As...)>
+      {
+        return __facade::__send(__rcvr, _Tag(), static_cast<_As &&>(__as)...);
+      }
+    };
+
+    // Sends the elements of a tuple (an STDEXEC::__tuple) as the arguments of a completion,
+    // as __send(__rcvr, _Tag(), __elements...) would
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Receiver, class _Tag, class _Tuple>
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    constexpr auto __send_tuple(_Receiver &__rcvr, _Tag, _Tuple &&__tupl) noexcept
+      -> __apply_result_t<__send_fn, _Tuple, _Receiver &, _Tag>
+    {
+      return STDEXEC::__apply(__send_fn(), static_cast<_Tuple &&>(__tupl), __rcvr, _Tag());
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////
