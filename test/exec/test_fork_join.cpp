@@ -16,6 +16,7 @@
 
 #include "exec/fork_join.hpp"
 #include "exec/just_from.hpp"
+#include "exec/sender_for.hpp"
 #include "exec/single_thread_context.hpp"
 #include "exec/static_thread_pool.hpp"
 #include "test_common/schedulers.hpp"

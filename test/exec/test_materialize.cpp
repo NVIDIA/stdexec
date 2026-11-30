@@ -1,4 +1,5 @@
 #include <exec/materialize.hpp>
+#include <exec/sender_for.hpp>
 
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>

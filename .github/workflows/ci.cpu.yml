@@ -22,7 +22,7 @@ jobs:
         include:
           - { name: "CPU (clang 16, Debug)",         build: "Debug",   tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-stdlib=libc++" }
           - { name: "CPU (clang 16, Debug, c++23)",  build: "Debug",   tag: llvm16-cuda12.9, cxxstd: "23", cxxflags: "-stdlib=libc++" }
-          - { name: "CPU (clang 16, Release)",       build: "Release", tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-stdlib=libc++" }
+          - { name: "CPU (clang 16, Release, parallel_scheduler)", build: "Release", tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-stdlib=libc++", parallel_scheduler: true }
           - { name: "CPU (clang 22, Debug)",         build: "Debug",   tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++" }
           # Clang built from source at a pinned llvm-project commit, for the
           # modular build only. Pinned to the merge of llvm/llvm-project#224528,
@@ -38,7 +38,7 @@ jobs:
           # memory mapping") when high-entropy ASLR places the executable
           # outside its fixed shadow layout; newer runtimes re-exec without
           # ASLR instead. Keep TSan jobs on toolchains at least that new.
-          - { name: "CPU (clang 22, Debug, TSAN)",   build: "Debug",   tag: llvm22-cuda13.2, cxxstd: "20", cxxflags: "-fsanitize=thread" }
+          - { name: "CPU (clang 22, Debug, TSAN, parallel_scheduler)", build: "Debug", tag: llvm22-cuda13.2, cxxstd: "20", cxxflags: "-fsanitize=thread", parallel_scheduler: true }
           # Clang 16's ASan segfaults at startup under the same high-entropy
           # ASLR; Clang 22's re-execs without ASLR instead.
           - { name: "CPU (clang 22, Release, ASAN)", build: "Release", tag: llvm22-cuda13.2, cxxstd: "20", cxxflags: "-stdlib=libc++ -fsanitize=address -fsanitize-ignorelist=/home/coder/stdexec/sanitizer-ignorelist.txt" }
@@ -49,11 +49,11 @@ jobs:
           - { name: "CPU (gcc 13, Debug)",           build: "Debug",   tag: gcc13-cuda12.9,  cxxstd: "20", cxxflags: "", }
           - { name: "CPU (gcc 14, Debug)",           build: "Debug",   tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "", }
           - { name: "CPU (gcc 14, Debug, 32-bit)",   build: "Debug",   tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-m32 -D_GLIBCXX_USE_TBB_PAR_BACKEND=0", arch: 32 }
-          - { name: "CPU (gcc 14, Debug, ASAN)",     build: "Debug",   tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=address" }
+          - { name: "CPU (gcc 14, Debug, ASAN, parallel_scheduler)", build: "Debug", tag: gcc14-cuda12.9, cxxstd: "20", cxxflags: "-fsanitize=address", parallel_scheduler: true }
           - { name: "CPU (gcc 14, Release, ASAN)",   build: "Release", tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=address" }
           - { name: "CPU (gcc 14, Release, LEAK)",   build: "Release", tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=leak", }
           - { name: "CPU (gcc 14, Release, c++23)",  build: "Release", tag: gcc14-cuda12.9,  cxxstd: "23", cxxflags: "", }
-          - { name: "CPU (gcc 15, Release, c++23)",  build: "Release", tag: gcc15-cuda12.9,  cxxstd: "23", cxxflags: "", }
+          - { name: "CPU (gcc 15, Release, c++23, parallel_scheduler)", build: "Release", tag: gcc15-cuda12.9, cxxstd: "23", cxxflags: "", parallel_scheduler: true }
           - { name: "CPU (gcc 15, Release, c++23,noexcept)",  build: "Release", tag: gcc15-cuda12.9,  cxxstd: "23", cxxflags: "-fno-exceptions", }
           # See the note on the Clang TSan job above.
           - { name: "CPU (gcc 15, Debug, TSAN)",     build: "Debug",   tag: gcc15-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=thread" }
@@ -253,6 +253,7 @@ jobs:
             -DCMAKE_CXX_STANDARD:STRING=${{ matrix.cxxstd }} \
             -DCMAKE_CXX_EXTENSIONS:BOOL=OFF \
             -DSTDEXEC_BUILD_TESTS:BOOL=ON \
+            -DSTDEXEC_BUILD_PARALLEL_SCHEDULER:BOOL=${{ !!matrix.parallel_scheduler }} \
             -DSTDEXEC_BUILD_EXAMPLES:BOOL=${{ !contains(matrix.name, 'modules') }} \
             -DSTDEXEC_BUILD_MODULES:BOOL=${{ contains(matrix.name, 'modules') }} \
             ${LLVM_FROM_SOURCE_PREFIX:+"-DCMAKE_CXX_COMPILER=${LLVM_FROM_SOURCE_PREFIX}/bin/clang++"} \
