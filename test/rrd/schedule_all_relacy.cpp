@@ -27,15 +27,15 @@ struct schedule_all_publication : rl::test_suite<schedule_all_publication, 1>
     exec::static_thread_pool pool{2};
     auto                     sender = exec::schedule_all(pool, std::views::iota(0, 4))
                 | exec::transform_each(
-                    stdexec::then([&](int i) noexcept { outputs[i]($) = i + 1; }))
+                    STDEXEC::then([&](int i) noexcept { outputs[i]($) = i + 1; }))
                 | exec::ignore_all_values()
-                | stdexec::then(
+                | STDEXEC::then(
                     [&]() noexcept
                     {
                       for (int i = 0; i < 4; ++i)
                         RL_ASSERT(outputs[i]($) == i + 1);
                     });
-    RL_ASSERT(stdexec::sync_wait(std::move(sender)).has_value());
+    RL_ASSERT(STDEXEC::sync_wait(std::move(sender)).has_value());
   }
 };
 int main(int argc, char** argv)

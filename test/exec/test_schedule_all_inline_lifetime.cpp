@@ -22,14 +22,14 @@ namespace regression_schedule_all_inline_lifetime
   };
   struct receiver
   {
-    using receiver_concept = stdexec::receiver_tag;
+    using receiver_concept = STDEXEC::receiver_tag;
     control* state;
     template <class Item>
     auto set_next(Item&&) noexcept
     {
       // Declining an item by returning just_stopped is also exercised by
       // the repository's sequence/iterate tests.
-      return stdexec::just_stopped();
+      return STDEXEC::just_stopped();
     }
     void finish() noexcept
     {
@@ -68,7 +68,7 @@ namespace regression_schedule_all_inline_lifetime
     };
     auto* op        = new operation(exec::subscribe(std::move(sequence), receiver{&state}));
     state.operation = op;
-    stdexec::start(*op);
+    STDEXEC::start(*op);
     if (state.operation)
       state.destroy(state.operation);
     std::printf("start returned; completed=%d\n", state.completed);
