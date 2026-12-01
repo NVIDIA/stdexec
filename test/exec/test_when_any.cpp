@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <exec/async_scope.hpp>
+#include <exec/sender_for.hpp>
 #include <exec/single_thread_context.hpp>
 #include <exec/when_any.hpp>
 #include <numbers>
@@ -87,6 +88,7 @@ namespace
       *lvalue_error_ = false;
     }
 
+    [[nodiscard]]
     auto get_env() const noexcept -> ex::env<>
     {
       return {};
@@ -159,6 +161,7 @@ namespace
 
     void set_stopped() noexcept {}
 
+    [[nodiscard]]
     auto get_env() const noexcept -> ex::env<>
     {
       return {};
@@ -235,6 +238,7 @@ namespace
 
     void set_stopped() noexcept {}
 
+    [[nodiscard]]
     auto get_env() const noexcept -> ex::env<>
     {
       return {};
@@ -463,14 +467,14 @@ namespace
     CHECK(got_exception);
   }
 
-  TEST_CASE("when_any reports errors for potentially throwing value moves", "[adaptors][when_any]")
+  TEST_CASE("when_any is not fooled by value types with potentially throwing move ctors",
+            "[adaptors][when_any]")
   {
     copy_noexcept_move_throws value;
     auto                      snd = exec::when_any(just_ref{value});
-    static_assert(set_equivalent<completion_signatures_of_t<decltype(snd)>,
-                                 completion_signatures<set_value_t(copy_noexcept_move_throws),
-                                                       set_stopped_t(),
-                                                       set_error_t(std::exception_ptr)>>);
+    static_assert(set_equivalent<
+                  completion_signatures_of_t<decltype(snd)>,
+                  completion_signatures<set_value_t(copy_noexcept_move_throws), set_stopped_t()>>);
 
     bool got_value     = false;
     bool got_error     = false;
@@ -485,13 +489,13 @@ namespace
     CHECK_FALSE(got_exception);
   }
 
-  TEST_CASE("when_any reports errors for potentially throwing error moves", "[adaptors][when_any]")
+  TEST_CASE("when_any is not fooled by types with potentially throwing move ctors",
+            "[adaptors][when_any]")
   {
     auto snd = exec::when_any(throwing_move_error_sender{});
-    static_assert(set_equivalent<completion_signatures_of_t<decltype(snd)>,
-                                 completion_signatures<set_error_t(copy_noexcept_move_throws),
-                                                       set_error_t(std::exception_ptr),
-                                                       set_stopped_t()>>);
+    static_assert(set_equivalent<
+                  completion_signatures_of_t<decltype(snd)>,
+                  completion_signatures<set_error_t(copy_noexcept_move_throws), set_stopped_t()>>);
 
     bool got_value     = false;
     bool got_error     = false;
@@ -528,6 +532,7 @@ namespace
                                                                  set_error_t(std::exception_ptr&&)>;
 
     template <class Receiver>
+    [[nodiscard]]
     auto connect(Receiver rec) const noexcept -> dup_op<Receiver>
     {
       return {static_cast<Receiver&&>(rec)};
@@ -539,4 +544,44 @@ namespace
     REQUIRE_THROWS(STDEXEC::sync_wait(exec::when_any(dup_sender{})));
   }
 #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+
+  struct when_any_domain
+  {
+    // A late customization: it is found by the domain that the sender starts in
+    template <exec::sender_for<exec::when_any_t> Sender, class Env>
+    auto transform_sender(ex::set_value_t, Sender&&, Env&&) const
+    {
+      return ex::just(std::string{"hello world"});
+    }
+  };
+
+  struct plain_domain
+  {};
+
+  TEST_CASE("when_any completes in the domain where its last child does", "[adaptors][when_any]")
+  {
+    using scheduler = basic_inline_scheduler<plain_domain>;
+
+    auto snd = exec::when_any(ex::just(3) | ex::continues_on(scheduler()),
+                              ex::just(0.1415) | ex::continues_on(scheduler()));
+    static_assert(exec::sender_for<decltype(snd), exec::when_any_t>);
+    auto domain = ex::get_completion_domain<ex::set_value_t>(ex::get_env(snd), ex::env<>{});
+    STATIC_REQUIRE(std::same_as<decltype(domain), plain_domain>);
+  }
+
+  TEST_CASE("when_any completes on the scheduler where its child does", "[adaptors][when_any]")
+  {
+    ex::run_loop loop;
+    auto         sched = loop.get_scheduler();
+    auto         snd   = exec::when_any(ex::schedule(sched));
+    auto attrs = ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(snd), ex::env<>{});
+    CHECK(attrs == sched);
+  }
+
+  TEST_CASE("when_any can be customized by a domain", "[adaptors][when_any]")
+  {
+    auto snd = ex::starts_on(basic_inline_scheduler<when_any_domain>(),
+                             exec::when_any(ex::just(3), ex::just(0.1415)));
+    wait_for_value(std::move(snd), std::string{"hello world"});
+  }
 }  // namespace

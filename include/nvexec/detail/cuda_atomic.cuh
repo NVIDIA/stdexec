@@ -23,6 +23,9 @@
 #include <cuda/atomic>  // IWYU pragma: export
 
 #if STDEXEC_LIBCUDACXX_NEEDS_ATOMIC_WORKAROUND()
+
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 _LIBCUDACXX_BEGIN_NAMESPACE_STD
 
 namespace __detail
@@ -80,4 +83,6 @@ namespace __detail
 }  // namespace __detail
 
 _LIBCUDACXX_END_NAMESPACE_STD
+
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif  // STDEXEC_LIBCUDACXX_NEEDS_ATOMIC_WORKAROUND()

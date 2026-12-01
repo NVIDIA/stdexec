@@ -17,7 +17,8 @@
 
 #include "__config.hpp"
 
-#if !STDEXEC_NO_STDCPP_EXECUTION_POLICY()
+// When building the module, std::execution's policies come from `import std;`.
+#if !STDEXEC_NO_STDCPP_EXECUTION_POLICY() && !STDEXEC_USE_MODULES()
 // NVHPC's <execution> re-includes <stdexec/execution.hpp>. Including that from here, while
 // headers such as __bulk.hpp are only partially parsed, creates an include cycle that leaves
 // those headers' contents undefined for the headers pulled in by the cycle. Suppress NVHPC's
@@ -26,6 +27,14 @@
 #    define _NVHPC_STDEXEC_INCLUDE_IN_PROGRESS
 #    include <execution>  // IWYU pragma: keep
 #    undef _NVHPC_STDEXEC_INCLUDE_IN_PROGRESS
+#  elif defined(__GLIBCXX__) && __has_include(<pstl/execution_defs.h>)
+// libstdc++'s <execution> drags in the entire parallel-algorithms machinery
+// (about half a second of parse time). All we need are the policy types, which
+// live in this small header. User code that wants std::execution::par to work
+// with the standard algorithms must still include <execution>, as always; it
+// will find the same policy types.
+#    include <pstl/execution_defs.h>  // IWYU pragma: keep
+#    define STDEXEC_PSTL_POLICIES_FROM_EXECUTION_DEFS 1
 #  else
 #    include <execution>  // IWYU pragma: keep
 #  endif
@@ -33,6 +42,7 @@
 
 #include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
 
@@ -43,16 +53,27 @@ namespace STDEXEC
   // std::execution.
   namespace __policy
   {
-    using std::execution::sequenced_policy;
-    using std::execution::parallel_policy;
-    using std::execution::parallel_unsequenced_policy;
+#  if STDEXEC_PSTL_POLICIES_FROM_EXECUTION_DEFS
+#    define STDEXEC_PSTL_NS ::__pstl::execution
+#  else
+#    define STDEXEC_PSTL_NS ::std::execution
+#  endif
+    using STDEXEC_PSTL_NS::sequenced_policy;
+    using STDEXEC_PSTL_NS::parallel_policy;
+    using STDEXEC_PSTL_NS::parallel_unsequenced_policy;
 
-    using std::execution::seq;
-    using std::execution::par;
-    using std::execution::par_unseq;
+    using STDEXEC_PSTL_NS::seq;
+    using STDEXEC_PSTL_NS::par;
+    using STDEXEC_PSTL_NS::par_unseq;
 
+#  if STDEXEC_PSTL_POLICIES_FROM_EXECUTION_DEFS
+    using ::__pstl::execution::is_execution_policy_v;
+    using ::__pstl::execution::is_execution_policy;
+#  else
     using std::is_execution_policy_v;
     using std::is_execution_policy;
+#  endif
+#  undef STDEXEC_PSTL_NS
   }  // namespace __policy
 
   STDEXEC_MODULE_EXPORT
@@ -71,11 +92,11 @@ namespace STDEXEC
   {};
 
   STDEXEC_MODULE_EXPORT
-  inline constexpr sequenced_policy seq{};
+  STDEXEC_GLOBAL_CONSTANT sequenced_policy seq{};
   STDEXEC_MODULE_EXPORT
-  inline constexpr parallel_policy par{};
+  STDEXEC_GLOBAL_CONSTANT parallel_policy par{};
   STDEXEC_MODULE_EXPORT
-  inline constexpr parallel_unsequenced_policy par_unseq{};
+  STDEXEC_GLOBAL_CONSTANT parallel_unsequenced_policy par_unseq{};
 
   template <typename>
   inline constexpr bool is_execution_policy_v = false;
@@ -99,8 +120,13 @@ namespace STDEXEC
 
   namespace __policy
   {
+#  if STDEXEC_PSTL_POLICIES_FROM_EXECUTION_DEFS
+    using ::__pstl::execution::unsequenced_policy;
+    using ::__pstl::execution::unseq;
+#  else
     using std::execution::unsequenced_policy;
     using std::execution::unseq;
+#  endif
   }  // namespace __policy
 
   using namespace __policy;
@@ -111,7 +137,7 @@ namespace STDEXEC
   {};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr unsequenced_policy unseq{};
+  STDEXEC_GLOBAL_CONSTANT unsequenced_policy unseq{};
 
   template <>
   inline constexpr bool is_execution_policy_v<unsequenced_policy> = true;

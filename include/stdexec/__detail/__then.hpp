@@ -25,85 +25,18 @@ import stdexec;
 
 #  include "__execution_fwd.hpp"
 
-#  include "__basic_sender.hpp"
-#  include "__completion_signatures_of.hpp"
-#  include "__diagnostics.hpp"
-#  include "__meta.hpp"
-#  include "__queries.hpp"
 #  include "__sender_adaptor_closure.hpp"
+#  include "__sender_facade.hpp"
 #  include "__senders.hpp"
-#  include "__transform_completion_signatures.hpp"
+#  include "__upon.hpp"
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
   // [exec.then]
-  namespace __then
-  {
-    struct __then_impl : __sexpr_defaults
-    {
-      static constexpr auto __get_attrs =
-        []<class _Child>(__ignore, __ignore, _Child const & __child) noexcept
-      {
-        return __sync_attrs{__child};
-      };
-
-      template <class _Fun>
-      static consteval auto __transform_value_completion() noexcept
-      {
-        return []<class... _Args>()
-        {
-          if constexpr (__nothrow_invocable<_Fun, _Args...>)
-          {
-            return completion_signatures<__single_value_sig_t<__invoke_result_t<_Fun, _Args...>>>();
-          }
-          else if constexpr (__invocable<_Fun, _Args...>)
-          {
-            return completion_signatures<__single_value_sig_t<__invoke_result_t<_Fun, _Args...>>,
-                                         set_error_t(std::exception_ptr)>();
-          }
-          else
-          {
-            return STDEXEC::__throw_compile_time_error(
-              __callable_error_t<then_t, _Fun, _Args...>());
-          }
-        };
-      }
-
-      template <class _Sender, class... _Env>
-      static consteval auto __get_completion_signatures()
-      {
-        static_assert(__sender_for<_Sender, then_t>);
-        using __fn_t = __decay_t<__data_of<_Sender>>;
-        return STDEXEC::__transform_completion_signatures(
-          STDEXEC::get_completion_signatures<__child_of<_Sender>, _Env...>(),
-          __transform_value_completion<__fn_t>());
-      };
-
-      struct __complete_fn
-      {
-        template <class _Tag, class _State, class... _Args>
-        STDEXEC_ATTRIBUTE(host, device)
-        constexpr void operator()(__ignore, _State& __state, _Tag, _Args&&... __args) const noexcept
-        {
-          if constexpr (__same_as<_Tag, set_value_t>)
-          {
-            STDEXEC::__set_value_from(static_cast<_State&&>(__state).__rcvr_,
-                                      static_cast<_State&&>(__state).__data_,
-                                      static_cast<_Args&&>(__args)...);
-          }
-          else
-          {
-            _Tag()(static_cast<_State&&>(__state).__rcvr_, static_cast<_Args&&>(__args)...);
-          }
-        }
-      };
-
-      static constexpr auto __complete = __complete_fn{};
-    };
-  }  // namespace __then
 
   //////////////////////////////////////////////////////////////////////////////
   //! @brief A pipeable sender adaptor that transforms a predecessor sender's
@@ -246,11 +179,11 @@ namespace STDEXEC
   };
 
   template <>
-  struct __sexpr_impl<then_t> : __then::__then_impl
+  struct __facade::__algorithm<then_t> : __upon::__algo<then_t, set_value_t>
   {};
 
   template <class _Fun, class _Sender>
-  struct then_t::__sender : __sexpr<then_t, _Fun, _Sender>
+  struct then_t::__sender : __facade::__sender<then_t, _Fun, _Sender>
   {};
 
   template <sender _Sender, __movable_value _Fun>
@@ -268,7 +201,7 @@ namespace STDEXEC
   //! cancellation behavior, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr then_t then{};
+  STDEXEC_GLOBAL_CONSTANT then_t then{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

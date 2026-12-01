@@ -38,6 +38,7 @@ STDEXEC_PRAGMA_IGNORE_GNU("-Wunused-private-field")
 ////////////////////////////////////////////////////////////////////////////////
 // __type_info, __mtypeid, and __msplice
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   STDEXEC_MODULE_EXPORT_AUTHORING
@@ -77,6 +78,8 @@ namespace STDEXEC
     [[nodiscard]]
     consteval std::string_view __get_pretty_name_helper() noexcept
     {
+      // With nvcc, source_location::function_name() is just the function's unqualified
+      // name, without its template arguments.
 #  if STDEXEC_EDG()
       return __detail::__find_pretty_name(std::string_view{STDEXEC_PRETTY_FUNCTION()});
 #  else

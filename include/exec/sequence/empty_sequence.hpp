@@ -19,6 +19,8 @@
 #include "../../stdexec/execution.hpp"
 #include "../sequence_senders.hpp"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   namespace __empty_sequence
@@ -26,37 +28,29 @@ namespace experimental::execution
 
     using namespace STDEXEC;
 
-    template <class _Receiver>
-    struct __operation
+    // empty_sequence(): completes with set_value() from start. It has no items.
+    struct __algo : STDEXEC::__facade::__defaults
     {
-      void start() & noexcept
+      static constexpr bool __always_sequence  = true;
+      static constexpr bool __supports_connect = false;
+
+      template <class _Sender, class... _Env>
+      static consteval auto __get_item_types() noexcept
       {
-        STDEXEC::set_value(static_cast<_Receiver&&>(__rcvr_));
+        return exec::item_types<>();
       }
 
-      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      _Receiver __rcvr_;
-    };
-
-    struct __sender
-    {
-      using sender_concept        = sequence_sender_tag;
-      using completion_signatures = STDEXEC::completion_signatures<STDEXEC::set_value_t()>;
-      using item_types            = exec::item_types<>;
-
-      template <receiver_of<completion_signatures> _Rcvr>
-      auto subscribe(_Rcvr __rcvr) const noexcept
+      template <class _State, class _Children>
+      STDEXEC_ATTRIBUTE(always_inline)
+      static constexpr auto __start(_State& __state, _Children&) noexcept
       {
-        return __operation<_Rcvr>{static_cast<_Rcvr&&>(__rcvr)};
+        return STDEXEC::__facade::__send(__state.__rcvr_, STDEXEC::set_value);
       }
     };
 
     struct empty_sequence_t
     {
-      auto operator()() const noexcept -> __sender
-      {
-        return {};
-      }
+      auto operator()() const noexcept;
     };
 
   }  // namespace __empty_sequence
@@ -67,3 +61,21 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::empty_sequence_t> : exec::__empty_sequence::__algo
+  {};
+}  // namespace STDEXEC
+
+namespace experimental::execution::__empty_sequence
+{
+  inline auto empty_sequence_t::operator()() const noexcept
+  {
+    return STDEXEC::__facade::__sender{empty_sequence_t(), STDEXEC::__()};
+  }
+}  // namespace experimental::execution::__empty_sequence
+
+#include "../../stdexec/__detail/__epilogue.hpp"

@@ -26,11 +26,11 @@ import stdexec;
 #  include "__detail/__atomic.hpp"
 #  include "__detail/__awaitable.hpp"  // IWYU pragma: export
 #  include "__detail/__concepts.hpp"
+#  include "__detail/__this_thread.hpp"
 #  include "__detail/__utility.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <exception>
-#    include <thread>
 #  endif
 
 #  if !STDEXEC_NO_STDCPP_COROUTINES()
@@ -39,6 +39,23 @@ import stdexec;
 #      define STDEXEC_MSVC_CORO_DESTROY_BUG_WORKAROUND
 #    endif
 
+// Before LLVM 23, Clang calls a coroutine's resume and destroy functions with
+// LLVM's fastcc calling convention. On 32-bit x86 that passes the frame address
+// in ECX, as fastcall does, instead of on the stack. Functions stored in a
+// __synthetic_coro_frame must use the same convention. LLVM 23 uses the C
+// convention instead (https://github.com/llvm/llvm-project/pull/198943); define
+// STDEXEC_CORO_FRAME_CALLCONV as empty for an older Clang with that backported.
+#    if !defined(STDEXEC_CORO_FRAME_CALLCONV)
+#      if STDEXEC_CLANG() && defined(__i386__) && STDEXEC_CLANG_VERSION < 2300
+#        define STDEXEC_CORO_FRAME_CALLCONV __attribute__((__fastcall__))
+#      else
+#        define STDEXEC_CORO_FRAME_CALLCONV
+#      endif
+#    endif
+
+#    include "__detail/__prologue.hpp"
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   template <class _Tp, __one_of<_Tp, void> _Up>
@@ -169,6 +186,7 @@ namespace STDEXEC
     }
 
     [[nodiscard]]
+    // NOLINT(bugprone-derived-method-shadowing-base-method)
     constexpr auto handle() const noexcept -> __std::coroutine_handle<_Promise>
     {
       return STDEXEC::__coroutine_handle_cast<_Promise>(*this);
@@ -185,12 +203,12 @@ namespace STDEXEC
   {
     struct __synthetic_coro_frame
     {
-      using __callback_fn_t = void(void*) noexcept;
+      using __callback_fn_t = void STDEXEC_CORO_FRAME_CALLCONV(void*) noexcept;
 
       __callback_fn_t* __resume_  = &__noop_fn;
       __callback_fn_t* __destroy_ = &__noop_fn;
 
-      static void __noop_fn(void*) noexcept {}
+      static void STDEXEC_CORO_FRAME_CALLCONV __noop_fn(void*) noexcept {}
     };
 
     static constexpr std::ptrdiff_t __coro_promise_offset = static_cast<std::ptrdiff_t>(
@@ -272,7 +290,7 @@ namespace STDEXEC
 
     struct __promise
     {
-      __std::atomic<std::thread::id>* __thread_id_;
+      __std::atomic<STDEXEC::__this_thread::__id>* __thread_id_;
     } __promise_;
 
     static thread_local __signal_completion_frame value;
@@ -298,8 +316,8 @@ namespace STDEXEC
     return __std::coroutine_handle<>::from_address(&__unhandled_stopped_frame::value);
   }
 
-  inline auto
-  __coroutine_signal_completion(__std::atomic<std::thread::id>& __thread_id_) noexcept  //
+  inline auto __coroutine_signal_completion(
+    __std::atomic<STDEXEC::__this_thread::__id>& __thread_id_) noexcept  //
     -> __std::coroutine_handle<>
   {
     __signal_completion_frame::value.__promise_.__thread_id_ = &__thread_id_;
@@ -325,7 +343,8 @@ namespace STDEXEC
   }
 
   STDEXEC_ATTRIBUTE(always_inline)
-  auto __coroutine_signal_completion(__std::atomic<std::thread::id>& __thread_id_) noexcept  //
+  auto __coroutine_signal_completion(
+    __std::atomic<STDEXEC::__this_thread::__id>& __thread_id_) noexcept  //
     -> __std::coroutine_handle<>
   {
     __thread_id_.store({}, __std::memory_order_release);
@@ -334,6 +353,8 @@ namespace STDEXEC
 #    endif  // !defined(STDEXEC_MSVC_CORO_DESTROY_BUG_WORKAROUND)
 
 }  // namespace STDEXEC
+
+#    include "__detail/__epilogue.hpp"
 
 #  endif  // !STDEXEC_NO_STDCPP_COROUTINES()
 #endif    // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

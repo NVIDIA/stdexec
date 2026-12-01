@@ -34,6 +34,8 @@ import std;
 #    include <exception>
 #  endif
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 namespace boost
 {
   void throw_exception(std::exception const &)
@@ -46,4 +48,6 @@ namespace boost
     std::abort();
   }
 }  // namespace boost
+
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

@@ -26,7 +26,7 @@ auto main() -> int
   nvexec::stream_context stream_ctx{};
   ex::scheduler auto     sch = stream_ctx.get_scheduler();
 
-  auto fn = [](int i) noexcept
+  auto fn = [] __host__ __device__(int i) noexcept
   {
     std::printf("i = %d (%s)\n", i, nvexec::is_on_gpu() ? "GPU" : "CPU");
   };

@@ -87,7 +87,7 @@ namespace STDEXEC::__sync_wait
 
   template <class _CvSender>
   using __sync_wait_with_variant_result_t =
-    __result_t<__result_of<into_variant, _CvSender>, __q<__midentity>>;
+    __result_t<__result_of<into_variant, _CvSender>, __q1<__midentity>>;
 
   struct __state
   {
@@ -116,7 +116,7 @@ namespace STDEXEC::__sync_wait
     }
 
     template <class _Error>
-    constexpr void set_error(_Error __err) noexcept
+    constexpr void set_error(_Error&& __err) noexcept
     {
 #  if STDEXEC_NO_STDCPP_EXCEPTIONS()
       // sync_wait's only way to deliver an error to its caller is to rethrow
@@ -128,12 +128,12 @@ namespace STDEXEC::__sync_wait
       (void) __err;
       STDEXEC_TERMINATE();
 #  else
-      if constexpr (__same_as<_Error, std::exception_ptr>)
+      if constexpr (__decays_to<_Error, std::exception_ptr>)
       {
         STDEXEC_ASSERT(__err != nullptr);  // std::exception_ptr must not be null.
         __state_->__eptr_ = static_cast<_Error&&>(__err);
       }
-      else if constexpr (__same_as<_Error, std::error_code>)
+      else if constexpr (__decays_to<_Error, std::error_code>)
       {
         __state_->__eptr_ = std::make_exception_ptr(std::system_error(__err));
       }
@@ -206,10 +206,10 @@ namespace STDEXEC::__sync_wait
     __sync_wait_error_t<_SENDER_HAS_TOO_MANY_SUCCESSFUL_COMPLETIONS_, _CvSender>;
 
   template <class _CvSender>
-  concept __valid_sync_wait_argument = __ok<__minvoke<
-    __mtry_catch_q<__single_sender_value_t, __q<__too_many_successful_completions_error_t>>,
-    _CvSender,
-    __env>>;
+  concept __valid_sync_wait_argument = __ok<
+    __mcall<__mtry_catch_q<__single_sender_value_t, __q<__too_many_successful_completions_error_t>>,
+            _CvSender,
+            __env>>;
 }  // namespace STDEXEC::__sync_wait
 
 STDEXEC_P2300_NAMESPACE_BEGIN(this_thread)
@@ -524,7 +524,7 @@ STDEXEC_P2300_NAMESPACE_BEGIN(this_thread)
   //! for the full description, completion-behavior table, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr sync_wait_t sync_wait{};
+  STDEXEC_GLOBAL_CONSTANT sync_wait_t sync_wait{};
 
   //! @brief The customization point object for the @c sync_wait_with_variant
   //!        sender consumer.
@@ -534,7 +534,7 @@ STDEXEC_P2300_NAMESPACE_BEGIN(this_thread)
   //! example.
   //!
   //! @hideinitializer
-  inline constexpr sync_wait_with_variant_t sync_wait_with_variant{};
+  STDEXEC_GLOBAL_CONSTANT sync_wait_with_variant_t sync_wait_with_variant{};
 
 STDEXEC_P2300_NAMESPACE_END(this_thread)
 

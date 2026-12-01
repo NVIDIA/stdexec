@@ -38,6 +38,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   // scheduler concept opt-in tag
@@ -49,6 +50,12 @@ namespace STDEXEC
   template <class _Scheduler>
   concept __has_schedule_member = requires(_Scheduler &&__sched) {
     static_cast<_Scheduler &&>(__sched).schedule();
+  };
+
+  template <class _Scheduler>
+  concept __has_scheduler_concept = requires {
+    typename _Scheduler::scheduler_concept;
+    requires __std::derived_from<typename _Scheduler::scheduler_concept, scheduler_tag>;
   };
 
   //! @brief A sender factory that obtains a sender from a scheduler.
@@ -128,6 +135,22 @@ namespace STDEXEC
   //!                               to the original context
   struct schedule_t
   {
+   private:
+    template <class _Scheduler>
+    STDEXEC_ATTRIBUTE(host, device, always_inline)
+    static auto __schedule(_Scheduler &&__sched)
+      noexcept(noexcept(static_cast<_Scheduler &&>(__sched).schedule()))
+        -> decltype(static_cast<_Scheduler &&>(__sched).schedule())
+    {
+      static_assert(sender<decltype(static_cast<_Scheduler &&>(__sched).schedule())>,
+                    "schedule() member functions must return a sender");
+      return static_cast<_Scheduler &&>(__sched).schedule();
+    }
+
+   public:
+    // There is no ';' after STDEXEC_AUTO_RETURN(...), because -Wpedantic flags it
+    // as extra. Without the ';', clang-format runs the two overloads together.
+    // clang-format off
     //! @brief Obtain a schedule-sender by calling @c __sched.schedule().
     //!
     //! @tparam _Scheduler A type whose lvalue has a member function
@@ -142,16 +165,17 @@ namespace STDEXEC
     //! @pre `decltype(__sched.schedule())` must satisfy the
     //!      @c stdexec::sender concept (statically checked).
     template <class _Scheduler>
-      requires __has_schedule_member<_Scheduler>
+      requires __has_schedule_member<_Scheduler> && __has_scheduler_concept<__decay_t<_Scheduler>>
     STDEXEC_ATTRIBUTE(host, device, always_inline)
     auto operator()(_Scheduler &&__sched) const
-      noexcept(noexcept(static_cast<_Scheduler &&>(__sched).schedule()))
-        -> decltype(static_cast<_Scheduler &&>(__sched).schedule())
-    {
-      static_assert(sender<decltype(static_cast<_Scheduler &&>(__sched).schedule())>,
-                    "schedule() member functions must return a sender");
-      return static_cast<_Scheduler &&>(__sched).schedule();
-    }
+      STDEXEC_AUTO_RETURN(__schedule(static_cast<_Scheduler &&>(__sched)))
+
+    template <class _Scheduler>
+      requires __has_schedule_member<_Scheduler>
+    [[deprecated("The scheduler must define the schedule_concept tag.")]]
+    STDEXEC_ATTRIBUTE(host, device, always_inline) auto operator()(_Scheduler &&__sched) const
+      STDEXEC_AUTO_RETURN(__schedule(static_cast<_Scheduler &&>(__sched)))
+    // clang-format on
   };
 
   //! @brief The customization point object for the @c schedule sender factory.
@@ -161,7 +185,7 @@ namespace STDEXEC
   //! relationship, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr schedule_t schedule{};
+  STDEXEC_GLOBAL_CONSTANT schedule_t schedule{};
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.sched]
@@ -521,25 +545,28 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr __execute_may_block_caller_t     __execute_may_block_caller{};
-  inline constexpr get_forward_progress_guarantee_t get_forward_progress_guarantee{};
-  inline constexpr get_scheduler_t                  get_scheduler{};
-  inline constexpr get_start_scheduler_t            get_start_scheduler{};
-  inline constexpr get_delegation_scheduler_t       get_delegation_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT __execute_may_block_caller_t     __execute_may_block_caller{};
+  STDEXEC_GLOBAL_CONSTANT get_forward_progress_guarantee_t get_forward_progress_guarantee{};
+  STDEXEC_GLOBAL_CONSTANT get_scheduler_t                  get_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT get_start_scheduler_t            get_start_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT get_delegation_scheduler_t       get_delegation_scheduler{};
 
 #  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <__completion_tag _Query>
-  inline constexpr get_completion_scheduler_t<_Query> get_completion_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<_Query> get_completion_scheduler{};
 #  else
   template <>
-  inline constexpr get_completion_scheduler_t<set_value_t> get_completion_scheduler<set_value_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<set_value_t>
+                          get_completion_scheduler<set_value_t>{};
   template <>
-  inline constexpr get_completion_scheduler_t<set_error_t> get_completion_scheduler<set_error_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<set_error_t>
+                          get_completion_scheduler<set_error_t>{};
   template <>
-  inline constexpr get_completion_scheduler_t<set_stopped_t>
-    get_completion_scheduler<set_stopped_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<set_stopped_t>
+                          get_completion_scheduler<set_stopped_t>{};
 #  endif
 
+  STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Tag, sender _Sender, class... _Env>
     requires __sends<_Tag, _Sender, _Env...>
   using __completion_scheduler_of_t =
@@ -648,7 +675,7 @@ namespace STDEXEC
     template <class... _SetTags2>
     struct __impl
     {
-      template <sender _Sender, class _Env>
+      template <class _Env, sender_in<_Env> _Sender>
       constexpr auto operator()(_Sender const &__sndr, _Env const &__env) const noexcept
       {
         using __domain_t =
@@ -680,9 +707,9 @@ namespace STDEXEC
    public:
     template <class _Sender, class _Env>
     using __impl_t =
-      __minvoke<__mremove_if<__mbind_back_q<__never_sends_t, _Sender, __fwd_env_t<_Env const &>>,
-                             __qq<__impl>>,
-                _SetTags...>;
+      __mcall<__mremove_if<__mbind_back_q<__never_sends_t, _Sender, __fwd_env_t<_Env const &>>,
+                           __qq<__impl>>,
+              _SetTags...>;
 
     template <class _Sender, class _Env>
     constexpr auto operator()(_Sender const &__sndr, _Env const &__env) const noexcept
@@ -694,6 +721,19 @@ namespace STDEXEC
 
   template <class _CvSender, class _Env, class... _SetTags>
   using __secondary_env_t = __call_result_t<__mk_secondary_env_t<_SetTags...>, _CvSender, _Env>;
+
+  //! Does the sender complete where it starts, however it completes? Then an operation
+  //! started from any of its completions starts where it started, so the environment of
+  //! the receiver connected to it says where. (Otherwise, it says where only if the sender
+  //! completes in one way, which @c __mk_secondary_env_t looks at.)
+  template <class _Tag, class _Sender, class _Env>
+  concept __stays_put_for = __never_sends<_Tag, _Sender, _Env>
+                         || __completes_where_it_starts<_Tag, env_of_t<_Sender>, _Env>;
+
+  template <class _Sender, class _Env>
+  concept __stays_put = sender_in<_Sender, _Env> && __stays_put_for<set_value_t, _Sender, _Env>
+                     && __stays_put_for<set_error_t, _Sender, _Env>
+                     && __stays_put_for<set_stopped_t, _Sender, _Env>;
 
   //////////////////////////////////////////////////////////////////////////////
   // __infallible_scheduler
@@ -715,9 +755,9 @@ namespace STDEXEC
                  "get_delegation_scheduler_t")]] = get_delegation_scheduler_t;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr auto &get_delegatee_scheduler [[deprecated("get_delegatee_scheduler has been "
-                                                              "renamed get_delegation_scheduler")]]
-  = get_delegation_scheduler;
+  inline constexpr auto &get_delegatee_scheduler  //
+    [[deprecated("get_delegatee_scheduler has been renamed get_delegation_scheduler")]]
+    = get_delegation_scheduler;
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

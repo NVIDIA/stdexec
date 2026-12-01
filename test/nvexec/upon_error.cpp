@@ -10,7 +10,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_upon_error_test
 {
 
   struct move_only_error_handler
@@ -61,7 +63,7 @@ namespace
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::upon_error(
-                 [=](int err)
+                 [=] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
@@ -83,7 +85,7 @@ namespace
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::upon_error(
-                 [=](int err)
+                 [=] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
@@ -91,7 +93,7 @@ namespace
                    }
                  })
              | a_sender(
-                 [=]() noexcept
+                 [=] __host__ __device__() noexcept
                  {
                    if (is_on_gpu())
                    {
@@ -112,9 +114,9 @@ namespace
     auto            flags = flags_storage.get();
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
-             | a_sender([=]() noexcept {})
+             | a_sender([=] __host__ __device__() noexcept {})
              | ex::upon_error(
-                 [=](int err) noexcept
+                 [=] __host__ __device__(int err) noexcept
                  {
                    if (is_on_gpu() && err == 42)
                    {
@@ -125,4 +127,25 @@ namespace
 
     REQUIRE(flags_storage.all_set_once());
   }
-}  // namespace
+
+  TEST_CASE("nvexec upon_error can return a reference", "[cuda][stream][adaptors][upon_error]")
+  {
+    nvexec::stream_context stream_ctx{};
+
+    int *data{};
+    STDEXEC_TRY_CUDA_API(cudaMallocManaged(&data, 2 * sizeof(int)));
+    data[0] = 0;
+    data[1] = 0;
+
+    auto snd = ex::just_error(1) | ex::continues_on(stream_ctx.get_scheduler())
+             | ex::upon_error([data] __host__ __device__(int i) -> int & { return data[i]; })
+             | ex::then([] __host__ __device__(int &ref) { ref = 9; });
+    STDEXEC::sync_wait(std::move(snd));
+
+    int const first  = data[0];
+    int const second = data[1];
+    STDEXEC_ASSERT_CUDA_API(cudaFree(data));
+    REQUIRE(first == 0);
+    REQUIRE(second == 9);
+  }
+}  // namespace nvexec_upon_error_test

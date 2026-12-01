@@ -25,83 +25,22 @@ import stdexec;
 
 #  include "__execution_fwd.hpp"
 
-#  include "__basic_sender.hpp"
-#  include "__completion_signatures_of.hpp"
-#  include "__diagnostics.hpp"
 #  include "__meta.hpp"
 #  include "__queries.hpp"
 #  include "__sender_adaptor_closure.hpp"
-#  include "__senders.hpp"  // IWYU pragma: keep for __well_formed_sender
+#  include "__sender_facade.hpp"
+#  include "__sender_introspection.hpp"
+#  include "__senders.hpp"
 #  include "__transform_completion_signatures.hpp"
+#  include "__upon.hpp"
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
   // [exec.then]
-  namespace __upon_error
-  {
-    struct __upon_error_impl : __sexpr_defaults
-    {
-      static constexpr auto __get_attrs =
-        []<class _Child>(__ignore, __ignore, _Child const & __child) noexcept
-      {
-        return __sync_attrs{__child};
-      };
-
-      template <class _Fun>
-      static consteval auto __transform_error_completion() noexcept
-      {
-        return []<class... _Args>()
-        {
-          if constexpr (__nothrow_invocable<_Fun, _Args...>)
-          {
-            return completion_signatures<__single_value_sig_t<__invoke_result_t<_Fun, _Args...>>>();
-          }
-          else if constexpr (__invocable<_Fun, _Args...>)
-          {
-            return completion_signatures<__single_value_sig_t<__invoke_result_t<_Fun, _Args...>>,
-                                         set_error_t(std::exception_ptr)>();
-          }
-          else
-          {
-            return STDEXEC::__throw_compile_time_error(
-              __callable_error_t<upon_error_t, _Fun, _Args...>());
-          }
-        };
-      }
-
-      template <class _Sender, class... _Env>
-      static consteval auto __get_completion_signatures()
-      {
-        static_assert(__sender_for<_Sender, upon_error_t>);
-        using __fn_t = __decay_t<__data_of<_Sender>>;
-        return STDEXEC::__transform_completion_signatures(
-          STDEXEC::get_completion_signatures<__child_of<_Sender>, _Env...>(),
-          {},
-          __transform_error_completion<__fn_t>());
-      };
-
-      static constexpr auto __complete =
-        []<class _Tag, class _State, class... _Args>(__ignore,
-                                                     _State& __state,
-                                                     _Tag,
-                                                     _Args&&... __args) noexcept -> void
-      {
-        if constexpr (__same_as<_Tag, set_error_t>)
-        {
-          STDEXEC::__set_value_from(static_cast<_State&&>(__state).__rcvr_,
-                                    static_cast<_State&&>(__state).__data_,
-                                    static_cast<_Args&&>(__args)...);
-        }
-        else
-        {
-          _Tag()(static_cast<_State&&>(__state).__rcvr_, static_cast<_Args&&>(__args)...);
-        }
-      };
-    };
-  }  // namespace __upon_error
 
   //////////////////////////////////////////////////////////////////////////////
   //! @brief A pipeable sender adaptor that handles a predecessor sender's
@@ -246,11 +185,11 @@ namespace STDEXEC
   };
 
   template <>
-  struct __sexpr_impl<upon_error_t> : __upon_error::__upon_error_impl
+  struct __facade::__algorithm<upon_error_t> : __upon::__algo<upon_error_t, set_error_t>
   {};
 
   template <class _Fun, class _Sender>
-  struct upon_error_t::__sender : __sexpr<upon_error_t, _Fun, _Sender>
+  struct upon_error_t::__sender : __facade::__sender<upon_error_t, _Fun, _Sender>
   {};
 
   template <sender _Sender, __movable_value _Fun>
@@ -271,7 +210,7 @@ namespace STDEXEC
   //! exception and cancellation behavior, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr upon_error_t upon_error{};
+  STDEXEC_GLOBAL_CONSTANT upon_error_t upon_error{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

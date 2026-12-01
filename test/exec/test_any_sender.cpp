@@ -408,6 +408,25 @@ namespace
     ex::start(do_check);
   }
 
+  TEST_CASE("any_sender - holds a sender that joins the receiver's environment with its own",
+            "[types][any_sender]")
+  {
+    // The environment of a type-erased receiver exists only by reference. when_all's children
+    // see its stop token, so when_all (here, because its first child can fail) joins a stop
+    // token with that environment.
+    using completions_t = ex::completion_signatures<ex::set_value_t(int), ex::set_stopped_t()>;
+    constexpr auto stop_token_query =
+      ex::get_stop_token.signature<ex::inplace_stop_token() noexcept>;
+
+    using stoppable_sender = exec::any_receiver_ref<completions_t, stop_token_query>::any_sender<>;
+    stoppable_sender sndr  = ex::when_all(ex::just_error(1), ex::just(21))
+                          | ex::upon_error([](int e) noexcept { return e; })
+                          | ex::then([](int e) noexcept { return e + 1; });
+    auto result = ex::sync_wait(std::move(sndr));
+    REQUIRE(result.has_value());
+    CHECK(std::get<0>(*result) == 2);
+  }
+
   TEST_CASE("any_sender - does connect with an user-defined stop token", "[types][any_sender]")
   {
     using completions_t = ex::completion_signatures<ex::set_value_t(int), ex::set_stopped_t()>;
@@ -470,6 +489,25 @@ namespace
     auto do_check = ex::connect(std::move(sndr), std::move(rcvr));
     // This CHECKS whether a set_stopped is called
     ex::start(do_check);
+  }
+
+  TEST_CASE("any_sender - a declared query accepts an environment for which the query has a "
+            "default answer",
+            "[types][any_sender]")
+  {
+    using completions_t         = ex::completion_signatures<ex::set_value_t(bool)>;
+    constexpr auto domain_query = ex::get_domain.signature<ex::default_domain() noexcept>;
+
+    using sender = exec::any_receiver_ref<completions_t, domain_query>::any_sender<>;
+
+    // ex::env<> has no get_domain member, but ex::get_domain answers
+    // ex::default_domain for it
+    STATIC_REQUIRE(ex::sender_in<sender, ex::env<>>);
+
+    sender sndr = ex::read_env(ex::get_domain)
+                | ex::then([](ex::default_domain) noexcept { return true; });
+    auto [answered] = ex::sync_wait(std::move(sndr)).value();
+    CHECK(answered);
   }
 
   TEST_CASE("any_sender - get_completion_signatures is constrained with respect to stop-token"
@@ -679,6 +717,8 @@ namespace
   // A scheduler that counts how many instances are extant.
   struct counting_scheduler
   {
+    using scheduler_concept = STDEXEC::scheduler_tag;
+
     static int count;
 
     counting_scheduler() noexcept
@@ -721,6 +761,7 @@ namespace
       using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
 
       template <ex::receiver R>
+      [[nodiscard]]
       auto connect(R r) const -> operation<R>
       {
         return {{}, static_cast<R &&>(r)};

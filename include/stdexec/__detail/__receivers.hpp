@@ -37,6 +37,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   namespace __detail
@@ -104,7 +105,7 @@ namespace STDEXEC
   struct set_value_t : __detail::__completion_tag<__disposition::__value>
   {
     template <class _Fn, class... _As>
-    using __f = __minvoke<_Fn, _As...>;
+    using __f = __mcall<_Fn, _As...>;
 
     //! @brief Deliver a value completion to @c __rcvr.
     //!
@@ -176,7 +177,7 @@ namespace STDEXEC
   {
     template <class _Fn, class... _Args>
       requires(sizeof...(_Args) == 1)
-    using __f = __minvoke<_Fn, _Args...>;
+    using __f = __mcall<_Fn, _Args...>;
 
     //! @brief Deliver an error completion to @c __rcvr.
     //!
@@ -242,7 +243,7 @@ namespace STDEXEC
   {
     template <class _Fn, class... _Args>
       requires(sizeof...(_Args) == 0)
-    using __f = __minvoke<_Fn, _Args...>;
+    using __f = __mcall<_Fn, _Args...>;
 
     //! @brief Deliver a stopped completion to @c __rcvr.
     //!
@@ -270,7 +271,7 @@ namespace STDEXEC
   //! for the full description and customization rules.
   //!
   //! @hideinitializer
-  inline constexpr set_value_t set_value{};
+  STDEXEC_GLOBAL_CONSTANT set_value_t set_value{};
 
   //! @brief The customization point object for delivering an error completion.
   //!
@@ -278,7 +279,7 @@ namespace STDEXEC
   //! for the full description and customization rules.
   //!
   //! @hideinitializer
-  inline constexpr set_error_t set_error{};
+  STDEXEC_GLOBAL_CONSTANT set_error_t set_error{};
 
   //! @brief The customization point object for delivering a stopped completion.
   //!
@@ -286,7 +287,7 @@ namespace STDEXEC
   //! @ref set_stopped_t for the full description and customization rules.
   //!
   //! @hideinitializer
-  inline constexpr set_stopped_t set_stopped{};
+  STDEXEC_GLOBAL_CONSTANT set_stopped_t set_stopped{};
 
   //! @brief Tag type used to opt a class into the @c stdexec::receiver concept.
   //!
@@ -356,7 +357,8 @@ namespace STDEXEC
   //! @see stdexec::set_value
   //! @see stdexec::set_error
   //! @see stdexec::set_stopped
-  STDEXEC_MODULE_EXPORT template <class _Receiver>
+  STDEXEC_MODULE_EXPORT
+  template <class _Receiver>
   concept receiver = __detail::__enable_receiver<__decay_t<_Receiver>>
                   && __environment_provider<__cref_t<_Receiver>>
                   && __nothrow_move_constructible<__decay_t<_Receiver>>
@@ -364,6 +366,49 @@ namespace STDEXEC
 
   struct _THE_RECEIVER_DOES_NOT_ACCEPT_ALL_OF_THE_SENDERS_COMPLETION_SIGNALS_
   {};
+
+  //! @brief A receiver that can be reconstructed from its child operation state.
+  //!
+  //! `inlinable_receiver<R, ChildOp>` refines @c receiver and requires the
+  //! decayed receiver type to provide a class-level `make_receiver_for`
+  //! function. The function is called with a pointer to the child operation
+  //! state and must be non-throwing and return exactly the decayed receiver
+  //! type:
+  //!
+  //! @code{.cpp}
+  //! struct my_receiver {
+  //!   using receiver_concept = stdexec::receiver_tag;
+  //!
+  //!   template <class ChildOp>
+  //!   static my_receiver make_receiver_for(ChildOp*) noexcept;
+  //!
+  //!   // set_value, set_error, set_stopped, and get_env ...
+  //! };
+  //! @endcode
+  //!
+  //! An operation state that uses such a receiver can recreate it on demand
+  //! with `R::make_receiver_for(this)` instead of storing a receiver object.
+  //! This can reduce the size of nested operation states when the receiver's
+  //! state is recoverable from the operation-state address. `ChildOp` only
+  //! appears as a pointer parameter, so it may be incomplete when the concept
+  //! is checked in an operation-state definition.
+  //!
+  //! The concept checks the syntactic protocol only. For a receiver object
+  //! `rcvr` connected to an operation state `op`, the semantic requirement is
+  //! that `R::make_receiver_for(std::addressof(op))` recreate a receiver equal
+  //! to `rcvr`.
+  //!
+  //! See [exec.recv.concepts] in the C++26 working draft.
+  //!
+  //! @see stdexec::receiver
+  //! @see stdexec::operation_state
+  STDEXEC_MODULE_EXPORT
+  template <class _Receiver, class _ChildOp>
+  concept inlinable_receiver = receiver<_Receiver> && requires(_ChildOp *__child_op) {
+    {
+      std::remove_cvref_t<_Receiver>::make_receiver_for(__child_op)
+    } noexcept -> __std::same_as<std::remove_cvref_t<_Receiver>>;
+  };
 
   namespace __detail
   {
@@ -409,7 +454,8 @@ namespace STDEXEC
   //!                                       concept
   //! @see stdexec::completion_signatures — the signature pack this concept
   //!                                       consumes
-  STDEXEC_MODULE_EXPORT template <class _Receiver, class _Completions>
+  STDEXEC_MODULE_EXPORT
+  template <class _Receiver, class _Completions>
   concept receiver_of = receiver<_Receiver> && requires(_Completions *__completions) {
     { __detail::__try_completions<_Receiver>(__completions) } -> __ok;
   };

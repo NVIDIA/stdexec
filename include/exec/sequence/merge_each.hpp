@@ -20,22 +20,26 @@
 
 #include "../../stdexec/concepts.hpp"
 #include "../../stdexec/execution.hpp"
+#include "../completion_signatures.hpp"
 #include "../sequence_senders.hpp"
+#include "../stoppable_base.hpp"
 
 #include "../../stdexec/__detail/__completion_signatures_of.hpp"
 #include "../../stdexec/__detail/__concepts.hpp"
 #include "../../stdexec/__detail/__config.hpp"
 #include "../../stdexec/__detail/__diagnostics.hpp"
 #include "../../stdexec/__detail/__execution_fwd.hpp"
+#include "../../stdexec/__detail/__gather_completion_signatures.hpp"
 #include "../../stdexec/__detail/__meta.hpp"
 #include "../../stdexec/__detail/__sender_introspection.hpp"
 #include "../../stdexec/__detail/__stop_token.hpp"
-#include "../../stdexec/__detail/__transform_completion_signatures.hpp"
 #include "../../stdexec/__detail/__variant.hpp"
-#include "../detail/basic_sequence.hpp"
+#include "../detail/sequence_algorithm.hpp"
 #include "../sender_for.hpp"
 
 #include <atomic>
+
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace experimental::execution
 {
@@ -74,44 +78,29 @@ namespace experimental::execution
 
     template <class _Receiver>
     struct __nested_stop
+      : stoppable_base_for_t<stop_token_of_t<env_of_t<_Receiver>>, __nested_stop<_Receiver>>
     {
-      struct __on_stop_request
-      {
-        inplace_stop_source& __stop_source_;
+      using __env_t        = env_of_t<_Receiver>;
+      using __env_result_t = __env_with_inplace_stop_token_result_t<__env_t>;
+      using __stop_token_t = stop_token_of_t<__env_t>;
 
-        void operator()() noexcept
-        {
-          __stop_source_.request_stop();
-        }
-      };
-      using __env_t           = env_of_t<_Receiver>;
-      using __env_result_t    = __env_with_inplace_stop_token_result_t<__env_t>;
-      using __stop_token_t    = stop_token_of_t<__env_t>;
-      using __stop_callback_t = stop_callback_for_t<__stop_token_t, __on_stop_request>;
-      struct no_callback
-      {};
-      using __callback_t =
-        __if_c<unstoppable_token<__stop_token_t>, no_callback, __optional<__stop_callback_t>>;
+      __nested_stop() = default;
 
       inplace_stop_source __stop_source_{};
-      __callback_t        __on_stop_{};
 
       void register_token(_Receiver& __receiver) noexcept
       {
-        if constexpr (!unstoppable_token<__stop_token_t>)
-        {
-          // register stop callback:
-          __on_stop_.emplace(get_stop_token(STDEXEC::get_env(__receiver)),
-                             __on_stop_request{__stop_source_});
-        }
+        this->register_stoppable(get_stop_token(STDEXEC::get_env(__receiver)));
       }
 
       void unregister_token() noexcept
       {
-        if constexpr (!unstoppable_token<__stop_token_t>)
-        {
-          __on_stop_.reset();
-        }
+        this->deregister_stoppable();
+      }
+
+      void on_stop_requested() noexcept
+      {
+        __stop_source_.request_stop();
       }
 
       bool stop_requested() const noexcept
@@ -152,9 +141,6 @@ namespace experimental::execution
 
       using env_t = decltype(__env_from(std::declval<__nested_stop*>(), __declval<__env_t>()));
     };
-
-    template <class... _Args>
-    using drop = __mlist<>;
 
     enum class __completion_t
     {
@@ -253,28 +239,19 @@ namespace experimental::execution
       template <class _ErrorReceiver>
       using __error_op_t = __error_op<_ErrorReceiver, _ErrorStorage>;
 
-      template <class _Error>
-      using __error_signature_t = STDEXEC::set_error_t(_Error);
-
       template <class _Self, class... _Env>
       static consteval auto get_completion_signatures()
       {
         using __result_t =
-          STDEXEC::__mapply<STDEXEC::__mtransform<STDEXEC::__q<__error_signature_t>,
+          STDEXEC::__mapply<STDEXEC::__mtransform<STDEXEC::__qf<STDEXEC::set_error_t>,
                                                   STDEXEC::__qq<STDEXEC::completion_signatures>>,
                             _ErrorStorage>;
-        if constexpr (__ok<__result_t>)
-        {
-          return __result_t();
-        }
-        else
-        {
-          return STDEXEC::__throw_compile_time_error(__result_t());
-        }
+        static_assert(__ok<__result_t>);
+        return __result_t();
       }
 
       template <class _Self, receiver _ErrorReceiver>
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this _Self&& __self, _ErrorReceiver&& __rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _ErrorReceiver&& __rcvr)
         noexcept(__nothrow_move_constructible<_ErrorReceiver>) -> __error_op_t<_ErrorReceiver>
       {
         return __error_op_t<_ErrorReceiver>{static_cast<_ErrorReceiver&&>(__rcvr), __self.__op_};
@@ -290,7 +267,8 @@ namespace experimental::execution
     template <class _ErrorStorage, class _EnvFn>
     struct __error_next_receiver
     {
-      using receiver_concept = STDEXEC::receiver_tag;
+      using receiver_concept   = STDEXEC::receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __operation_base_interface_t = __operation_base_interface<_ErrorStorage>;
 
@@ -489,13 +467,9 @@ namespace experimental::execution
                   this,
                   __env_fn_t{&__rcvr_, &__nested_stop_}
                 };
-                __error_op_.__emplace_from(
-                  [&]()
-                  {
-                    return STDEXEC::connect(static_cast<__error_next_sender_t&&>(__next_sender),
-                                            static_cast<__error_next_receiver_t&&>(
-                                              __next_receiver));
-                  });
+                __error_op_.__emplace_from(STDEXEC::connect,
+                                           static_cast<__error_next_sender_t&&>(__next_sender),
+                                           static_cast<__error_next_receiver_t&&>(__next_receiver));
                 STDEXEC::start(__error_op_.value());
               }
               else
@@ -507,13 +481,10 @@ namespace experimental::execution
                     this,
                     __env_fn_t{&__rcvr_, &__nested_stop_}
                   };
-                  __error_op_.__emplace_from(
-                    [&]()
-                    {
-                      return STDEXEC::connect(static_cast<__error_next_sender_t&&>(__next_sender),
-                                              static_cast<__error_next_receiver_t&&>(
-                                                __next_receiver));
-                    });
+                  __error_op_.__emplace_from(STDEXEC::connect,
+                                             static_cast<__error_next_sender_t&&>(__next_sender),
+                                             static_cast<__error_next_receiver_t&&>(
+                                               __next_receiver));
                   STDEXEC::start(__error_op_.value());
                 }
                 STDEXEC_CATCH_ALL
@@ -557,7 +528,8 @@ namespace experimental::execution
     template <class _NestedValueReceiver, class _ErrorStorage>
     struct __receive_nested_value
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __operation_base_interface_t = __operation_base_interface<_ErrorStorage>;
 
@@ -649,25 +621,18 @@ namespace experimental::execution
         __nested_value_op_t<_NestedValueSender, _NestedValueReceiver, _ErrorStorage>;
 
       template <class _Self, class... _Env>
-      static consteval auto get_completion_signatures() noexcept
+      static consteval auto get_completion_signatures()
       {
-        using __result_t = STDEXEC::__transform_completion_signatures_t<
-          STDEXEC::__completion_signatures_of_t<_NestedValueSender, _Env...>,
-          STDEXEC::completion_signatures<STDEXEC::set_stopped_t()>,
-          STDEXEC::__cmplsigs::__default_set_value,
-          drop>;
-        if constexpr (__ok<__result_t>)
-        {
-          return __result_t();
-        }
-        else
-        {
-          return STDEXEC::__throw_compile_time_error(__result_t());
-        }
+        return exec::transform_completion_signatures(
+          STDEXEC::get_completion_signatures<_NestedValueSender, _Env...>(),
+          {},
+          exec::ignore_completion(),
+          {},
+          STDEXEC::completion_signatures<STDEXEC::set_stopped_t()>());
       }
 
       template <class _Self, receiver _NestedValueReceiver>
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this _Self&& __self, _NestedValueReceiver&& __rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _NestedValueReceiver&& __rcvr)
         noexcept(__nothrow_constructible_from<__nested_value_op_t<_NestedValueReceiver>,
                                               _NestedValueReceiver,
                                               _NestedValueSender,
@@ -754,7 +719,8 @@ namespace experimental::execution
     template <class _OperationBase>
     struct __receive_nested_values
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __error_storage_t = _OperationBase::__error_storage_t;
       using __receiver_t      = decltype(_OperationBase::__rcvr_);
@@ -806,6 +772,10 @@ namespace experimental::execution
     struct _MERGE_WITH_REQUIRES_A_SEQUENCE_OF_SEQUENCES_
     {};
 
+    template <class...>
+    struct __types
+    {};
+
     template <class _Sequence, class _Sender, class... _Env>
     struct __value_completions_error
     {
@@ -852,17 +822,17 @@ namespace experimental::execution
       struct __gather_sequences_t
       {
         template <class _Completions>
-        using __f = STDEXEC::__gather_completions_t<
+        using __f = STDEXEC::__gather_completion_signatures_t<
           STDEXEC::set_value_t,
           _Completions,
           __arg_of_t<_Sequence, _Sender, _Env...>,
-          STDEXEC::__mtry<STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>>>;
+          STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>>;
       };
 
       template <class _Sequence, class _Sender, class... _Env>
       using __nested_sequences_from_item_type_t =
-        STDEXEC::__minvoke<__gather_sequences_t<_Sequence, _Sender, _Env...>,
-                           __sequence_aware_completion_signatures_of_t<_Sender, _Env...>>;
+        STDEXEC::__mcall<__gather_sequences_t<_Sequence, _Sender, _Env...>,
+                         STDEXEC::__completion_signatures_of_t<_Sender, _Env...>>;
 
       template <class _Sequence, class... _Env>
       struct __nested_sequences_fn
@@ -870,7 +840,7 @@ namespace experimental::execution
         template <class... _Senders>
         using __f = __mapply<
           STDEXEC::__munique<STDEXEC::__qq<__mlist>>,
-          STDEXEC::__minvoke<
+          STDEXEC::__mcall<
             STDEXEC::__mconcat<STDEXEC::__qq<__mlist>>,
             __minvoke_q<__nested_sequences_from_item_type_t, _Sequence, _Senders, _Env...>...>>;
       };
@@ -887,8 +857,8 @@ namespace experimental::execution
       struct __all_nested_values_fn
       {
         template <class... _Sequences>
-        using __f = STDEXEC::__minvoke<STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>,
-                                       __item_types_of_t<_Sequences, _Env...>...>;
+        using __f = STDEXEC::__mcall<STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>,
+                                     __item_types_of_t<_Sequences, _Env...>...>;
       };
 
       template <class _Sequence, class... _Env>
@@ -905,7 +875,7 @@ namespace experimental::execution
       {
         template <class _Sender>
         using __f =
-          STDEXEC::__error_types_t<__sequence_aware_completion_signatures_of_t<_Sender, _Env...>,
+          STDEXEC::__error_types_t<STDEXEC::__completion_signatures_of_t<_Sender, _Env...>,
                                    STDEXEC::__qq<STDEXEC::__mlist>>;
       };
 
@@ -925,7 +895,7 @@ namespace experimental::execution
       //
 
       template <class _Sequence, class... _Env>
-      using __errors_t = STDEXEC::__minvoke<
+      using __errors_t = STDEXEC::__mcall<
         STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>,
         // always include std::exception_ptr
         STDEXEC::__mlist<std::exception_ptr>,
@@ -956,9 +926,9 @@ namespace experimental::execution
       struct __nested_values_fn
       {
         template <class... _AllItems>
-        using __f = __minvoke<__munique<STDEXEC::__q<item_types>>,
-                              __merge_each::__nested_value_sender_t<_AllItems, _ErrorStorage>...,
-                              __merge_each::__error_sender_t<_ErrorStorage>>;
+        using __f = __mcall<__munique<STDEXEC::__q<item_types>>,
+                            __merge_each::__nested_value_sender_t<_AllItems, _ErrorStorage>...,
+                            __merge_each::__error_sender_t<_ErrorStorage>>;
       };
 
       template <class _Sequence, class... _Env>
@@ -980,11 +950,11 @@ namespace experimental::execution
       };
 
       template <class _Sequence, class _OperationBase>
-      using __nested_sequence_op_t = __minvoke<__nested_sequence_op_fn<_OperationBase>, _Sequence>;
+      using __nested_sequence_op_t = __mcall<__nested_sequence_op_fn<_OperationBase>, _Sequence>;
 
       template <class _Sequence, class _Receiver>
-      using __operation_base_t = __minvoke<
-        __mtry_q<__operation_base>,
+      using __operation_base_t = __mcall<
+        __q<__operation_base>,
         _Receiver,
         __error_variant_t<_Sequence, __env_with_inplace_stop_token_result_t<env_of_t<_Receiver>>>>;
 
@@ -1005,7 +975,8 @@ namespace experimental::execution
     template <class _NextReceiver, class _OperationBase, class _NestedSeqOp>
     struct __receive_nested_sequence
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __next_op_base_t = __next_operation_base<_NextReceiver, _OperationBase, _NestedSeqOp>;
 
@@ -1033,21 +1004,34 @@ namespace experimental::execution
           if constexpr (!__is_nothrow)
           {
             __op_->store_error(std::current_exception());
-            __op_->nested_sequence_break();
+            __next_seq_op_->nested_sequence_break();
           }
         }
       }
 
+      // The sender of a nested sequence completed without producing a nested
+      // sequence. The next receiver must still be completed, or else the input
+      // sequence would never learn that this item is finished.
       template <class _Error>
       void set_error(_Error&& __error) noexcept
       {
         __op_->store_error(static_cast<_Error&&>(__error));
-        __op_->nested_sequence_break();
+        __next_seq_op_->nested_sequence_break();
       }
 
       void set_stopped() noexcept
       {
-        __op_->nested_sequence_complete();
+        if (__op_->__nested_stop_.stop_requested())
+        {
+          // Stop has been requested, so ask the input sequence to stop
+          // producing nested sequences.
+          __next_seq_op_->nested_sequence_break();
+        }
+        else
+        {
+          // Only this sender was stopped; skip it and keep merging the rest.
+          __next_seq_op_->nested_sequence_complete();
+        }
       }
 
       using __env_t = typename _OperationBase::__nested_stop_env_t;
@@ -1107,7 +1091,7 @@ namespace experimental::execution
       }
 
       template <class _Self, receiver _NextReceiver>
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this _Self&& __self, _NextReceiver&& __rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _NextReceiver&& __rcvr)
         noexcept(__nothrow_constructible_from<__next_sequence_op_t<_NextReceiver>,
                                               _NextReceiver,
                                               _OperationBase*,
@@ -1133,7 +1117,8 @@ namespace experimental::execution
     template <class _OperationBase, class _NestedSeqOp>
     struct __receive_nested_sequences
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       template <class _NestedSequenceSender>
       using __next_sequence_sender_t =
@@ -1264,57 +1249,165 @@ namespace experimental::execution
       auto operator()(_Sequence&& __sequence) const noexcept(__nothrow_decay_copyable<_Sequence>)
         -> __well_formed_sequence_sender auto
       {
-        return make_sequence_expr<merge_each_t>(__(), static_cast<_Sequence&&>(__sequence));
+        return __facade::__sender{merge_each_t(), __(), static_cast<_Sequence&&>(__sequence)};
+      }
+
+      // Concatenates and uniques lists of types (or propagates errors).
+      static consteval auto __mk_concat_lists()
+      {
+        return []<class... _Lists>(_Lists...)
+        {
+          return STDEXEC::__mcall<STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__qq<__types>>>,
+                                  _Lists...>();
+        };
+      }
+
+      // Given the arguments of a set_value completion of an item sender of the
+      // sequence of sequences, returns a list of the nested sequence types, or
+      // an error.
+      template <class... _Env>
+      static consteval auto __mk_nested_sequence()
+      {
+        return []<class... _Args>(set_value_t (*)(_Args...))
+        {
+          if constexpr (sizeof...(_Args) == 1 && (has_sequence_item_types<_Args, _Env...> && ...))
+          {
+            return __types<_Args...>();
+          }
+          else if constexpr (sizeof...(_Env) == 0 && sizeof...(_Args) == 1
+                             && (dependent_sender<_Args> && ...))
+          {
+            return STDEXEC::__throw_compile_time_error<dependent_sender_error,
+                                                       _WITH_SENDER_<_Args>...>();
+          }
+          else
+          {
+            return STDEXEC::__throw_compile_time_error<
+              _WHAT_(_INVALID_ARGUMENT_),
+              _WHERE_(_IN_ALGORITHM_, merge_each_t),
+              _WHY_(_MERGE_WITH_REQUIRES_A_SEQUENCE_OF_SEQUENCES_),
+              __fn_t<_WITH_ENVIRONMENT_, _Env>...,
+              _WITH_ARGUMENTS_(_Args...)>();
+          }
+        };
+      }
+
+      template <class... _Env>
+      static consteval auto __mk_item_nested_sequences()
+      {
+        return []<class _ItemSender>()
+        {
+          auto __sigs = STDEXEC::get_completion_signatures<_ItemSender, _Env...>();
+          STDEXEC_IF_OK(__sigs)
+          {
+            return __sigs.__select(set_value).__transform_reduce(__mk_nested_sequence<_Env...>(),
+                                                                 __mk_concat_lists());
+          }
+        };
+      }
+
+      // Returns a list of the (unique) types of all the nested sequences, or an
+      // error. _Env is the augmented environment.
+      template <class _Self, class... _Env>
+      static consteval auto __nested_sequences()
+      {
+        auto __items = exec::get_item_types<__child_of<_Self>, _Env...>();
+        STDEXEC_IF_OK(__items)
+        {
+          return __items.__transform(__mk_item_nested_sequences<_Env...>(), __mk_concat_lists());
+        }
+      }
+
+      template <class _Sequence, class... _Env>
+      static consteval auto __nested_items_of()
+      {
+        auto __items = exec::get_item_types<_Sequence, _Env...>();
+        STDEXEC_IF_OK(__items)
+        {
+          return STDEXEC::__mapply<STDEXEC::__qq<__types>, decltype(__items)>();
+        }
+      }
+
+      // Returns a list of the types of all the item senders of all the nested
+      // sequences, or an error.
+      template <class... _Env, class... _Sequences>
+      static consteval auto __nested_values(__types<_Sequences...>)
+      {
+        return __mk_concat_lists()(__nested_items_of<_Sequences, _Env...>()...);
+      }
+
+      // The completion signatures of all the senders in the list (or an error).
+      template <class... _Env, class... _Senders>
+      static consteval auto __completions_of(__types<_Senders...>)
+      {
+        return exec::concat_completion_signatures(
+          STDEXEC::get_completion_signatures<_Senders, _Env...>()...);
       }
 
       template <class _Self, class... _Env>
       static consteval auto get_item_types()
       {
         static_assert(sender_for<_Self, merge_each_t>);
-        using __result_t =
-          __compute::__nested_values_t<__child_of<_Self>,
-                                       __env_with_inplace_stop_token_result_t<_Env>...>;
-        if constexpr (__ok<__result_t>)
+        using __child_t = __child_of<_Self>;
+
+        auto __seqs = __nested_sequences<_Self, __env_with_inplace_stop_token_result_t<_Env>...>();
+        STDEXEC_IF_OK(__seqs)
         {
-          return __result_t();
-        }
-        else
-        {
-          return exec::__invalid_item_types(__result_t());
+          auto __values = __nested_values<__env_with_inplace_stop_token_result_t<_Env>...>(__seqs);
+          STDEXEC_IF_OK(__values)
+          {
+            // All the errors that can be emitted on the output sequence: those
+            // of the sequence of sequences' item senders, of the nested
+            // sequences, and of the nested sequences' item senders.
+            auto __item_sigs =
+              exec::get_item_types<__child_t, __env_with_inplace_stop_token_result_t<_Env>...>()
+                .__transform(
+                  __mk_item_completions<__env_with_inplace_stop_token_result_t<_Env>...>(),
+                  exec::concat_completion_signatures);
+            auto __all_sigs = exec::concat_completion_signatures(
+              __item_sigs,
+              __completions_of<__env_with_inplace_stop_token_result_t<_Env>...>(__seqs),
+              __completions_of<__env_with_inplace_stop_token_result_t<_Env>...>(__values));
+            STDEXEC_IF_OK(__all_sigs)
+            {
+              using __error_variant_t = STDEXEC::__mapply_q<
+                STDEXEC::__uniqued_variant,
+                STDEXEC::__mcall<
+                  STDEXEC::__mconcat<STDEXEC::__qq<__types>>,
+                  __types<std::exception_ptr>,
+                  STDEXEC::__error_types_t<decltype(__all_sigs), STDEXEC::__qq<__types>>>>;
+              return __mapply<__compute::__nested_values_fn<__error_variant_t>,
+                              decltype(__values)>();
+            }
+          }
         }
       }
 
-      template <class _Self, class... _Env>
-      struct __completions_fn
+      template <class... _Env>
+      static consteval auto __mk_item_completions()
       {
-        template <class... _Sequences>
-        using __f =
-          __minvoke_q<__concat_completion_signatures_t,
-                      completion_signatures<set_stopped_t()>,
-                      __sequence_aware_completion_signatures_of_t<__child_of<_Self>, _Env...>,
-                      __sequence_aware_completion_signatures_of_t<_Sequences, _Env...>...>;
-      };
-
-      template <class _Self, class... _Env>
-      using __completions_t = __mapply<__completions_fn<_Self, _Env...>,
-                                       __compute::__nested_sequences_t<__child_of<_Self>, _Env...>>;
+        return []<class _ItemSender>()
+        {
+          return STDEXEC::get_completion_signatures<_ItemSender, _Env...>();
+        };
+      }
 
       template <class _Self, class... _Env>
       static consteval auto get_completion_signatures()
       {
         static_assert(sender_for<_Self, merge_each_t>);
-        // TODO: update this to use constant evaluation:
-        using __result_t = __minvoke<__mtry_q<__completions_t>,
-                                     _Self,
-                                     __env_with_inplace_stop_token_result_t<_Env>...>;
-        if constexpr (__ok<__result_t>)
+        auto __seqs = __nested_sequences<_Self, __env_with_inplace_stop_token_result_t<_Env>...>();
+        STDEXEC_IF_OK(__seqs)
         {
-          static_assert(STDEXEC::__well_formed_completions<__result_t>);
-          return __result_t();
-        }
-        else
-        {
-          return STDEXEC::__throw_compile_time_error(__result_t());
+          // merge_each can always complete with set_value() (when all the
+          // nested sequences complete normally), with set_stopped(), and with
+          // an exception_ptr (errors from the sequence of sequences and
+          // failures to connect or start the error item are stored as one).
+          return exec::concat_completion_signatures(
+            completion_signatures<set_value_t(), set_stopped_t(), set_error_t(std::exception_ptr)>(),
+            STDEXEC::get_completion_signatures<__child_of<_Self>,
+                                               __env_with_inplace_stop_token_result_t<_Env>...>(),
+            __completions_of<__env_with_inplace_stop_token_result_t<_Env>...>(__seqs));
         }
       }
 
@@ -1334,3 +1427,13 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::merge_each_t> : exec::__sequence_algorithm<exec::merge_each_t>
+  {};
+}  // namespace STDEXEC
+
+#include "../../stdexec/__detail/__epilogue.hpp"

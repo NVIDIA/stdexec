@@ -26,8 +26,12 @@
     "Deprecated header file, please include the <exec/tbb/tbb_thread_pool.hpp> header file instead and use the exec::tbb::tbb_thread_pool class that is identical as tbbexec::thread_pool class."
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace tbbexec
 {
   using tbb_thread_pool
     [[deprecated("Please use exec::tbb::tbb_thread_pool instead")]] = exec::tbb::tbb_thread_pool;
 }  // namespace tbbexec
+
+#include "../stdexec/__detail/__epilogue.hpp"

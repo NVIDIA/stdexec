@@ -26,6 +26,9 @@ import std;
 #  include <chrono>
 #  include <memory>
 #  include <optional>
+#  if __has_include(<stop_token>)
+#    include <stop_token>
+#  endif
 #  include <thread>
 #  include <type_traits>
 #endif
@@ -74,6 +77,45 @@ namespace
     STATIC_REQUIRE(std::is_same_v<::STDEXEC::stop_callback_for_t<std::stop_token, on_stop_request>,
                                   std::stop_callback<on_stop_request>>);
 #endif
+  }
+
+  struct runtime_stop_possible_token
+  {
+    template <class Fun>
+    struct callback_type
+    {
+      template <class Init>
+      explicit callback_type(runtime_stop_possible_token const &, Init&&) noexcept
+      {}
+    };
+
+    static auto stop_possible() noexcept -> bool
+    {
+      return false;
+    }
+
+    auto stop_requested() const noexcept -> bool
+    {
+      return false;
+    }
+
+    auto operator==(runtime_stop_possible_token const &) const noexcept -> bool = default;
+  };
+
+  struct constexpr_stop_possible_token : runtime_stop_possible_token
+  {
+    static constexpr auto stop_possible() noexcept -> bool
+    {
+      return true;
+    }
+  };
+
+  TEST_CASE("unstoppable_token requires a constant-false static stop_possible", "[concepts]")
+  {
+    STATIC_REQUIRE(::STDEXEC::stoppable_token<runtime_stop_possible_token>);
+    STATIC_REQUIRE(!::STDEXEC::unstoppable_token<runtime_stop_possible_token>);
+    STATIC_REQUIRE(::STDEXEC::stoppable_token<constexpr_stop_possible_token>);
+    STATIC_REQUIRE(!::STDEXEC::unstoppable_token<constexpr_stop_possible_token>);
   }
 
   TEST_CASE("inplace_stop_callback supports class template argument deduction", "[stop_token]")
@@ -170,7 +212,8 @@ namespace
   {
     std::atomic<bool> removed{false};
     auto              state = std::make_unique<slow_state>();
-    state->callback.emplace(state->source.get_token(), remove_and_sleep{state.get(), &removed});
+    state->callback.emplace(state->source.get_token(),
+                            remove_and_sleep{.state = state.get(), .removed = &removed});
 
     std::thread thread([source = &state->source] { source->request_stop(); });
     while (!removed.load())
@@ -206,7 +249,10 @@ namespace
     bool                                                              finished = false;
     ::STDEXEC::inplace_stop_source                                    source;
     std::optional<::STDEXEC::inplace_stop_callback<wait_then_finish>> callback;
-    callback.emplace(source.get_token(), wait_then_finish{&started, &destroying, &finished});
+    callback.emplace(source.get_token(),
+                     wait_then_finish{.started    = &started,
+                                      .destroying = &destroying,
+                                      .finished   = &finished});
 
     std::thread thread([&source] { source.request_stop(); });
     while (!started.load())

@@ -88,7 +88,7 @@ TEST_CASE("sequence produces a sender", "[sequence]")
   check_err_types<ex::__mset<>>(s0);
   check_sends_stopped<false>(s0);
 
-  using env_t = ex::prop<ex::get_allocator_t, std::allocator<void>>;
+  using env_t = ex::prop<ex::get_allocator_t, std::allocator<int>>;
   auto s1     = exec::sequence(ex::just_error(42), ex::read_env(ex::get_allocator));
   STATIC_REQUIRE(ex::sender<decltype(s1)>);
   STATIC_REQUIRE(ex::dependent_sender<decltype(s1)>);
@@ -170,6 +170,36 @@ TEST_CASE("sequence with two arguments works", "[sequence]")
   }
 }
 
+namespace
+{
+  //! A value whose copy constructor may throw, but whose move constructor
+  //! can't
+  struct throwing_copy
+  {
+    throwing_copy() = default;
+
+    // NOLINTNEXTLINE(modernize-use-equals-default)
+    throwing_copy(throwing_copy const &) noexcept(false) {}
+
+    throwing_copy(throwing_copy &&) noexcept = default;
+  };
+}  // namespace
+
+TEST_CASE("connecting a sequence is noexcept unless moving or copying its children can throw",
+          "[sequence]")
+{
+  using receiver_t = ex::__receiver_archetype<ex::env<>>;
+
+  auto nothrow = exec::sequence(ex::just(), ex::just(42));
+  STATIC_REQUIRE(ex::__nothrow_connectable<decltype(nothrow), receiver_t>);
+
+  // Connecting the sequence stores its later senders: moved from an rvalue sequence, and
+  // copied from an lvalue one.
+  auto throwing = exec::sequence(ex::just(), ex::just(throwing_copy{}));
+  STATIC_REQUIRE(ex::__nothrow_connectable<decltype(throwing), receiver_t>);
+  STATIC_REQUIRE(!ex::__nothrow_connectable<decltype(throwing) const &, receiver_t>);
+}
+
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
 TEST_CASE("sequence with sender with throwing connect", "[sequence]")
 {
@@ -228,4 +258,104 @@ TEST_CASE("completion domain of a sequence of two senders", "[sequence]")
 
   CHECK(value_A == 42);
   CHECK(value_B == 42);
+}
+
+namespace
+{
+  // A sender that says nothing about where it completes
+  struct opaque_sender
+  {
+    using sender_concept        = ex::sender_tag;
+    using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
+
+    template <class Rcvr>
+    struct op
+    {
+      using operation_state_concept = ex::operation_state_tag;
+
+      void start() & noexcept
+      {
+        ex::set_value(static_cast<Rcvr &&>(rcvr_));
+      }
+
+      Rcvr rcvr_;
+    };
+
+    template <class Rcvr>
+    auto connect(Rcvr rcvr) const -> op<Rcvr>
+    {
+      return op<Rcvr>{static_cast<Rcvr &&>(rcvr)};
+    }
+  };
+
+  // A sender that completes with whether its receiver's environment says where it starts
+  struct start_scheduler_probe
+  {
+    using sender_concept        = ex::sender_tag;
+    using completion_signatures = ex::completion_signatures<ex::set_value_t(bool)>;
+
+    template <class Rcvr>
+    struct op
+    {
+      using operation_state_concept = ex::operation_state_tag;
+
+      void start() & noexcept
+      {
+        constexpr bool sees_start_scheduler = requires(ex::env_of_t<Rcvr> const &env) {
+          ex::get_start_scheduler(env);
+        };
+        ex::set_value(static_cast<Rcvr &&>(rcvr_), bool{sees_start_scheduler});
+      }
+
+      Rcvr rcvr_;
+    };
+
+    template <class Rcvr>
+    auto connect(Rcvr rcvr) const -> op<Rcvr>
+    {
+      return op<Rcvr>{static_cast<Rcvr &&>(rcvr)};
+    }
+  };
+
+  template <class Sndr, class Env>
+  concept has_value_completion_scheduler = requires(Sndr const &sndr, Env const &env) {
+    ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sndr), env);
+  };
+}  // namespace
+
+// A sender in a sequence starts where the sender before it completed, which is where the
+// sequence started only if the senders before it all complete where they start.
+TEST_CASE("a sequence hides the receiver's start scheduler from a sender that may not start there",
+          "[sequence]")
+{
+  ex::run_loop loop;
+  auto         env = ex::prop{ex::get_start_scheduler, loop.get_scheduler()};
+  using env_t      = decltype(env);
+
+  // just() completes where it starts, which is not known after opaque_sender{}.
+  static_assert(
+    !has_value_completion_scheduler<decltype(exec::sequence(opaque_sender{}, ex::just())), env_t>);
+  static_assert(!has_value_completion_scheduler<
+                decltype(exec::sequence(opaque_sender{}, ex::just(), ex::just())),
+                env_t>);
+  static_assert(!has_value_completion_scheduler<
+                decltype(exec::sequence(ex::just(), opaque_sender{}, ex::just())),
+                env_t>);
+
+  // After senders that complete where they start, it is where the sequence started.
+  auto sndr = exec::sequence(ex::just(), ex::just(), ex::just());
+  CHECK(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sndr), env)
+        == loop.get_scheduler());
+
+  // At run time, the receiver's start scheduler is hidden from such a sender.
+  auto [after_opaque] =
+    ex::sync_wait(exec::sequence(opaque_sender{}, start_scheduler_probe{})).value();
+  CHECK_FALSE(after_opaque);
+
+  auto [after_opaque_and_just] =
+    ex::sync_wait(exec::sequence(opaque_sender{}, ex::just(), start_scheduler_probe{})).value();
+  CHECK_FALSE(after_opaque_and_just);
+
+  auto [after_just] = ex::sync_wait(exec::sequence(ex::just(), start_scheduler_probe{})).value();
+  CHECK(after_just);
 }

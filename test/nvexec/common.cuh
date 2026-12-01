@@ -18,9 +18,13 @@
 
 #pragma once
 
+#include "../../include/exec/env.hpp"
 #include "../../include/exec/receiver_adaptor.hpp"
 #include "../../include/nvexec/detail/throw_on_cuda_error.cuh"
+#include "../../include/nvexec/stream/common.cuh"
 #include "../../include/stdexec/execution.hpp"
+
+#include <cuda/std/functional>
 
 #include <algorithm>
 #include <cstdio>
@@ -125,8 +129,8 @@ namespace
     {
       friend exec::receiver_adaptor<receiver<Receiver, Fun>, Receiver>;
 
-      static_assert(std::is_trivially_copyable_v<Receiver>);
-      static_assert(std::is_trivially_copyable_v<Fun>);
+      static_assert(nvexec::_strm::trivially_copyable<Receiver>);
+      static_assert(nvexec::_strm::trivially_copyable<Fun>);
       Fun fun_;
 
      public:
@@ -137,6 +141,12 @@ namespace
         , fun_(static_cast<Fun&&>(fun))
       {}
 
+      // Receivers must be nothrow movable. In host code, nvcc represents a __host__
+      // __device__ lambda with a type whose move constructor doesn't throw but isn't
+      // noexcept.
+      receiver(receiver&&) noexcept = default;
+      receiver(receiver const &)    = default;
+
       template <class... As>
         requires std::invocable<Fun, As...>
       STDEXEC_ATTRIBUTE(host, device)
@@ -144,14 +154,18 @@ namespace
       {
         using result_t = std::invoke_result_t<Fun, As...>;
 
+        // cuda::std::invoke rather than std::invoke, which isn't a __device__ function.
+        // (nvcc lets device code call std::invoke only when it is constexpr, and it is not
+        // when it returns a type that is not a literal type.)
         if constexpr (std::is_same_v<void, result_t>)
         {
-          std::invoke(fun_, static_cast<As&&>(as)...);
+          ::cuda::std::invoke(fun_, static_cast<As&&>(as)...);
           STDEXEC::set_value(std::move(this->base()));
         }
         else
         {
-          STDEXEC::set_value(std::move(this->base()), std::invoke(fun_, static_cast<As&&>(as)...));
+          STDEXEC::set_value(std::move(this->base()),
+                             ::cuda::std::invoke(fun_, static_cast<As&&>(as)...));
         }
       }
     };
@@ -172,7 +186,7 @@ namespace
 
       template <STDEXEC::__decays_to<sender> Self, STDEXEC::receiver Receiver>
         requires STDEXEC::receiver_of<Receiver, __completions_t<Self, STDEXEC::env_of_t<Receiver>>>
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this Self&& self, Receiver&& rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this Self&& self, Receiver&& rcvr)
         -> op_t<Self, Receiver>
       {
         return op_t<Self, Receiver>(static_cast<Self&&>(self).sndr_,
@@ -236,7 +250,7 @@ namespace
 
       template <STDEXEC::__decays_to<sender> Self, STDEXEC::receiver Receiver>
         requires STDEXEC::receiver_of<Receiver, _completions_t<Self, STDEXEC::env_of_t<Receiver>>>
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this Self&& self, Receiver&& rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this Self&& self, Receiver&& rcvr)
         -> op_t<Self, Receiver>
       {
         return op_t<Self, Receiver>(static_cast<Self&&>(self).sndr_, static_cast<Receiver&&>(rcvr));
@@ -363,6 +377,30 @@ namespace
   };
 
   static_assert(!std::is_trivially_copyable_v<move_only_t>);
+
+  // The completion scheduler of a let_value/let_error/let_stopped sender is not known, since
+  // it depends on the sender returned by the user's function. This proclaims that the value
+  // (or other `SetTag`) completions of the sender it is piped from will happen on `sch`, which
+  // lets the stream scheduler's customizations (e.g. sync_wait) be selected.
+  template <class SetTag, class Sch>
+  struct _proclaimed_attrs
+    : STDEXEC::env<
+        STDEXEC::prop<STDEXEC::get_completion_scheduler_t<SetTag>, Sch>,
+        STDEXEC::prop<
+          STDEXEC::get_completion_domain_t<SetTag>,
+          STDEXEC::__call_result_t<STDEXEC::get_completion_domain_t<STDEXEC::set_value_t>, Sch>>>
+  {};
+
+  template <class SetTag = STDEXEC::set_value_t, class Sch>
+  auto _proclaim_completes_on(Sch sch)
+  {
+    using domain_t =
+      STDEXEC::__call_result_t<STDEXEC::get_completion_domain_t<STDEXEC::set_value_t>, Sch>;
+    return exec::write_attrs(_proclaimed_attrs<SetTag, Sch>{
+      STDEXEC::env{STDEXEC::prop{STDEXEC::get_completion_scheduler<SetTag>, sch},
+                   STDEXEC::prop{STDEXEC::get_completion_domain<SetTag>, domain_t{}}}
+    });
+  }
 }  // namespace
 
 STDEXEC_PRAGMA_POP()

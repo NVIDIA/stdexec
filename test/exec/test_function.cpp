@@ -18,6 +18,8 @@
 #include <exec/function.hpp>
 
 #include <test_common/catch2.hpp>
+#include <test_common/receivers.hpp>
+#include <test_common/schedulers.hpp>
 
 #include <stdexec/execution.hpp>
 
@@ -43,6 +45,7 @@ namespace
       struct attrs
       {
         template <class... Env>
+        [[nodiscard]]
         constexpr Domain query(ex::get_completion_domain_t<Channel>, Env const &...) const noexcept
         {
           return {};
@@ -75,6 +78,7 @@ namespace
         return {};
       }
 
+      [[nodiscard]]
       constexpr attrs get_env() const noexcept
       {
         return {};
@@ -207,6 +211,62 @@ namespace
     }
   }
 
+  struct constant_object
+  {
+    int i;
+  };
+
+  inline constexpr constant_object the_constant_object{42};
+
+  inline constexpr exec::function<int(int) noexcept>
+    constant_function(41, [](int i) noexcept { return ex::just(i + 1); });
+
+  inline constexpr exec::function<int() const &>
+    constant_member_function(the_constant_object,
+                             [](constant_object const &self) noexcept { return ex::just(self.i); });
+
+  inline constexpr exec::function<int(void const *) noexcept>
+    constant_void_pointer_function(&the_constant_object,
+                                   [](void const *p) noexcept
+                                   {
+                                     return ex::just(static_cast<constant_object const *>(p)->i);
+                                   });
+
+  TEST_CASE("exec::function can be constructed in constant evaluation from an empty callable",
+            "[types][function]")
+  {
+    SECTION("a function constructed at compile time runs at run time")
+    {
+      auto [ret] = ex::sync_wait(constant_function).value();
+      REQUIRE(ret == 42);
+    }
+
+    SECTION("so does a member function")
+    {
+      auto [ret] = ex::sync_wait(constant_member_function).value();
+      REQUIRE(ret == 42);
+    }
+
+    SECTION("so does a function with a curried void pointer")
+    {
+      auto [ret] = ex::sync_wait(constant_void_pointer_function).value();
+      REQUIRE(ret == 42);
+    }
+
+    SECTION("construction, copy and move can all be constant-evaluated")
+    {
+      constexpr bool ok = []
+      {
+        exec::function<void(int)> fn(5, [](int) noexcept { return ex::just(); });
+        auto                      copy  = fn;
+        auto                      moved = std::move(copy);
+        fn                              = moved;
+        return true;
+      }();
+      STATIC_REQUIRE(ok);
+    }
+  }
+
   TEST_CASE("exec::function is connectable", "[types][function]")
   {
     SECTION("int() noexcept from just(42)")
@@ -269,6 +329,7 @@ namespace
       std::pmr::get_default_resource()->deallocate(p, bytes, alignment);
     }
 
+    [[nodiscard]]
     bool do_is_equal(std::pmr::memory_resource const &other) const noexcept override
     {
       return &other == this;
@@ -335,6 +396,85 @@ namespace
     REQUIRE(res.count == 1);
   }
 
+  //! Counts calls to its own construct and destroy, which a frame allocator
+  //! may declare but which function must not call
+  struct allocator_counts
+  {
+    int allocate  = 0;
+    int construct = 0;
+    int destroy   = 0;
+  };
+
+  template <class T>
+  struct constructing_allocator
+  {
+    using value_type = T;
+
+    allocator_counts *counts_;
+
+    explicit constructing_allocator(allocator_counts *c) noexcept
+      : counts_(c)
+    {}
+
+    template <class U>
+    constructing_allocator(constructing_allocator<U> const &other) noexcept
+      : counts_(other.counts_)
+    {}
+
+    T *allocate(std::size_t n)
+    {
+      ++counts_->allocate;
+      return std::allocator<T>().allocate(n);
+    }
+
+    void deallocate(T *p, std::size_t n) noexcept
+    {
+      std::allocator<T>().deallocate(p, n);
+    }
+
+    template <class U, class... Args>
+    void construct(U *p, Args &&...args)
+    {
+      ++counts_->construct;
+      std::construct_at(p, static_cast<Args &&>(args)...);
+    }
+
+    template <class U>
+    void destroy(U *p) noexcept
+    {
+      ++counts_->destroy;
+      std::destroy_at(p);
+    }
+
+    template <class U>
+    bool operator==(constructing_allocator<U> const &other) const noexcept
+    {
+      return counts_ == other.counts_;
+    }
+  };
+
+  TEST_CASE("function allocates from a declared frame allocator but constructs the operation "
+            "state itself",
+            "[types][function]")
+  {
+    // big enough that the erased operation state can't be stored inline
+    using big   = std::array<char, 256>;
+    using alloc = constructing_allocator<std::byte>;
+
+    allocator_counts                                                                  counts;
+    exec::function<big(), exec::queries<alloc(exec::get_frame_allocator_t) noexcept>> sndr(
+      [] { return ex::just(big{}); });
+
+    auto [ret] = ex::sync_wait(std::move(sndr)
+                               | ex::write_env(ex::prop(exec::get_frame_allocator, alloc(&counts))))
+                   .value();
+
+    REQUIRE(ret == big{});
+    REQUIRE(counts.allocate == 1);
+    REQUIRE(counts.construct == 0);
+    REQUIRE(counts.destroy == 0);
+  }
+
   //! An allocator whose allocate is declared noexcept, counting allocations
   template <class T>
   struct nothrow_allocator
@@ -375,6 +515,23 @@ namespace
     }
   };
 
+  //! A frame allocator whose allocate isn't declared noexcept
+  template <class T>
+  struct throwing_allocator : std::allocator<T>
+  {
+    template <class U>
+    struct rebind
+    {
+      using other = throwing_allocator<U>;
+    };
+
+    throwing_allocator() = default;
+
+    template <class U>
+    throwing_allocator(throwing_allocator<U> const &) noexcept
+    {}
+  };
+
   template <class Env>
   struct env_receiver
   {
@@ -382,6 +539,7 @@ namespace
 
     Env env_{};
 
+    [[nodiscard]]
     auto get_env() const noexcept -> Env
     {
       return env_;
@@ -532,21 +690,28 @@ namespace
     }
   };
 
-  using nothrow_connect_sender  = connect_sender<true, 1>;
-  using throwing_connect_sender = connect_sender<false, 2>;
+  using nothrow_connect_sender       = connect_sender<true, 1>;
+  using throwing_connect_sender      = connect_sender<false, 2>;
+  using other_nothrow_connect_sender = connect_sender<true, 3>;
 
-  //! A domain that rewrites a nothrow_connect_sender into a
-  //! throwing_connect_sender, with a transformation that isn't declared
-  //! noexcept either
+  //! A domain that rewrites a nothrow_connect_sender into a Result, with a
+  //! transformation that is noexcept(NothrowTransform)
+  template <bool NothrowTransform, class Result>
   struct rewriting_domain
   {
     template <class OpTag, class Env>
-    auto
-    transform_sender(OpTag, nothrow_connect_sender &&, Env const &) const -> throwing_connect_sender
+    auto transform_sender(OpTag, nothrow_connect_sender &&, Env const &) const
+      noexcept(NothrowTransform) -> Result
     {
       return {};
     }
   };
+
+  //! A noexcept function type whose implementation's environment answers
+  //! get_domain with a Domain
+  template <class Domain>
+  using nothrow_function_in =
+    exec::function<int() noexcept, exec::queries<Domain(ex::get_domain_t) noexcept>>;
 
   TEST_CASE("a noexcept function type constrains its sender factory", "[types][function]")
   {
@@ -618,11 +783,13 @@ namespace
     {
       struct example
       {
+        [[nodiscard]]
         auto nothrow_get() const noexcept
         {
           return ex::just(42);
         }
 
+        [[nodiscard]]
         auto throwing_get() const
         {
           return ex::just(42);
@@ -654,26 +821,105 @@ namespace
       REQUIRE(ret == 42);
     }
 
-    SECTION("a domain's transformation and the transformed sender's connect are trusted")
+    SECTION("a noexcept function declaring a nothrow frame allocator may return another of its "
+            "type")
     {
-      using fn =
-        exec::function<int() noexcept, exec::queries<rewriting_domain(ex::get_domain_t) noexcept>>;
+      using fn = exec::function<
+        int() noexcept,
+        exec::queries<nothrow_allocator<std::byte>(exec::get_frame_allocator_t) noexcept>>;
+
+      fn sndr([]() noexcept { return fn([]() noexcept { return ex::just(42); }); });
+
+      auto [ret] = ex::sync_wait(std::move(sndr)
+                                 | ex::write_env(ex::prop(exec::get_frame_allocator,
+                                                          nothrow_allocator<std::byte>())))
+                     .value();
+
+      REQUIRE(ret == 42);
+    }
+
+    SECTION("a noexcept function with curried arguments may return another of its type")
+    {
+      using fn = exec::function<int(int) noexcept>;
+
+      auto returns_fn = [](int i) noexcept
+      {
+        return fn(i, [](int j) noexcept { return ex::just(j); });
+      };
+
+      fn sndr(42, returns_fn);
+
+      auto [ret] = ex::sync_wait(std::move(sndr)).value();
+
+      REQUIRE(ret == 42);
+    }
+
+    SECTION("a declared frame allocator is checked as declared with curried arguments")
+    {
+      using fn = exec::function<
+        int(int) noexcept,
+        exec::queries<throwing_allocator<std::byte>(exec::get_frame_allocator_t) noexcept>>;
+
+      auto returns_fn = [](int i) noexcept
+      {
+        return fn(i, [](int j) noexcept { return ex::just(j); });
+      };
+
+      STATIC_REQUIRE(!std::constructible_from<fn, int, decltype(returns_fn)>);
+    }
+
+    SECTION("a declared frame allocator is checked as declared")
+    {
+      // the inner function's connect allocates its frame with the declared
+      // allocator, which can throw
+      using fn = exec::function<
+        int() noexcept,
+        exec::queries<throwing_allocator<std::byte>(exec::get_frame_allocator_t) noexcept>>;
+      using throwing_fn = exec::function<
+        int(),
+        exec::queries<throwing_allocator<std::byte>(exec::get_frame_allocator_t) noexcept>>;
+
+      auto returns_fn = []() noexcept
+      {
+        return fn([]() noexcept { return ex::just(42); });
+      };
+
+      STATIC_REQUIRE(!std::constructible_from<fn, decltype(returns_fn)>);
+      STATIC_REQUIRE(std::constructible_from<throwing_fn, decltype(returns_fn)>);
+    }
+
+    SECTION("a domain's transformation and the transformed sender's connect are checked")
+    {
+      using nothrow_transform  = rewriting_domain<true, other_nothrow_connect_sender>;
+      using throwing_transform = rewriting_domain<false, other_nothrow_connect_sender>;
+      using to_throwing_sender = rewriting_domain<true, throwing_connect_sender>;
 
       auto returns_nothrow_connect_sender = []() noexcept
       {
         return nothrow_connect_sender();
       };
 
-      STATIC_REQUIRE(std::constructible_from<fn, decltype(returns_nothrow_connect_sender)>);
+      using factory_t = decltype(returns_nothrow_connect_sender);
 
-      fn sndr(returns_nothrow_connect_sender);
+      STATIC_REQUIRE(std::constructible_from<nothrow_function_in<nothrow_transform>, factory_t>);
+
+      // the transformation may throw, even though the sender it returns
+      // connects without throwing
+      STATIC_REQUIRE(!std::constructible_from<nothrow_function_in<throwing_transform>, factory_t>);
+
+      // the transformation doesn't throw, but the sender it returns may throw
+      // when connected
+      STATIC_REQUIRE(!std::constructible_from<nothrow_function_in<to_throwing_sender>, factory_t>);
+
+      nothrow_function_in<nothrow_transform> sndr(returns_nothrow_connect_sender);
 
       auto [ret] = ex::sync_wait(std::move(sndr)
-                                 | ex::write_env(ex::prop(ex::get_domain, rewriting_domain())))
+                                 | ex::write_env(ex::prop(ex::get_domain, nothrow_transform())))
                      .value();
 
-      // the throwing_connect_sender ran, so the domain did rewrite the sender
-      REQUIRE(ret == 2);
+      // the other_nothrow_connect_sender ran, so the domain did rewrite the
+      // sender
+      REQUIRE(ret == 3);
     }
   }
 
@@ -700,6 +946,74 @@ namespace
 
     STATIC_REQUIRE(std::constructible_from<fn, decltype(takes_token)>);
     STATIC_REQUIRE(!std::constructible_from<fn, decltype(takes_string)>);
+  }
+
+  TEST_CASE("function's declared query accepts an environment for which the query has a default "
+            "answer",
+            "[types][function]")
+  {
+    // ex::env<> has no get_domain member, but ex::get_domain answers
+    // ex::default_domain for it
+    using fn = exec::function<int(), exec::queries<ex::default_domain(ex::get_domain_t) noexcept>>;
+    STATIC_REQUIRE(ex::sender_in<fn, ex::env<>>);
+  }
+
+  TEST_CASE("function forwards the receiver's stop token through a declared stop-token query",
+            "[types][function]")
+  {
+    using fn = exec::function<ex::sender_tag(impulse_scheduler),
+                              ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>,
+                              exec::queries<ex::inplace_stop_token(ex::get_stop_token_t) noexcept>>;
+
+    auto factory = [](impulse_scheduler sched) noexcept
+    {
+      return ex::schedule(sched);
+    };
+
+    impulse_scheduler       sched;
+    ex::inplace_stop_source source;
+    auto                    env = ex::prop{ex::get_stop_token, source.get_token()};
+
+    SECTION("a stop request made after start reaches the implementation")
+    {
+      auto op = ex::connect(fn(impulse_scheduler(sched), factory), expect_stopped_receiver{env});
+      ex::start(op);
+      source.request_stop();
+      sched.start_next();
+    }
+
+    SECTION("without a stop request, the implementation completes normally")
+    {
+      auto op = ex::connect(fn(impulse_scheduler(sched), factory), expect_void_receiver{env});
+      ex::start(op);
+      sched.start_next();
+    }
+  }
+
+  TEST_CASE("function rejects a receiver whose stop token doesn't convert to the declared one",
+            "[types][function]")
+  {
+    using inplace_env = ex::prop<ex::get_stop_token_t, ex::inplace_stop_token>;
+    using never_env   = ex::prop<ex::get_stop_token_t, ex::never_stop_token>;
+
+    SECTION("a declared inplace_stop_token requires one from the receiver")
+    {
+      using fn =
+        exec::function<int(), exec::queries<ex::inplace_stop_token(ex::get_stop_token_t) noexcept>>;
+      STATIC_REQUIRE(ex::sender_in<fn, inplace_env>);
+      STATIC_REQUIRE(!ex::sender_in<fn, never_env>);
+      // ex::get_stop_token answers ex::never_stop_token for ex::env<>
+      STATIC_REQUIRE(!ex::sender_in<fn, ex::env<>>);
+    }
+
+    SECTION("a declared never_stop_token accepts an environment without a stop token")
+    {
+      using fn =
+        exec::function<int(), exec::queries<ex::never_stop_token(ex::get_stop_token_t) noexcept>>;
+      STATIC_REQUIRE(ex::sender_in<fn, never_env>);
+      STATIC_REQUIRE(ex::sender_in<fn, ex::env<>>);
+      STATIC_REQUIRE(!ex::sender_in<fn, inplace_env>);
+    }
   }
 
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
@@ -733,16 +1047,19 @@ namespace
 
   struct iface
   {
+    [[nodiscard]]
     virtual exec::function<int() const & noexcept> get_i_virtually() const noexcept = 0;
   };
 
   struct iface2
   {
+    [[nodiscard]]
     exec::function<int() const & noexcept> get_i_from_base() const noexcept
     {
       return exec::function<int() const & noexcept>(*this, &iface2::get_i_virtually);
     }
 
+    [[nodiscard]]
     virtual exec::function<int() const & noexcept> get_i_virtually() const noexcept = 0;
   };
 
@@ -754,6 +1071,7 @@ namespace
       : i_(i)
     {}
 
+    [[nodiscard]]
     auto just_i() const noexcept
     {
       return ex::just(i_);
@@ -764,11 +1082,13 @@ namespace
       return self->just_i();
     }
 
+    [[nodiscard]]
     exec::function<int(impl const *) noexcept> get_i_with_pmfn() const noexcept
     {
       return exec::function<int(impl const *) noexcept>(this, &impl::just_i);
     }
 
+    [[nodiscard]]
     exec::function<int() const & noexcept> get_i_virtually() const noexcept override
     {
       return exec::function<int() const & noexcept>(*this, &impl::just_i);
@@ -1038,7 +1358,7 @@ namespace
 
     constexpr auto query2 = [](auto const &, int i)
     {
-      return (double) i;
+      return static_cast<double>(i);
     };
 
     using query1_t = decltype(query1);
@@ -1144,75 +1464,39 @@ namespace
   inline constexpr auto get_completion_domain =
     ex::__first_callable{ex::get_completion_domain<Completion>, ex::__always{none_such()}};
 
-  TEST_CASE("function reports a default completion domain by default", "[types][function]")
+  template <class Tag>
+  using default_domain_for = exec::attrs<ex::default_domain(ex::get_completion_domain_t<Tag>)>;
+
+  template <class Completion, class Function>
+  using completion_domain_of_t = std::remove_cvref_t<decltype(get_completion_domain<Completion>(
+    ex::get_env(std::declval<Function const &>())))>;
+
+  template <class Function>
+  inline constexpr bool reports_no_completion_domain =
+    std::same_as<none_such, completion_domain_of_t<ex::set_value_t, Function>>
+    && std::same_as<none_such, completion_domain_of_t<ex::set_error_t, Function>>
+    && std::same_as<none_such, completion_domain_of_t<ex::set_stopped_t, Function>>;
+
+  TEST_CASE("function reports no completion domain it doesn't declare", "[types][function]")
   {
-    SECTION("throwing function reports a completion domain for all three channels")
-    {
-      exec::function<void()> fn(ex::just);
-      auto                   attrs        = ex::get_env(fn);
-      auto                   value_domain = get_completion_domain<ex::set_value_t>(attrs);
-      auto                   error_domain = get_completion_domain<ex::set_error_t>(attrs);
-      auto                   stop_domain  = get_completion_domain<ex::set_stopped_t>(attrs);
+    STATIC_REQUIRE(reports_no_completion_domain<exec::function<void()>>);
+    STATIC_REQUIRE(reports_no_completion_domain<exec::function<void() noexcept>>);
+    STATIC_REQUIRE(reports_no_completion_domain<
+                   exec::function<ex::sender_tag(), ex::completion_signatures<ex::set_value_t()>>>);
+    STATIC_REQUIRE(reports_no_completion_domain<
+                   exec::function<ex::sender_tag(),
+                                  ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>,
+                                  exec::queries<>,
+                                  exec::attrs<>>>);
 
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(value_domain)>);
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(error_domain)>);
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(stop_domain)>);
-    }
+    using declares_value = exec::function<void(), default_domain_for<ex::set_value_t>>;
 
-    SECTION("no-throw function reports a completion domain for value and stop channels only")
-    {
-      exec::function<void() noexcept> fn(ex::just);
-      auto                            attrs        = ex::get_env(fn);
-      auto                            value_domain = get_completion_domain<ex::set_value_t>(attrs);
-      auto                            error_domain = get_completion_domain<ex::set_error_t>(attrs);
-      auto                            stop_domain = get_completion_domain<ex::set_stopped_t>(attrs);
-
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(value_domain)>);
-      STATIC_REQUIRE(std::same_as<none_such, decltype(error_domain)>);
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(stop_domain)>);
-    }
-
-    SECTION("infallible function reports a completion domain for value channel only")
-    {
-      exec::function<ex::sender_tag(), ex::completion_signatures<ex::set_value_t()>> fn(ex::just);
-      auto attrs        = ex::get_env(fn);
-      auto value_domain = get_completion_domain<ex::set_value_t>(attrs);
-      auto error_domain = get_completion_domain<ex::set_error_t>(attrs);
-      auto stop_domain  = get_completion_domain<ex::set_stopped_t>(attrs);
-
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(value_domain)>);
-      STATIC_REQUIRE(std::same_as<none_such, decltype(error_domain)>);
-      STATIC_REQUIRE(std::same_as<none_such, decltype(stop_domain)>);
-    }
-
-    SECTION("just_error function reports a completion domain for error channel only")
-    {
-      exec::function<ex::sender_tag(int), ex::completion_signatures<ex::set_error_t(int)>> fn(
-        42,
-        ex::just_error);
-      auto attrs        = ex::get_env(fn);
-      auto value_domain = get_completion_domain<ex::set_value_t>(attrs);
-      auto error_domain = get_completion_domain<ex::set_error_t>(attrs);
-      auto stop_domain  = get_completion_domain<ex::set_stopped_t>(attrs);
-
-      STATIC_REQUIRE(std::same_as<none_such, decltype(value_domain)>);
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(error_domain)>);
-      STATIC_REQUIRE(std::same_as<none_such, decltype(stop_domain)>);
-    }
-
-    SECTION("just_stopped function reports a completion domain for stop channel only")
-    {
-      exec::function<ex::sender_tag(), ex::completion_signatures<ex::set_stopped_t()>> fn(
-        ex::just_stopped);
-      auto attrs        = ex::get_env(fn);
-      auto value_domain = get_completion_domain<ex::set_value_t>(attrs);
-      auto error_domain = get_completion_domain<ex::set_error_t>(attrs);
-      auto stop_domain  = get_completion_domain<ex::set_stopped_t>(attrs);
-
-      STATIC_REQUIRE(std::same_as<none_such, decltype(value_domain)>);
-      STATIC_REQUIRE(std::same_as<none_such, decltype(error_domain)>);
-      STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(stop_domain)>);
-    }
+    STATIC_REQUIRE(
+      std::same_as<ex::default_domain, completion_domain_of_t<ex::set_value_t, declares_value>>);
+    STATIC_REQUIRE(
+      std::same_as<none_such, completion_domain_of_t<ex::set_error_t, declares_value>>);
+    STATIC_REQUIRE(
+      std::same_as<none_such, completion_domain_of_t<ex::set_stopped_t, declares_value>>);
   }
 
   struct domain : ex::default_domain
@@ -1224,8 +1508,10 @@ namespace
 
     SECTION("the constraint applies to set_value")
     {
-      using function =
-        exec::function<ex::sender_tag(), ex::completion_signatures<ex::set_value_t()>, queries>;
+      using function = exec::function<ex::sender_tag(),
+                                      ex::completion_signatures<ex::set_value_t()>,
+                                      queries,
+                                      default_domain_for<ex::set_value_t>>;
 
       STATIC_REQUIRE(std::constructible_from<function, ex::just_t>);
 
@@ -1244,7 +1530,8 @@ namespace
     {
       using function = exec::function<ex::sender_tag(int),
                                       ex::completion_signatures<ex::set_error_t(int)>,
-                                      queries>;
+                                      queries,
+                                      default_domain_for<ex::set_error_t>>;
 
       STATIC_REQUIRE(std::constructible_from<function, int, ex::just_error_t>);
 
@@ -1261,8 +1548,10 @@ namespace
 
     SECTION("the constraint applies to set_stopped")
     {
-      using function =
-        exec::function<ex::sender_tag(), ex::completion_signatures<ex::set_stopped_t()>, queries>;
+      using function = exec::function<ex::sender_tag(),
+                                      ex::completion_signatures<ex::set_stopped_t()>,
+                                      queries,
+                                      default_domain_for<ex::set_stopped_t>>;
 
       STATIC_REQUIRE(std::constructible_from<function, ex::just_stopped_t>);
 
@@ -1308,7 +1597,7 @@ namespace
       STATIC_REQUIRE(std::same_as<ex::default_domain, decltype(fn_domain)>);
     }
 
-    SECTION("a forwarded domain is accepted under the default only if it derives from it")
+    SECTION("a function that declares no completion domain doesn't check one")
     {
       struct unrelated_domain
       {};
@@ -1318,7 +1607,24 @@ namespace
         exec::function<void(), exec::queries<unrelated_domain(ex::get_domain_t) noexcept>>;
 
       STATIC_REQUIRE(std::constructible_from<derived, ex::just_t>);
-      STATIC_REQUIRE(!std::constructible_from<unrelated, ex::just_t>);
+      STATIC_REQUIRE(std::constructible_from<unrelated, ex::just_t>);
+    }
+
+    SECTION("a function checks only the completion domains it declares")
+    {
+      struct unrelated_domain
+      {};
+
+      using function =
+        exec::function<ex::sender_tag(),
+                       ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>,
+                       exec::queries<>,
+                       default_domain_for<ex::set_value_t>>;
+
+      STATIC_REQUIRE(
+        std::constructible_from<function, domain_sender_t<ex::set_stopped_t, unrelated_domain>>);
+      STATIC_REQUIRE(
+        !std::constructible_from<function, domain_sender_t<ex::set_value_t, unrelated_domain>>);
     }
 
     SECTION("declaring the forwarded domain reports it")
@@ -1511,6 +1817,7 @@ namespace
       return ex::just(self.i);
     }
 
+    [[nodiscard]]
     auto just_i_memfn() const noexcept
     {
       return ex::just(i);
@@ -1596,7 +1903,7 @@ namespace
   }
 
   TEST_CASE("member-function functions accept the self arguments a synchronous member function "
-            "would, except rvalues",
+            "would, lvalues for lvalue qualifiers and rvalues for rvalue qualifiers",
             "[types][function]")
   {
     using factory = decltype(&pointer_factories::just_i);
@@ -1622,6 +1929,27 @@ namespace
       STATIC_REQUIRE(!std::constructible_from<fn, pointer_factories volatile &, mfactory>);
     }
 
+    SECTION("const && accepts const and non-const rvalues")
+    {
+      using fn       = exec::function<int() const &&>;
+      using mfactory = decltype(ex::just(0)) (*)(pointer_factories const &&) noexcept;
+      STATIC_REQUIRE(std::constructible_from<fn, pointer_factories const &&, mfactory>);
+      STATIC_REQUIRE(std::constructible_from<fn, pointer_factories &&, mfactory>);
+      STATIC_REQUIRE(!std::constructible_from<fn, pointer_factories const &, mfactory>);
+      STATIC_REQUIRE(!std::constructible_from<fn, pointer_factories &, mfactory>);
+      STATIC_REQUIRE(!std::constructible_from<fn, pointer_factories volatile &&, mfactory>);
+    }
+
+    SECTION("&& accepts only non-const rvalues")
+    {
+      using fn       = exec::function<int() &&>;
+      using mfactory = decltype(ex::just(0)) (*)(pointer_factories &&) noexcept;
+      STATIC_REQUIRE(std::constructible_from<fn, pointer_factories &&, mfactory>);
+      STATIC_REQUIRE(!std::constructible_from<fn, pointer_factories const &&, mfactory>);
+      STATIC_REQUIRE(!std::constructible_from<fn, pointer_factories &, mfactory>);
+      STATIC_REQUIRE(!std::constructible_from<fn, pointer_factories volatile &&, mfactory>);
+    }
+
     SECTION("a non-const lvalue reaches a const & function's factory as a const reference")
     {
       pointer_factories pf{42};
@@ -1635,6 +1963,63 @@ namespace
                                    }))
                      .value();
       REQUIRE(ret == 42);
+    }
+  }
+
+  struct movable_name
+  {
+    std::string name;
+
+    auto take() && noexcept
+    {
+      return ex::just(std::move(name));
+    }
+  };
+
+  TEST_CASE("rvalue-qualified member-function functions pass the object to the factory as an "
+            "rvalue",
+            "[types][function]")
+  {
+    using sigs = ex::completion_signatures<ex::set_value_t(std::string)>;
+
+    SECTION("&& lets the factory move from the object")
+    {
+      movable_name object{"moved"};
+      auto [name] = ex::sync_wait(exec::function<ex::sender_tag() &&, sigs>(
+                                    std::move(object),
+                                    [](movable_name &&self) noexcept
+                                    { return ex::just(std::move(self.name)); }))
+                      .value();
+      REQUIRE(name == "moved");
+      REQUIRE(object.name.empty());
+    }
+
+    SECTION("&& works with a pointer to an rvalue-qualified member function")
+    {
+      movable_name object{"moved"};
+      auto [name] = ex::sync_wait(exec::function < ex::sender_tag() && noexcept,
+                                  sigs > (std::move(object), &movable_name::take))
+                      .value();
+      REQUIRE(name == "moved");
+      REQUIRE(object.name.empty());
+    }
+
+    SECTION("const && passes the object as a const rvalue")
+    {
+      movable_name object{"kept"};
+      auto [name] = ex::sync_wait(exec::function<ex::sender_tag() const &&, sigs>(
+                                    std::move(object),
+                                    [](auto &&self) noexcept
+                                    {
+                                      using self_t = decltype(self);
+                                      static_assert(std::is_rvalue_reference_v<self_t>);
+                                      static_assert(
+                                        std::is_const_v<std::remove_reference_t<self_t>>);
+                                      return ex::just(std::string(self.name));
+                                    }))
+                      .value();
+      REQUIRE(name == "kept");
+      REQUIRE(object.name == "kept");
     }
   }
 
@@ -1652,13 +2037,10 @@ namespace
   //! because its assignment operators are user-provided.
   struct trivial_construction_only
   {
-    trivial_construction_only()                                  = default;
-    trivial_construction_only(trivial_construction_only const &) = default;
-    trivial_construction_only(trivial_construction_only &&)      = default;
-    trivial_construction_only &operator=(trivial_construction_only const &) noexcept
-    {
-      return *this;
-    }
+    trivial_construction_only()                                                      = default;
+    trivial_construction_only(trivial_construction_only const &)                     = default;
+    trivial_construction_only(trivial_construction_only &&)                          = default;
+    trivial_construction_only &operator=(trivial_construction_only const &) noexcept = default;
     trivial_construction_only &operator=(trivial_construction_only &&) noexcept
     {
       return *this;
@@ -1743,11 +2125,59 @@ namespace
     }
   }
 
+  struct string_appender
+  {
+    std::string suffix;
+  };
+
+  TEST_CASE("function passes curried arguments to the factory as their declared types",
+            "[types][function]")
+  {
+    SECTION("an rvalue reference stays an rvalue, so the factory can move from it")
+    {
+      using fn = exec::function<std::string(std::string &&)>;
+      // a curried rvalue reference must not be passed twice, so there is no
+      // lvalue connect
+      STATIC_REQUIRE(!std::copy_constructible<fn>);
+
+      std::string str = "a string too long for the small-string optimization";
+      fn          sndr(std::move(str), [](std::string &&s) { return ex::just(std::move(s)); });
+      auto [ret] = ex::sync_wait(std::move(sndr)).value();
+      REQUIRE(ret == "a string too long for the small-string optimization");
+      REQUIRE(str.empty());
+    }
+
+    SECTION("an lvalue reference refers to the caller's object")
+    {
+      using fn = exec::function<int(int &)>;
+
+      int i = 0;
+      fn  sndr(i, [](int &j) { return ex::just(++j); });
+      auto [ret] = ex::sync_wait(std::move(sndr)).value();
+      REQUIRE(ret == 1);
+      REQUIRE(i == 1);
+    }
+
+    SECTION("member functions' explicit arguments are forwarded the same way")
+    {
+      using fn = exec::function<std::string(std::string &&) const &>;
+
+      string_appender const appender{"!"};
+      std::string           str = "a string too long for the small-string optimization";
+      fn                    sndr(appender,
+              std::move(str),
+              [](string_appender const &self, std::string &&s)
+              { return ex::just(std::move(s) + self.suffix); });
+      auto [ret] = ex::sync_wait(std::move(sndr)).value();
+      REQUIRE(ret == "a string too long for the small-string optimization!");
+      REQUIRE(str.empty());
+    }
+  }
+
   template <class Sig, class... Ts>
   concept valid_function_type = requires { typename exec::function<Sig, Ts...>; };
 
-  TEST_CASE("function rejects rvalue, unqualified const, and volatile function types",
-            "[types][function]")
+  TEST_CASE("function rejects unqualified const and volatile function types", "[types][function]")
   {
     using sigs = ex::completion_signatures<ex::set_value_t(int)>;
 
@@ -1757,11 +2187,11 @@ namespace
     STATIC_REQUIRE(valid_function_type<int() const & noexcept>);
     STATIC_REQUIRE(valid_function_type<ex::sender_tag() const &, sigs>);
 
-    STATIC_REQUIRE(!valid_function_type<int() &&>);
-    STATIC_REQUIRE(!valid_function_type<int() const &&>);
-    STATIC_REQUIRE(!valid_function_type < int() && noexcept >);
-    STATIC_REQUIRE(!valid_function_type < int() const && noexcept >);
-    STATIC_REQUIRE(!valid_function_type<ex::sender_tag() &&, sigs>);
+    STATIC_REQUIRE(valid_function_type<int() &&>);
+    STATIC_REQUIRE(valid_function_type<int() const &&>);
+    STATIC_REQUIRE(valid_function_type < int() && noexcept >);
+    STATIC_REQUIRE(valid_function_type < int() const && noexcept >);
+    STATIC_REQUIRE(valid_function_type<ex::sender_tag() &&, sigs>);
 
     STATIC_REQUIRE(!valid_function_type<int() const>);
     STATIC_REQUIRE(!valid_function_type<int() const noexcept>);
@@ -1791,6 +2221,7 @@ namespace
     : mi_base1
     , mi_base2
   {
+    [[nodiscard]]
     auto get() const noexcept
     {
       return ex::just(i + j);
@@ -1804,6 +2235,7 @@ namespace
 
   struct virtual_inheritance : virtual vi_base
   {
+    [[nodiscard]]
     auto get() const noexcept
     {
       return ex::just(i);
@@ -1819,11 +2251,52 @@ namespace
   {
     int i = 4;
 
+    [[nodiscard]]
     auto get() const noexcept
     {
       return ex::just(i);
     }
   };
+
+  // A class can name a function that curries an object of the class while the
+  // class is still incomplete, e.g. in a member function's declaration.
+  struct curries_itself
+  {
+    std::string name;
+
+    using sigs = ex::completion_signatures<ex::set_value_t(std::string)>;
+
+    [[nodiscard]]
+    auto copied() const -> exec::function<ex::sender_tag(curries_itself), sigs>
+    {
+      return exec::function<ex::sender_tag(curries_itself), sigs>(
+        curries_itself(*this),
+        [](curries_itself self) noexcept { return ex::just(std::move(self.name)); });
+    }
+
+    [[nodiscard]]
+    auto borrowed_with(curries_itself other) const
+      -> exec::function<ex::sender_tag(curries_itself) const &, sigs>
+    {
+      return exec::function<ex::sender_tag(curries_itself) const &, sigs>(
+        *this,
+        std::move(other),
+        [](curries_itself const &self, curries_itself other) noexcept
+        { return ex::just(self.name + other.name); });
+    }
+  };
+
+  TEST_CASE("function can be named while a curried parameter's type is incomplete",
+            "[types][function]")
+  {
+    curries_itself const object{"one"};
+
+    auto [copied] = ex::sync_wait(object.copied()).value();
+    REQUIRE(copied == "one");
+
+    auto [both] = ex::sync_wait(object.borrowed_with(curries_itself{"two"})).value();
+    REQUIRE(both == "onetwo");
+  }
 
 #if !STDEXEC_MSVC() && !STDEXEC_CLANG_CL()
   template <class Function>
@@ -1886,6 +2359,7 @@ namespace
   {
     struct example
     {
+      [[nodiscard]]
       exec::function<int() const &> get_int() const &
       {
         return exec::function<int() const &>(*this,
@@ -1895,7 +2369,7 @@ namespace
       exec::function<example &(int) &> set_int(int i) &
       {
         return exec::function<example &(int) &>(*this,
-                                                int(i),
+                                                i,
                                                 [](auto &self, int i)
                                                 {
                                                   return ex::just(i)
@@ -1935,6 +2409,7 @@ namespace
   {
     struct example
     {
+      [[nodiscard]]
       async_getter<int> get() const & noexcept
       {
         return async_getter<int>(*this, [](auto &self) noexcept { return ex::just(self.i_); });
@@ -1943,7 +2418,7 @@ namespace
       async_setter<example, int> set(int i) & noexcept
       {
         return async_setter<example, int>(*this,
-                                          int(i),
+                                          i,
                                           [](auto &self, int i) noexcept
                                           {
                                             return ex::just(i)

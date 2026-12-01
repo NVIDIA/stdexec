@@ -26,23 +26,21 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
-#  include "__basic_sender.hpp"
-#  include "__completion_signatures.hpp"
 #  include "__completion_signatures_of.hpp"
 #  include "__concepts.hpp"
 #  include "__diagnostics.hpp"
 #  include "__receivers.hpp"
 #  include "__sender_adaptor_closure.hpp"
+#  include "__sender_facade.hpp"
 #  include "__senders.hpp"
-#  include "__transform_completion_signatures.hpp"
 
 #  if !STDEXEC_USE_MODULES()
-#    include <exception>
 #    include <optional>
 #  endif
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -51,96 +49,74 @@ namespace STDEXEC
   {
     struct _SENDER_MUST_HAVE_EXACTLY_ONE_VALUE_COMPLETION_WITH_AT_LEAST_ONE_ARGUMENT_;
 
+    // The type of the child's value: the single value it sends, or a tuple of its values
+    template <class _Completions>
+    using __value_of_t = __value_types_t<_Completions, __as_single_value, __qq<__msingle>>;
+
     template <class _Receiver, class _Value>
     struct __state
     {
-      using __receiver_t = _Receiver;
-      using __value_t    = _Value;
+      using __value_t = _Value;
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       _Receiver __rcvr_;
     };
 
-    struct __stopped_as_optional_impl : __sexpr_defaults
+    // stopped_as_optional(sndr): the child's value becomes an engaged optional, and its
+    // stopped completion an empty one. Errors are forwarded.
+    struct __algo : __facade::__defaults
     {
-      static consteval auto __get_value_transform_fn() noexcept
+      template <class _Sender, class _Receiver>
+      using __state_t =
+        __state<_Receiver,
+                __value_of_t<
+                  __facade::__completions_of_t<__algo, __facade::__child<0>, _Sender, _Receiver>>>;
+
+      // The child must complete with a value in exactly one way.
+      template <class _Sender, class _Receiver>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __get_state(_Sender &&, _Receiver __rcvr) noexcept
+        -> __state_t<_Sender, _Receiver>
       {
-        return []<class... _Ts>()
-        {
-          using __value_t = __mcall<__as_single_value, _Ts...>;
-          return STDEXEC::__concat_completion_signatures(
-            completion_signatures<set_value_t(std::optional<__value_t>)>(),
-            __eptr_completion_unless_t<__nothrow_decay_copyable_t<_Ts...>>());
-        };
+        return __state_t<_Sender, _Receiver>{static_cast<_Receiver &&>(__rcvr)};
       }
 
-      template <class _Self, class... _Env>
-      static consteval auto __get_completion_signatures()
+      template <class _Sender>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __get_state(_Sender &&, __ignore) noexcept
       {
-        static_assert(__sender_for<_Self, stopped_as_optional_t>);
-        using __cv_sndr_t  = __child_of<_Self>;
-        auto __completions = STDEXEC::get_completion_signatures<__cv_sndr_t, _Env...>();
-        STDEXEC_IF_OK(__completions)
-        {
-          if constexpr (!__single_value_sender<__cv_sndr_t, _Env...>)
-          {
-            return STDEXEC::__throw_compile_time_error<
-              _WHAT_(_SENDER_MUST_HAVE_EXACTLY_ONE_VALUE_COMPLETION_WITH_AT_LEAST_ONE_ARGUMENT_),
-              _WHERE_(_IN_ALGORITHM_, stopped_as_optional_t),
-              _WITH_SENDER_<__cv_sndr_t>>();
-          }
-          else
-          {
-            return STDEXEC::__transform_completion_signatures(__completions,
-                                                              __get_value_transform_fn(),
-                                                              {},
-                                                              __ignore_completion());
-          }
-        }
+        return __mexception<
+          _WHAT_(_SENDER_MUST_HAVE_EXACTLY_ONE_VALUE_COMPLETION_WITH_AT_LEAST_ONE_ARGUMENT_),
+          _WHERE_(_IN_ALGORITHM_, stopped_as_optional_t),
+          _WITH_SENDER_<__facade::__nth_child_of_t<_Sender, 0>>>();
       }
 
-      static constexpr auto __get_state =
-        []<class _Self, class _Receiver>(_Self&&, _Receiver&& __rcvr) noexcept
-        -> __state<_Receiver, __single_sender_value_t<__child_of<_Self>, env_of_t<_Receiver>>>
+      template <class _State, class _Tag, class... _Args>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __complete(__facade::__child<0>,
+                                       _State &__state,
+                                       _Tag    __tag,
+                                       _Args &&...__args) noexcept
       {
-        static_assert(__sender_for<_Self, stopped_as_optional_t>);
-        return {static_cast<_Receiver&&>(__rcvr)};
-      };
-
-      static constexpr auto __complete =
-        []<class _State, class _Tag, class... _Args>(__ignore,
-                                                     _State& __state,
-                                                     _Tag,
-                                                     _Args&&... __args) noexcept -> void
-      {
-        using __value_t = _State::__value_t;
+        using __optional_t = std::optional<typename _State::__value_t>;
         if constexpr (__same_as<_Tag, set_value_t>)
         {
-          STDEXEC_TRY
-          {
-            static_assert(__std::constructible_from<__value_t, _Args...>);
-            STDEXEC::set_value(static_cast<_State&&>(__state).__rcvr_,
-                               std::optional<__value_t>{std::in_place,
-                                                        static_cast<_Args&&>(__args)...});
-          }
-          STDEXEC_CATCH_ALL
-          {
-            if constexpr (!__nothrow_decay_copyable<_Args...>)
-            {
-              STDEXEC::set_error(static_cast<_State&&>(__state).__rcvr_, std::current_exception());
-            }
-          }
+          // (Only decay-copying the values can throw. The constructor of optional that
+          // constructs its value in place need not say that it is noexcept, and libc++'s
+          // does not.)
+          return __facade::__set_value_from<stopped_as_optional_t>(
+            __state.__rcvr_,
+            [&]() noexcept(__nothrow_decay_copyable<_Args...>)
+            { return __optional_t(std::in_place, static_cast<_Args &&>(__args)...); });
         }
-        else if constexpr (__same_as<_Tag, set_error_t>)
+        else if constexpr (__same_as<_Tag, set_stopped_t>)
         {
-          STDEXEC::set_error(static_cast<_State&&>(__state).__rcvr_,
-                             static_cast<_Args&&>(__args)...);
+          return __facade::__send(__state.__rcvr_, set_value_t(), __optional_t(std::nullopt));
         }
         else
         {
-          STDEXEC::set_value(static_cast<_State&&>(__state).__rcvr_,
-                             std::optional<__value_t>{std::nullopt});
+          return __facade::__send(__state.__rcvr_, __tag, static_cast<_Args &&>(__args)...);
         }
-      };
+      }
     };
   }  // namespace __sao
 
@@ -156,11 +132,14 @@ namespace STDEXEC
   //! predecessor produced a value, disengaged if the predecessor was
   //! stopped.
   //!
-  //! Both call syntaxes are supported (the second is the *pipeable* form):
+  //! Since it takes only one argument, @c stopped_as_optional is a sender
+  //! adaptor closure object ([exec.adapt.obj]/4), so it can be piped
+  //! directly:
   //!
   //! @code{.cpp}
   //! auto s1 = stdexec::stopped_as_optional(sndr);
-  //! auto s2 = sndr | stdexec::stopped_as_optional();
+  //! auto s2 = sndr | stdexec::stopped_as_optional;
+  //! auto s3 = sndr | stdexec::stopped_as_optional(); // also accepted
   //! @endcode
   //!
   //! Use this when downstream code prefers branching on a @c std::optional
@@ -213,7 +192,7 @@ namespace STDEXEC
   //! @code{.cpp}
   //! using namespace stdexec;
   //!
-  //! auto sndr = just(42) | stopped_as_optional();
+  //! auto sndr = just(42) | stopped_as_optional;
   //! auto [opt] = sync_wait(std::move(sndr)).value();
   //! // opt == std::optional<int>{42}
   //!
@@ -232,7 +211,7 @@ namespace STDEXEC
   //!                                  callback
   //! @see stdexec::sync_wait        — also uses an outer @c std::optional to
   //!                                  signal stop
-  struct stopped_as_optional_t
+  struct stopped_as_optional_t : sender_adaptor_closure<stopped_as_optional_t>
   {
     //! @brief Construct a sender that wraps @c __sndr's value completion in
     //!        a @c std::optional and reroutes @c set_stopped to a disengaged
@@ -244,21 +223,19 @@ namespace STDEXEC
     //!
     //! @param __sndr   The predecessor sender. Forwarded into the result.
     template <sender _Sender>
-    constexpr auto operator()(_Sender&& __sndr) const -> __well_formed_sender auto
+    constexpr auto operator()(_Sender &&__sndr) const -> __well_formed_sender auto
     {
-      return __sexpr{stopped_as_optional_t(), __(), static_cast<_Sender&&>(__sndr)};
+      return __facade::__sender{stopped_as_optional_t(), __(), static_cast<_Sender &&>(__sndr)};
     }
 
-    //! @brief Construct a sender-adaptor closure for the pipe form.
+    //! @brief Returns @c *this, so that the older spelling
+    //!        `sndr | stopped_as_optional()` keeps working.
     //!
-    //! `sndr | stopped_as_optional()` is equivalent to
-    //! `stopped_as_optional(sndr)`. The empty parentheses are
-    //! required by the pipe-closure convention; there are no captured
-    //! arguments.
+    //! @returns A copy of this sender adaptor closure object.
     STDEXEC_ATTRIBUTE(always_inline)
-    auto operator()() const noexcept
+    constexpr auto operator()() const noexcept -> stopped_as_optional_t
     {
-      return __closure(*this);
+      return *this;
     }
   };
 
@@ -270,10 +247,10 @@ namespace STDEXEC
   //! example.
   //!
   //! @hideinitializer
-  inline constexpr stopped_as_optional_t stopped_as_optional{};
+  STDEXEC_GLOBAL_CONSTANT stopped_as_optional_t stopped_as_optional{};
 
   template <>
-  struct __sexpr_impl<stopped_as_optional_t> : __sao::__stopped_as_optional_impl
+  struct __facade::__algorithm<stopped_as_optional_t> : __sao::__algo
   {};
 }  // namespace STDEXEC
 

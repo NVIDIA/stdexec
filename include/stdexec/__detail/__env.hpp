@@ -42,6 +42,7 @@ STDEXEC_PRAGMA_IGNORE_EDG(probable_guiding_friend)
 STDEXEC_PRAGMA_IGNORE_EDG(type_qualifiers_ignored_on_reference)
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -82,6 +83,22 @@ namespace STDEXEC
     template <class _Env>
     concept __is_fwd_env = __is_instance_of<__decay_t<_Env>, __fwd>;
 
+    // The type in which an environment adaptor holds the environment it adapts, given the
+    // type of the expression it adapts: an environment that is free to copy (trivially
+    // copy-constructible and trivially destructible) is held by value, as is an rvalue; any
+    // other lvalue is held by reference.
+    //
+    // So the type of an adaptor of an environment that is free to copy does not depend on
+    // whether the adaptor was given an lvalue or an rvalue. Everything computed from the type
+    // of an environment (completion signatures, completion domains, and so on, for the
+    // operation and for the operations nested in it) is computed once for each type, and an
+    // environment that was reachable both ways had two.
+    template <class _Env>
+    using __held_t = __if_c<std::is_trivially_copy_constructible_v<__decay_t<_Env>>
+                              && std::is_trivially_destructible_v<__decay_t<_Env>>,
+                            __decay_t<_Env>,
+                            _Env>;
+
     struct __fwd_fn
     {
       template <class _Env>
@@ -90,11 +107,11 @@ namespace STDEXEC
       {
         if constexpr (__decays_to<_Env, env<>> || __is_fwd_env<_Env>)
         {
-          return static_cast<_Env>(static_cast<_Env &&>(__env));
+          return static_cast<__held_t<_Env>>(static_cast<_Env &&>(__env));
         }
         else
         {
-          return __fwd<_Env>{static_cast<_Env &&>(__env)};
+          return __fwd<__held_t<_Env>>{static_cast<_Env &&>(__env)};
         }
       }
     };
@@ -107,7 +124,7 @@ namespace STDEXEC
     {
       template <class _Env>
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto operator()(_Env &&__env) const noexcept -> _Env
+      constexpr auto operator()(_Env &&__env) const noexcept -> __held_t<_Env>
       {
         return static_cast<_Env &&>(__env);
       }
@@ -122,18 +139,19 @@ namespace STDEXEC
         }
         else if constexpr (__decays_to<_Env2, env<>>)
         {
-          return static_cast<_Env1>(static_cast<_Env1 &&>(__env1));
+          return static_cast<__held_t<_Env1>>(static_cast<_Env1 &&>(__env1));
         }
         else
         {
-          return env<_Env1, __fwd_env_t<_Env2>>{static_cast<_Env1 &&>(__env1),
-                                                __fwd_fn()(static_cast<_Env2 &&>(__env2))};
+          using __env1_t = __held_t<_Env1>;
+          return env<__env1_t, __fwd_env_t<_Env2>>{static_cast<_Env1 &&>(__env1),
+                                                   __fwd_fn()(static_cast<_Env2 &&>(__env2))};
         }
       }
     };
 
     STDEXEC_MODULE_EXPORT_AUTHORING
-    inline constexpr __join_fn __join{};
+    STDEXEC_GLOBAL_CONSTANT __join_fn __join{};
 
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _First, class... _Second>
@@ -182,9 +200,10 @@ namespace STDEXEC
   STDEXEC_MODULE_EXPORT_AUTHORING
   using __env::__root_env;
 
-  inline constexpr __env::__fwd_fn __fwd_env{};
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __env::__as_root_env_fn __as_root_env{};
+  STDEXEC_GLOBAL_CONSTANT __env::__fwd_fn __fwd_env{};
+  STDEXEC_MODULE_EXPORT_AUTHORING
+  STDEXEC_GLOBAL_CONSTANT __env::__as_root_env_fn __as_root_env{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Env>
@@ -238,8 +257,7 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
       constexpr auto operator()(env<_Envs...> const &__env) const noexcept -> decltype(auto)
       {
-        // count of elements that includes the first env that supports the query
-        // and all subsequent envs
+        // compute the index of the first env that supports the query:
         STDEXEC_CONSTEXPR_LOCAL auto __index =
           sizeof...(_Envs) - __mcall<__mfind_if<__q1<__has_query_t>, __msize>, _Envs...>::value;
         if constexpr (__index < sizeof...(_Envs))
@@ -265,8 +283,8 @@ namespace STDEXEC
       noexcept(__nothrow_queryable_with<__1st_env_t<_Query, _Args...>, _Query, _Args...>)
         -> __query_result_t<__1st_env_t<_Query, _Args...>, _Query, _Args...>
     {
-      auto const &__env = __detail::__get_1st_env<_Query, _Args...>()(*this);
-      return __env.query(_Query(), static_cast<_Args &&>(__args)...);
+      constexpr auto __get_env = __detail::__get_1st_env<_Query, _Args...>();
+      return __get_env(*this).query(_Query(), static_cast<_Args &&>(__args)...);
     }
   };
 
@@ -374,7 +392,7 @@ namespace STDEXEC
   //! the full description and customization examples.
   //!
   //! @hideinitializer
-  inline constexpr get_env_t get_env{};
+  STDEXEC_GLOBAL_CONSTANT get_env_t get_env{};
 
   template <class _EnvProvider>
   concept __environment_provider = __minvocable_q<__call_result_t, get_env_t, _EnvProvider const &>;

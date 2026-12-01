@@ -8,7 +8,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_let_value_test
 {
 
   TEST_CASE("nvexec let_value returns a sender", "[cuda][stream][adaptors][let_value]")
@@ -28,7 +30,7 @@ namespace
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::let_value(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -48,9 +50,10 @@ namespace
     flags_storage_t flags_storage{};
     auto            flags = flags_storage.get();
 
-    auto snd = ex::schedule(stream_ctx.get_scheduler()) | ex::then([]() -> int { return 42; })
+    auto snd = ex::schedule(stream_ctx.get_scheduler())
+             | ex::then([] __host__ __device__() -> int { return 42; })
              | ex::let_value(
-                 [=](int val)
+                 [=] __host__ __device__(int val)
                  {
                    if (is_on_gpu())
                    {
@@ -76,7 +79,7 @@ namespace
 
     auto snd = ex::just(42, 4.2) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::let_value(
-                 [=](int i, double d)
+                 [=] __host__ __device__(int i, double d)
                  {
                    if (is_on_gpu())
                    {
@@ -97,7 +100,7 @@ namespace
     nvexec::stream_context stream_ctx{};
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
-             | ex::let_value([=]() { return ex::just(is_on_gpu()); });
+             | ex::let_value([=] __host__ __device__() { return ex::just(is_on_gpu()); });
     auto const [result] = STDEXEC::sync_wait(std::move(snd)).value();
 
     REQUIRE(result == 1);
@@ -113,7 +116,7 @@ namespace
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::let_value(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -123,7 +126,7 @@ namespace
                    return ex::just();
                  })
              | a_sender(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -142,9 +145,9 @@ namespace
     flags_storage_t          flags_storage{};
     auto                     flags = flags_storage.get();
 
-    auto snd = ex::schedule(sch) | a_sender([]() noexcept {})
+    auto snd = ex::schedule(sch) | a_sender([] __host__ __device__() noexcept {})
              | ex::let_value(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -152,7 +155,8 @@ namespace
                    }
 
                    return ex::schedule(sch);
-                 });
+                 })
+             | ::_proclaim_completes_on(sch);
     STDEXEC::sync_wait(std::move(snd));
 
     REQUIRE(flags_storage.all_set_once());
@@ -165,9 +169,9 @@ namespace
     flags_storage_t          flags_storage{};
     auto                     flags = flags_storage.get();
 
-    auto snd = ex::schedule(sch) | ex::let_value([] { return nvexec::get_stream(); })
+    auto snd = ex::starts_on(sch, nvexec::get_stream())
              | ex::then(
-                 [flags](cudaStream_t stream)
+                 [flags] __host__ __device__(cudaStream_t stream)
                  {
                    if (is_on_gpu())
                    {
@@ -180,4 +184,4 @@ namespace
 
     REQUIRE(flags_storage.all_set_once());
   }
-}  // namespace
+}  // namespace nvexec_let_value_test

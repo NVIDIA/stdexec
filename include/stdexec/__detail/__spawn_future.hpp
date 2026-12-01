@@ -28,11 +28,12 @@ import stdexec;
 
 #  include "../stop_token.hpp"
 #  include "__atomic.hpp"
-#  include "__basic_sender.hpp"
 #  include "__concepts.hpp"
+#  include "__just.hpp"
 #  include "__receivers.hpp"
 #  include "__scope.hpp"
 #  include "__scope_concepts.hpp"
+#  include "__sender_facade.hpp"
 #  include "__senders.hpp"
 #  include "__spawn_common.hpp"
 #  include "__storage.hpp"
@@ -47,6 +48,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   template <class _Signature>
@@ -62,8 +64,8 @@ namespace STDEXEC
   {
     struct __try_cancelable
     {
-      explicit __try_cancelable(void (*__try_cancel)(__try_cancelable*) noexcept) noexcept
-        : __try_cancel_(__try_cancel)
+      explicit __try_cancelable(void (*__try_cancel_fn)(__try_cancelable*) noexcept) noexcept
+        : __try_cancel_(__try_cancel_fn)
       {}
 
       __try_cancelable(__try_cancelable&&) = delete;
@@ -142,13 +144,18 @@ namespace STDEXEC
       template <class _Env>
       using __completions_t = __future_completions_t<_Env, _Sigs...>;
 
+      // The completions with which a future's operation receives the results (see
+      // __consume): an exception_ptr error is among them if storing the results can throw.
+      using __results_completions_t =
+        __future_completions<(__nothrow_storable_signature<_Sigs> && ...), _Sigs...>::type;
+
       __variant_t __result_;
 
       explicit __spawn_future_state_base(
-        void (*__try_cancel)(__try_cancelable*) noexcept,
-        void (*__complete)(__spawn_future_state_base*) noexcept) noexcept
-        : __try_cancelable(__try_cancel)
-        , __complete_(__complete)
+        void (*__try_cancel_fn)(__try_cancelable*) noexcept,
+        void (*__complete_fn)(__spawn_future_state_base*) noexcept) noexcept
+        : __try_cancelable(__try_cancel_fn)
+        , __complete_(__complete_fn)
       {}
 
       __spawn_future_state_base(__spawn_future_state_base&&) = delete;
@@ -260,14 +267,14 @@ namespace STDEXEC
         // Write this before synchronizing with the producer, below.
         __callback_ = [](__spawn_future_state* __self, void* __ptr) noexcept
         {
-          auto& __rcvr = *static_cast<_Rcvr*>(__ptr);
+          auto& __registered_rcvr = *static_cast<_Rcvr*>(__ptr);
           if (__self != nullptr)
           {
-            __self->__do_consume(__rcvr);
+            __self->__do_consume(__registered_rcvr);
           }
           else
           {
-            STDEXEC::set_stopped(std::move(__rcvr));
+            STDEXEC::set_stopped(std::move(__registered_rcvr));
           }
         };
 
@@ -383,6 +390,9 @@ namespace STDEXEC
       // 4. any other value means __consume has "registered" its receiver to be
       //    completed by __complete when it is invoked
       __std::atomic<void*> __registered_receiver_{nullptr};
+      // The protocol owns one reference; an executing cancellation callback
+      // temporarily owns another because request_stop can complete inline.
+      __std::atomic<unsigned> __lifetime_refs_{1};
       // Type-erased completion callback.
       //
       // The void* will receive the address of the receiver, which will need to
@@ -396,6 +406,8 @@ namespace STDEXEC
 
       void __destroy() noexcept
       {
+        if (__lifetime_refs_.fetch_sub(1, __std::memory_order_acq_rel) != 1)
+          return;
         [[maybe_unused]]
         auto __assoc = std::move(__assoc_);
 
@@ -486,6 +498,8 @@ namespace STDEXEC
       static void __do_try_cancel(__try_cancelable* __base_ptr) noexcept
       {
         auto* __self = static_cast<__spawn_future_state*>(__base_ptr);
+        __self->__lifetime_refs_.fetch_add(1, __std::memory_order_relaxed);
+        __scope_guard __keep_alive{[__self]() noexcept { __self->__destroy(); }};
 
         // Consider: there's a sense in which we only need to invoke
         //           request_stop if we've arrived here before the producer has
@@ -651,6 +665,92 @@ namespace STDEXEC
       }
     };
 
+    // The key of the spawned operation's results, which the spawned state delivers when the
+    // operation completes, or when the future's operation starts if it has already completed
+    struct __spawned
+    {};
+
+    // The spawned operation's results, as the future's operation receives them. They are
+    // delivered on whatever thread completes the spawned operation, so nothing is known about
+    // where.
+    template <class _Completions>
+    struct __results_sender
+    {
+      using sender_concept        = sender_tag;
+      using completion_signatures = _Completions;
+    };
+
+    template <class _Sender, class _Receiver>
+    struct __future_operation;
+
+    // The future (the sender that spawn_future returns): when its operation starts, it
+    // registers a stop callback that tries to cancel the spawned operation, and then waits for
+    // the spawned operation's results (with the key __spawned), which it sends.
+    struct __future_algo : __facade::__defaults
+    {
+      // (The receiver's stop token decides whether starting can throw.)
+      template <class _Sender>
+      static constexpr bool __depends_on_env = true;
+
+      // __data_of<_Sender> is a unique_ptr specialization
+      template <class _Sender>
+      using __spawn_future_state_t = __decay_t<__facade::__data_of_t<_Sender>>::element_type;
+
+      using __facade::__defaults::__nested_sender;
+
+      template <class _Sender, class... _Env>
+      STDEXEC_ATTRIBUTE(always_inline)
+      static constexpr auto __nested_sender(__spawned, _Sender const &, _Env const &...) noexcept
+        -> __mtype<
+          __results_sender<typename __spawn_future_state_t<_Sender>::__results_completions_t>>
+      {
+        return {};
+      }
+
+      template <class _Sender, class _Receiver>
+      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr) noexcept
+        -> __future_operation<__decay_t<_Sender>, _Receiver>
+      {
+        return {std::move(__facade::__get_data(__sndr)), std::move(__rcvr)};
+      }
+
+      // (Once the operation waits for the results, they can be sent at any time, so the
+      // path that waits does not touch the state again.)
+      template <class _State, class _Children>
+      static constexpr auto __start(_State& __state, _Children&) noexcept
+      {
+        using __waits_t = __facade::__effects<__facade::__starts<__spawned>>;
+        if constexpr (noexcept(__state.__run()))
+        {
+          __state.__run();
+          return __waits_t();
+        }
+        else
+        {
+          using __result_t =
+            __facade::__union_t<__waits_t, __facade::__effects<set_error_t(std::exception_ptr)>>;
+          STDEXEC_TRY
+          {
+            __state.__run();
+            return __result_t(__waits_t());
+          }
+          STDEXEC_CATCH_ALL
+          {
+            return __result_t(
+              __facade::__send(__state.__rcvr_, set_error_t(), std::current_exception()));
+          }
+        }
+      }
+
+      template <class _State, class _Tag, class... _Args>
+      static constexpr auto
+      __complete(__spawned, _State& __state, _Tag __tag, _Args&&... __args) noexcept
+      {
+        __state.__destroy_callback();
+        return __facade::__send(__state.__rcvr_, __tag, static_cast<_Args&&>(__args)...);
+      }
+    };
+
     template <class _Sender>
     struct __future_operation_base
     {
@@ -688,6 +788,13 @@ namespace STDEXEC
         this->__future_.release()->__consume(__inner_rcvr_);
       }
 
+      // The receiver contract is completed in __future_algo::__complete, which destroys
+      // __callback_ first.
+      void __destroy_callback() noexcept
+      {
+        std::destroy_at(std::addressof(__callback_));
+      }
+
       _Receiver __rcvr_;
 
      private:
@@ -698,18 +805,24 @@ namespace STDEXEC
         template <class... _Ts>
         void set_value(_Ts&&... __ts) && noexcept
         {
-          __op_->__complete<STDEXEC::set_value_t>(static_cast<_Ts&&>(__ts)...);
+          (void) __future_algo::__complete(__spawned(),
+                                           *__op_,
+                                           STDEXEC::set_value,
+                                           static_cast<_Ts&&>(__ts)...);
         }
 
         template <class _E>
         void set_error(_E&& __e) && noexcept
         {
-          __op_->__complete<STDEXEC::set_error_t>(static_cast<_E&&>(__e));
+          (void) __future_algo::__complete(__spawned(),
+                                           *__op_,
+                                           STDEXEC::set_error,
+                                           static_cast<_E&&>(__e));
         }
 
         void set_stopped() && noexcept
         {
-          __op_->__complete<STDEXEC::set_stopped_t>();
+          (void) __future_algo::__complete(__spawned(), *__op_, STDEXEC::set_stopped);
         }
 
         __future_operation* __op_;
@@ -719,63 +832,11 @@ namespace STDEXEC
       // __callback_ is left unconstructed until __run() is called; if the
       // constructor invocation throws then __callback_ is never constructed or
       // destructed at all, otherwise, its destructor is invoked when the
-      // receiver contract is completed in __complete, below.
+      // receiver contract is completed (see __destroy_callback).
       union
       {
         stop_callback_for_t<stop_token_of_t<env_of_t<_Receiver>>, __future_stop_callback>
           __callback_;
-      };
-
-      template <class _Tag, class... _Ts>
-      void __complete(_Ts&&... __ts) noexcept
-      {
-        std::destroy_at(std::addressof(__callback_));
-        _Tag{}(std::move(__rcvr_), static_cast<_Ts&&>(__ts)...);
-      }
-    };
-
-    struct __spawn_future_impl : __sexpr_defaults
-    {
-      // __data_of<_Sender> is a unique_ptr specialization
-      template <class _Sender>
-      using __unique_ptr_t = __data_of<std::remove_cvref_t<_Sender>>;
-
-      template <class _Sender>
-      using __spawn_future_state_t = __unique_ptr_t<_Sender>::element_type;
-
-      template <class _Sender, class _Env>
-      using __completions_t = __spawn_future_state_t<_Sender>::template __completions_t<_Env>;
-
-      template <class _Sender, class _Env>
-      static consteval auto __get_completion_signatures()  //
-        -> __completions_t<_Sender, _Env>
-      {
-        return {};
-      };
-
-      static constexpr auto __get_state =
-        []<class _Sender, class _Receiver>(_Sender&& __sndr, _Receiver __rcvr) noexcept /* TODO */
-        -> __future_operation<std::remove_cvref_t<_Sender>, _Receiver>
-      {
-        auto& [_, __future] = __sndr;
-        return {std::move(__future), std::move(__rcvr)};
-      };
-
-      static constexpr auto __start = [](auto& __state) noexcept
-      {
-        constexpr bool __non_throwing = noexcept(__state.__run());
-
-        STDEXEC_TRY
-        {
-          __state.__run();
-        }
-        STDEXEC_CATCH_ALL
-        {
-          if constexpr (!__non_throwing)
-          {
-            STDEXEC::set_error(std::move(__state.__rcvr_), std::current_exception());
-          }
-        }
       };
     };
   }  // namespace __spawn_future
@@ -861,7 +922,7 @@ namespace STDEXEC
     //!          or stopped), or with @c set_stopped if association with
     //!          the scope failed.
     template <sender _Sender, scope_token _Token>
-    auto operator()(_Sender&& __sndr, _Token&& __tkn) const -> __well_formed_sender auto
+    auto operator()(_Sender&& __sndr, _Token __tkn) const -> __well_formed_sender auto
     {
       return (*this)(static_cast<_Sender&&>(__sndr), static_cast<_Token&&>(__tkn), env<>{});
     }
@@ -882,8 +943,7 @@ namespace STDEXEC
     //! @returns A sender observing the spawned operation's completion
     //!          (or @c set_stopped if scope-association failed).
     template <sender _Sender, scope_token _Token, class _Env>
-    auto
-    operator()(_Sender&& __sndr, _Token&& __tkn, _Env&& __env) const -> __well_formed_sender auto
+    auto operator()(_Sender&& __sndr, _Token __tkn, _Env&& __env) const -> __well_formed_sender auto
     {
       return __impl(__tkn.wrap(static_cast<_Sender&&>(__sndr)),
                     static_cast<_Token&&>(__tkn),
@@ -892,49 +952,51 @@ namespace STDEXEC
 
    private:
     template <sender _Sender, scope_token _Token, class _Env>
-    auto __impl(_Sender&& __sndr, _Token&& __tkn, _Env&& __env) const
+    auto __impl(_Sender&& __sndr, _Token __tkn, _Env&& __env) const
     {
-      using __alloc_t = decltype(__spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
-      using __senv_t  = decltype(__spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
+      using __senv_t = decltype(__spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
 
       if constexpr (!sender_in<_Sender, __senv_t>)
       {
         __diagnose_sender_concept_failure<_Sender, __senv_t>();
+        // dummy return value to silence follow-on errors
+        return STDEXEC::just();
       }
-
-      using __spawn_future_state_t =
-        __spawn_future::__spawn_future_state<__alloc_t,
-                                             std::remove_cvref_t<_Token>,
-                                             _Sender,
-                                             __senv_t>;
-
-      using __traits =
-        std::allocator_traits<__alloc_t>::template rebind_traits<__spawn_future_state_t>;
-      typename __traits::allocator_type __alloc(
-        __spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
-
-      auto* __op = __traits::allocate(__alloc, 1);
-
-      __scope_guard __guard{[&]() noexcept { __traits::deallocate(__alloc, __op, 1); }};
-
-      __traits::construct(__alloc,
-                          __op,
-                          __alloc,
-                          static_cast<_Sender&&>(__sndr),
-                          static_cast<_Token&&>(__tkn),
-                          __spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
-
-      __guard.__dismiss();
-
-      struct __abandoner
+      else
       {
-        void operator()(__spawn_future_state_t* __p) const noexcept
-        {
-          __p->__abandon();
-        }
-      };
+        using __alloc_t = decltype(__spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
+        using __spawn_future_state_t =
+          __spawn_future::__spawn_future_state<__alloc_t, _Token, _Sender, __senv_t>;
 
-      return __sexpr{spawn_future_t(), std::unique_ptr<__spawn_future_state_t, __abandoner>(__op)};
+        using __traits =
+          std::allocator_traits<__alloc_t>::template rebind_traits<__spawn_future_state_t>;
+        typename __traits::allocator_type __alloc(
+          __spawn_common::__choose_alloc(__env, STDEXEC::get_env(__sndr)));
+
+        auto* __op = __traits::allocate(__alloc, 1);
+
+        __scope_guard __guard{[&]() noexcept { __traits::deallocate(__alloc, __op, 1); }};
+
+        __traits::construct(__alloc,
+                            __op,
+                            __alloc,
+                            static_cast<_Sender&&>(__sndr),
+                            static_cast<_Token&&>(__tkn),
+                            __spawn_common::__choose_senv(__env, STDEXEC::get_env(__sndr)));
+
+        __guard.__dismiss();
+
+        struct __abandoner
+        {
+          void operator()(__spawn_future_state_t* __p) const noexcept
+          {
+            __p->__abandon();
+          }
+        };
+
+        return __facade::__sender{spawn_future_t(),
+                                  std::unique_ptr<__spawn_future_state_t, __abandoner>(__op)};
+      }
     }
   };
 
@@ -947,10 +1009,10 @@ namespace STDEXEC
   //!
   //! @hideinitializer
   STDEXEC_MODULE_EXPORT
-  inline constexpr spawn_future_t spawn_future{};
+  STDEXEC_GLOBAL_CONSTANT spawn_future_t spawn_future{};
 
   template <>
-  struct __sexpr_impl<spawn_future_t> : __spawn_future::__spawn_future_impl
+  struct __facade::__algorithm<spawn_future_t> : __spawn_future::__future_algo
   {};
 }  // namespace STDEXEC
 

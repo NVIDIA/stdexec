@@ -19,6 +19,8 @@
 #include "../stdexec/execution.hpp"
 #include "completion_behavior.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct AN_ERROR_COMPLETION_MUST_HAVE_EXACTLY_ONE_ERROR_ARGUMENT;
@@ -57,7 +59,7 @@ namespace experimental::execution
       auto operator()(Ts &&...ts) const noexcept -> _error_t<Ts...>;
 
       template <class... Ts>
-        requires STDEXEC::__cmplsigs::__is_compl_sig<_set_tag_t(Ts...)>
+        requires STDEXEC::__completion_signature<_set_tag_t(Ts...)>
       auto operator()(Ts &&...) const noexcept -> STDEXEC::completion_signatures<_set_tag_t(Ts...)>
       {
         return {};
@@ -73,35 +75,7 @@ namespace experimental::execution
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       void operator()(Ts &&...ts) const noexcept
       {
-        _set_tag_t()(static_cast<Rcvr &&>(_rcvr), static_cast<Ts &&>(ts)...);
-      }
-    };
-
-    template <class Rcvr, class Fn>
-    struct _opstate
-    {
-      using operation_state_concept = STDEXEC::operation_state_tag;
-
-      Rcvr _rcvr;
-      Fn   _fn;
-
-      STDEXEC_ATTRIBUTE(host, device) void start() & noexcept
-      {
-        if constexpr (STDEXEC::__nothrow_callable<Fn, _complete_fn<Rcvr>>)
-        {
-          static_cast<Fn &&>(_fn)(_complete_fn<Rcvr>{_rcvr});
-        }
-        else
-        {
-          STDEXEC_TRY
-          {
-            static_cast<Fn &&>(_fn)(_complete_fn<Rcvr>{_rcvr});
-          }
-          STDEXEC_CATCH_ALL
-          {
-            STDEXEC::set_error(static_cast<Rcvr &&>(_rcvr), std::current_exception());
-          }
-        }
+        (void) STDEXEC::__facade::__send(_rcvr, _set_tag_t(), static_cast<Ts &&>(ts)...);
       }
     };
 
@@ -135,55 +109,71 @@ namespace experimental::execution
       }
     };
 
-    template <class Fn>
-    struct _sndr_base
+    // just_from(fn): calls fn with a sink when the operation starts. The sink completes the
+    // receiver. The completions are the ones that fn says it has.
+    struct _algo : STDEXEC::__facade::__defaults
     {
-      using sender_concept        = STDEXEC::sender_tag;
-      using completion_signatures = _completions<Fn>;
-
-      STDEXEC_ATTRIBUTE(no_unique_address) JustTag _tag;
-      Fn _fn;
-
-      template <class Rcvr>
-      STDEXEC_ATTRIBUTE(host, device)
-      auto connect(Rcvr rcvr) && noexcept(STDEXEC::__nothrow_decay_copyable<Rcvr, Fn>)
-        -> _opstate<Rcvr, Fn>
+      template <class Sndr, class... Env>
+      static consteval auto __get_completion_signatures()
       {
-        return _opstate<Rcvr, Fn>{static_cast<Rcvr &&>(rcvr), static_cast<Fn &&>(_fn)};
+        return _completions<STDEXEC::__decay_t<STDEXEC::__facade::__data_of_t<Sndr>>>();
       }
 
-      template <class Rcvr>
-      STDEXEC_ATTRIBUTE(host, device)
-      auto connect(Rcvr rcvr) const & noexcept(STDEXEC::__nothrow_decay_copyable<Rcvr, Fn const &>)
-        -> _opstate<Rcvr, Fn>
-      {
-        return _opstate<Rcvr, Fn>{static_cast<Rcvr &&>(rcvr), _fn};
-      }
-
-      [[nodiscard]]
-      constexpr auto get_env() const noexcept
+      template <class Sndr>
+      static constexpr auto __get_attrs(Sndr const &) noexcept
       {
         // Extract the tags from the completion signatures and use them to
         // construct the attributes.
         return STDEXEC::__mapply<
           STDEXEC::__mtransform<STDEXEC::__q1<STDEXEC::__signature_tag_t>,
                                 STDEXEC::__munique<STDEXEC::__qq<_just_from::_attrs>>>,
-          completion_signatures>();
+          _completions<STDEXEC::__decay_t<STDEXEC::__facade::__data_of_t<Sndr>>>>();
       }
 
+      template <class State, class Children>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __start(State &__state, Children &) noexcept
+      {
+        using fn_t   = STDEXEC::__decay_t<decltype(__state.__data_)>;
+        using sink_t = _complete_fn<decltype(__state.__rcvr_)>;
+        if constexpr (STDEXEC::__nothrow_callable<fn_t, sink_t>)
+        {
+          static_cast<State &&>(__state).__data_(sink_t{__state.__rcvr_});
+        }
+        else
+        {
+          STDEXEC_TRY
+          {
+            static_cast<State &&>(__state).__data_(sink_t{__state.__rcvr_});
+          }
+          STDEXEC_CATCH_ALL
+          {
+            (void) STDEXEC::__facade::__send(__state.__rcvr_,
+                                             STDEXEC::set_error,
+                                             std::current_exception());
+          }
+        }
+        return STDEXEC::__facade::__effects<>();
+      }
+    };
+
+    template <class Fn>
+    struct _sndr_base : STDEXEC::__facade::__sender<JustTag, Fn>
+    {
       template <class Rcvr>
       STDEXEC_ATTRIBUTE(host, device)
-      auto submit(Rcvr rcvr) && noexcept(STDEXEC::__nothrow_decay_copyable<Fn>) -> void
+      auto submit(Rcvr rcvr) && noexcept(STDEXEC::__nothrow_decay_copyable<Rcvr, Fn>) -> void
       {
-        auto op = static_cast<_sndr_base &&>(*this).connect(static_cast<Rcvr &&>(rcvr));
+        auto op = STDEXEC::connect(static_cast<_sndr_base &&>(*this), static_cast<Rcvr &&>(rcvr));
         STDEXEC::start(op);
       }
 
       template <class Rcvr>
       STDEXEC_ATTRIBUTE(host, device)
-      auto submit(Rcvr rcvr) const & noexcept(STDEXEC::__nothrow_decay_copyable<Fn const &>) -> void
+      auto submit(Rcvr rcvr) const & noexcept(STDEXEC::__nothrow_decay_copyable<Rcvr, Fn const &>)
+        -> void
       {
-        auto op = this->connect(static_cast<Rcvr &&>(rcvr));
+        auto op = STDEXEC::connect(*this, static_cast<Rcvr &&>(rcvr));
         STDEXEC::start(op);
       }
     };
@@ -192,19 +182,21 @@ namespace experimental::execution
     using _sndr = Tag::template _sndr<Fn>;
 
    public:
+    using _algo_t = _algo;
+
     template <class Fn>
     STDEXEC_ATTRIBUTE(always_inline, host, device)
     auto operator()(Fn fn) const noexcept(STDEXEC::__nothrow_move_constructible<Fn>)
     {
       if constexpr (STDEXEC::__callable<Fn, _probe_fn>)
       {
-        using _completions = STDEXEC::__call_result_t<Fn, _probe_fn>;
-        static_assert(STDEXEC::__is_instance_of<_completions, STDEXEC::completion_signatures>,
+        using _completions_t = STDEXEC::__call_result_t<Fn, _probe_fn>;
+        static_assert(STDEXEC::__is_instance_of<_completions_t, STDEXEC::completion_signatures>,
                       "The function passed to just_from, just_error_from, and just_stopped_from "
                       "must return an instance of a specialization of " STDEXEC_PP_STRINGIZE(
                         STDEXEC) "::completion_signatures<>.");
         return _sndr<Fn>{
-          {{}, static_cast<Fn &&>(fn)}
+          {JustTag(), static_cast<Fn &&>(fn)}
         };
       }
       else
@@ -291,3 +283,23 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::just_from_t> : exec::_just_from<exec::just_from_t>::_algo_t
+  {};
+
+  template <>
+  struct __facade::__algorithm<exec::just_error_from_t>
+    : exec::_just_from<exec::just_error_from_t>::_algo_t
+  {};
+
+  template <>
+  struct __facade::__algorithm<exec::just_stopped_from_t>
+    : exec::_just_from<exec::just_stopped_from_t>::_algo_t
+  {};
+}  // namespace STDEXEC
+
+#include "../stdexec/__detail/__epilogue.hpp"

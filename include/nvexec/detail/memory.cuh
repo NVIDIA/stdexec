@@ -33,6 +33,8 @@
 #include "config.cuh"
 #include "throw_on_cuda_error.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution::_strm
 {
 
@@ -446,3 +448,5 @@ namespace nv::execution::_strm
 }  // namespace nv::execution::_strm
 
 namespace nvexec = nv::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

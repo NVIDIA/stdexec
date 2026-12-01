@@ -14,8 +14,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include "./common.hpp"
 #include <exec/asio/asio_thread_pool.hpp>
+
+#include "./common.hpp"
 #include <exec/start_detached.hpp>
 
 struct RunThread
@@ -60,7 +61,7 @@ struct RunThread
                                    auto prev = counter.fetch_sub(1);
                                    if (prev == 1)
                                    {
-                                     std::lock_guard lock{mut};
+                                     std::scoped_lock lock{mut};
                                      cv.notify_one();
                                    }
                                  }),

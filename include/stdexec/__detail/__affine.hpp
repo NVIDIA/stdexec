@@ -23,15 +23,17 @@ import stdexec;
 
 #else
 
-#  include "__basic_sender.hpp"
 #  include "__completion_behavior.hpp"
 #  include "__finally.hpp"
 #  include "__schedulers.hpp"
+#  include "__sender_adaptor_closure.hpp"
+#  include "__sender_facade.hpp"
 #  include "__senders.hpp"
 #  include "__unstoppable.hpp"
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   struct _CANNOT_MAKE_SENDER_AFFINE_TO_THE_STARTING_SCHEDULER_;
@@ -61,17 +63,20 @@ namespace STDEXEC
                        && __already_affine<set_stopped_t, _Sender, _Env>;
   }  // namespace __affine
 
-  struct affine_t
+  // affine takes only one argument, so it is a sender adaptor closure object
+  // ([exec.adapt.obj]/4) and `sndr | affine` works.
+  struct affine_t : sender_adaptor_closure<affine_t>
   {
     template <sender _Sender>
     constexpr auto operator()(_Sender &&__sndr) const -> __well_formed_sender auto
     {
-      return __sexpr{affine_t(), __(), static_cast<_Sender &&>(__sndr)};
+      return __facade::__sender{affine_t(), __(), static_cast<_Sender &&>(__sndr)};
     }
 
-    constexpr auto operator()() const noexcept
+    // Keeps the older spelling `sndr | affine()` working.
+    constexpr auto operator()() const noexcept -> affine_t
     {
-      return __closure(*this);
+      return *this;
     }
 
     template <class _Sender, class _Env>
@@ -109,7 +114,7 @@ namespace STDEXEC
         // sender to be affine. Instead, return a type describing the problem.
         return __not_a_sender<  //
           _WHAT_(_CANNOT_MAKE_SENDER_AFFINE_TO_THE_STARTING_SCHEDULER_),
-          _WHY_(_THE_CURRENT_EXECUTION_ENVIRONMENT_DOESNT_HAVE_A_SCHEDULER_),
+          _WHY_(_THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_),
           _WHERE_(_IN_ALGORITHM_, affine_t),
           _WITH_SENDER_<__cv_child_t>,
           _WITH_ENVIRONMENT_(_Env)>{};
@@ -138,7 +143,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr affine_t affine{};
+  STDEXEC_GLOBAL_CONSTANT affine_t affine{};
 
   namespace __affine
   {
@@ -163,13 +168,14 @@ namespace STDEXEC
         }
       }
 
-      template <__forwarding_query _Tag, class... _Args>
-        requires(!__completion_query<_Tag>)
-             && __queryable_with<env_of_t<_Sender>, _Tag, _Args const &...>
-      constexpr auto query(_Tag, _Args const &...) const noexcept
-        -> __query_result_t<env_of_t<_Sender>, _Tag, _Args const &...>
+      template <__forwarding_query _Query, class... _Args>
+        requires(!__completion_query<_Query>)
+             && __queryable_with<env_of_t<_Sender>, _Query, _Args...>
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto query(_Query, _Args &&...__args) const
+        noexcept(__nothrow_queryable_with<env_of_t<_Sender>, _Query, _Args...>) -> decltype(auto)
       {
-        return __query_result_t<env_of_t<_Sender>, _Tag, _Args const &...>{};
+        return STDEXEC::get_env(__sndr_).query(_Query(), static_cast<_Args &&>(__args)...);
       }
 
       _Sender const &__sndr_;
@@ -177,17 +183,27 @@ namespace STDEXEC
 
     template <class _Sender>
     STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __attrs(_Sender const &) -> __attrs<_Sender>;
+
+    // affine(sndr) is lowered by transform_sender, to sndr or to a sender that completes on
+    // the start scheduler (see affine_t::transform_sender), so its completions are the
+    // child's. Its attributes are given, not derived: its completions happen where the
+    // operation started, unless they happen inline, which the attributes of the sender it is
+    // lowered to cannot say. (A schedule operation on the start scheduler does not say that
+    // it completes where it starts.)
+    struct __algo : __facade::__defaults
+    {
+      template <class _Sender>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __get_attrs(_Sender const &__sndr) noexcept
+      {
+        return __attrs{__facade::__get_child<0>(__sndr)};
+      }
+    };
   }  // namespace __affine
 
   template <>
-  struct __sexpr_impl<affine_t> : __sexpr_defaults
-  {
-    static constexpr auto __get_attrs =  //
-      []<class _Child>(affine_t, __ignore, _Child const &__child) noexcept
-    {
-      return __affine::__attrs{__child};
-    };
-  };
+  struct __facade::__algorithm<affine_t> : __affine::__algo
+  {};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

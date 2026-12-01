@@ -32,8 +32,34 @@ STDEXEC_PRAGMA_PUSH()
 // warn the user spuriously
 STDEXEC_PRAGMA_IGNORE_GNU("-Wunused-template")
 
-// Don't warn about C++26 extensions
+// Don't warn about C++23 and C++26 extensions
+STDEXEC_PRAGMA_IGNORE_GNU("-Wc++23-extensions")
 STDEXEC_PRAGMA_IGNORE_GNU("-Wc++26-extensions")
+
+// STDEXEC_ASSERT in non-constexpr context trips this warning on EDG-based compilers
+STDEXEC_PRAGMA_IGNORE_EDG(is_constant_evaluated_in_nonconstexpr_context)
+
+// Ignore warnings about expressions that have no effect on EDG-based compilers
+STDEXEC_PRAGMA_IGNORE_EDG(expr_has_no_effect)
+
+// Ignore warnings about CUDA compilation with nvc++
+STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+
+// Ignore warnings about unused template function parameters on EDG-based compilers
+// (E.g., []<class T>(/*T not used here*/) {})
+STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
+
+#if STDEXEC_NVCC()
+// nvcc warns about every instantiation of a __host__ __device__ function template that
+// calls a __host__ function, which stdexec's generic code does whenever it is used with
+// host-only types. The call matters only if device code makes it (it traps).
+STDEXEC_PRAGMA_IGNORE_EDG(20011)  // calling a __host__ function("f") from a __host__
+                                  // __device__ function("g") is not allowed
+STDEXEC_PRAGMA_IGNORE_EDG(20013)  // calling a constexpr __host__ function("f") from a
+                                  // __host__ __device__ function("g") is not allowed
+STDEXEC_PRAGMA_IGNORE_EDG(20014)  // calling a __host__ function from a __host__ __device__
+                                  // function is not allowed
+#endif
 
 // Windows.h macros:
 

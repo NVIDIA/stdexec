@@ -19,6 +19,7 @@
 #include <stdexec/execution.hpp>
 
 #include <exec/async_scope.hpp>
+#include <exec/completion_signatures.hpp>
 #include <exec/ensure_started.hpp>
 #include <exec/split.hpp>
 #include <exec/start_detached.hpp>
@@ -37,8 +38,7 @@ namespace
     template <class... Values>
     void set_value(Values&&...) noexcept
     {
-      auto env = ex::get_env(rcvr);
-      ex::set_value(std::move(rcvr), std::move(env));
+      ex::set_value(std::move(rcvr), ex::get_env(rcvr));
     }
 
     template <class Error>
@@ -53,7 +53,7 @@ namespace
     }
 
     [[nodiscard]]
-    auto get_env() const noexcept
+    auto get_env() const noexcept -> ex::env_of_t<Rcvr>
     {
       return ex::get_env(rcvr);
     }
@@ -66,7 +66,7 @@ namespace
     Sndr sndr;
 
     template <ex::__decays_to<get_env_sender> Self, ex::receiver Rcvr>
-    STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this Self&& self, Rcvr rcvr)
+    auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this Self&& self, Rcvr rcvr)
     {
       return ex::connect(static_cast<Self&&>(self).sndr,
                          get_env_rcvr<Rcvr>{static_cast<Rcvr&&>(rcvr)});
@@ -76,11 +76,12 @@ namespace
     template <ex::__decays_to<get_env_sender> Self, class Env>
     static consteval auto get_completion_signatures()
     {
-      return ex::__transform_completion_signatures_of_t<
-        ex::__copy_cvref_t<Self, Sndr>,
-        Env,
-        ex::completion_signatures<ex::set_value_t(Env)>,
-        ex::__mconst<ex::completion_signatures<>>::__f>{};
+      return exec::transform_completion_signatures(
+        ex::get_completion_signatures<ex::__copy_cvref_t<Self, Sndr>, Env>(),
+        exec::ignore_completion(),
+        {},
+        {},
+        ex::completion_signatures<ex::set_value_t(Env)>());
     }
   };
 

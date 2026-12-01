@@ -34,6 +34,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //! @brief Tag type used to opt a class into the @c stdexec::operation_state
@@ -147,7 +148,7 @@ namespace STDEXEC
   //! full description, the lifetime contract, and customization examples.
   //!
   //! @hideinitializer
-  inline constexpr start_t start{};
+  STDEXEC_GLOBAL_CONSTANT start_t start{};
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.opstate]
@@ -199,7 +200,8 @@ namespace STDEXEC
   //!                                      depends on
   //! @see stdexec::operation_state_tag  — the tag type that opts a class into
   //!                                      this concept
-  STDEXEC_MODULE_EXPORT template <class _Op>
+  STDEXEC_MODULE_EXPORT
+  template <class _Op>
   concept operation_state = __std::destructible<_Op> && std::is_object_v<_Op>
                          && requires(_Op &__op) { STDEXEC::start(__op); };
 }  // namespace STDEXEC

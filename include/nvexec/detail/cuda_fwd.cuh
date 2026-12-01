@@ -33,6 +33,8 @@
 #    error This file must be included before <cuda/atomic> from libcudacxx
 #  endif
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 _LIBCUDACXX_BEGIN_NAMESPACE_STD
 
 enum class memory_order : unsigned int;
@@ -45,7 +47,7 @@ namespace __detail
 
   __device__ void __atomic_signal_fence_cuda(memory_order order);
 
-#  if STDEXEC_CLANG()
+#  if STDEXEC_CLANG() && !STDEXEC_NVCC()
   template <class Tag>
   __device__ void __atomic_thread_fence_cuda(int order, Tag);
 
@@ -73,4 +75,6 @@ namespace __detail
 }  // namespace __detail
 
 _LIBCUDACXX_END_NAMESPACE_STD
+
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif  // STDEXEC_LIBCUDACXX_NEEDS_ATOMIC_WORKAROUND()

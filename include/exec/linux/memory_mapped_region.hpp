@@ -18,6 +18,8 @@
 
 #include <cstddef>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   class memory_mapped_region
@@ -49,5 +51,7 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"
 
 #include "detail/memory_mapped_region.hpp"

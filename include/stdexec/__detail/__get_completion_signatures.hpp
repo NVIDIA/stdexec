@@ -31,11 +31,13 @@ import stdexec;
 #  include "__connect_awaitable.hpp"
 #  include "__diagnostics.hpp"
 #  include "__env.hpp"
+#  include "__gather_completion_signatures.hpp"
 #  include "__meta.hpp"
 #  include "__tuple.hpp"  // IWYU pragma: keep for __tuple
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   namespace __detail
@@ -233,7 +235,7 @@ namespace STDEXEC
       template <class _Sender, class _Env>
       constexpr auto operator()(_Sender &&, _Env const &) const noexcept
       {
-        using __new_sndr_t = transform_sender_result_t<_Sender, _Env>;
+        using __new_sndr_t = __remove_rvalue_reference_t<transform_sender_result_t<_Sender, _Env>>;
         static_assert(!__merror<__new_sndr_t>);
         return __cmplsigs::__get_completion_signatures_helper<__new_sndr_t, _Env>();
       }
@@ -336,7 +338,7 @@ namespace STDEXEC
   template <class _Sender, class _Env>
   consteval auto get_completion_signatures()
   {
-    using __new_sndr_t = transform_sender_result_t<_Sender, _Env>;
+    using __new_sndr_t = __remove_rvalue_reference_t<transform_sender_result_t<_Sender, _Env>>;
     return __cmplsigs::__get_completion_signatures_helper<__new_sndr_t, _Env>();
   }
 
@@ -349,54 +351,37 @@ namespace STDEXEC
     return STDEXEC::get_completion_signatures<_Sender, _Env...>();
   }
 
+  namespace __cmplsigs
+  {
+    consteval auto __is_constant(auto) noexcept -> bool
+    {
+      return true;
+    }
+
+    // The following concept permits get_completion_signatures to return something that
+    // is not an instance of the completion_signatures class template.
+    template <class _CvSender, class... _Env>
+    concept __constant_completion_signatures =  //
+      enable_sender<__decay_t<_CvSender>>       //
+#  if STDEXEC_GCC() && STDEXEC_GCC_VERSION < 1400
+      && __constant<STDEXEC::get_completion_signatures<_CvSender, _Env...>()>;
+#  else
+      && requires {
+           typename __mbool<__cmplsigs::__is_constant(
+             STDEXEC::get_completion_signatures<_CvSender, _Env...>())>;
+         };
+#  endif
+  }  // namespace __cmplsigs
+
   //////////////////////////////////////////////////////////////////////////////
   // An minimally constrained alias for the result of get_completion_signatures:
-#  if STDEXEC_GCC()
+  // This alias can be used even if get_completion_signatures does not return an
+  // instance of the completion_signatures class template.
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender, class... _Env>
-    requires enable_sender<__decay_t<_Sender>>
-            && __constant<STDEXEC::get_completion_signatures<_Sender, _Env...>()>
+    requires __cmplsigs::__constant_completion_signatures<_Sender, _Env...>
   using __completion_signatures_of_t =
     decltype(STDEXEC::get_completion_signatures<_Sender, _Env...>());
-
-#  elif STDEXEC_EDG()
-
-  namespace __detail
-  {
-    template <class _Sender, class... _Env>
-    using __cmplsigs_of_t =
-      std::integral_constant<decltype(STDEXEC::get_completion_signatures<_Sender, _Env...>()),
-                             STDEXEC::get_completion_signatures<_Sender, _Env...>()>::value_type;
-  }  // namespace __detail
-
-  STDEXEC_MODULE_EXPORT_AUTHORING
-  template <class _Sender, class... _Env>
-    requires enable_sender<__decay_t<_Sender>>
-            && __minvocable_q<__detail::__cmplsigs_of_t, _Sender, _Env...>
-  using __completion_signatures_of_t =
-    decltype(STDEXEC::get_completion_signatures<_Sender, _Env...>());
-
-#  elif STDEXEC_MSVC()
-
-  // MSVC cannot handle a __completion_signatures_of_t alias template that
-  // requires get_completion_signatures to be a constant expression, even if we
-  // wrap the call to get_completion_signatures in an integral_constant like we
-  // do for EDG. So we skip checking the requirement.
-
-  STDEXEC_MODULE_EXPORT_AUTHORING
-  template <class _Sender, class... _Env>
-    requires enable_sender<__decay_t<_Sender>>
-  using __completion_signatures_of_t =
-    decltype(STDEXEC::get_completion_signatures<_Sender, _Env...>());
-
-#  else
-
-  STDEXEC_MODULE_EXPORT_AUTHORING
-  template <class _Sender, class... _Env>
-    requires enable_sender<__decay_t<_Sender>>
-  using __completion_signatures_of_t =
-    __mtypeof<STDEXEC::get_completion_signatures<_Sender, _Env...>()>;
-#  endif
 
   //////////////////////////////////////////////////////////////////////////////
   // __get_child_completion_signatures
@@ -438,10 +423,10 @@ namespace STDEXEC
 
   template <class _WantedTag, class _Sender, class _Env, class _Tuple, class _Variant>
   using __gather_completions_of_t =
-    __gather_completions_t<_WantedTag,
-                           __completion_signatures_of_t<_Sender, _Env>,
-                           _Tuple,
-                           _Variant>;
+    __gather_completion_signatures_t<_WantedTag,
+                                     __completion_signatures_of_t<_Sender, _Env>,
+                                     _Tuple,
+                                     _Variant>;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender,
@@ -480,8 +465,7 @@ namespace STDEXEC
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Tag, class _Sender, class... _Env>
-  using __count_of =
-    __msize_t<__detail::__count_of<_Tag, __completion_signatures_of_t<_Sender, _Env...>>>;
+  using __count_of = __msize_t<__completion_signatures_of_t<_Sender, _Env...>::__count(_Tag())>;
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

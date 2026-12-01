@@ -42,6 +42,7 @@ import stdexec;
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmismatched-new-delete")
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
 #  if !STDEXEC_NO_STDCPP_COROUTINES()
@@ -70,6 +71,12 @@ namespace STDEXEC
 
   namespace __task
   {
+    // `co_return with_stopped{}` completes the task with set_stopped, unless _Ty
+    // can be constructed from with_stopped, in which case it is an ordinary value.
+    template <class _Ty, class _Value>
+    inline constexpr bool __co_returns_stopped_v = __same_as<__decay_t<_Value>, with_stopped>
+                                                && !__std::convertible_to<with_stopped, _Ty>;
+
     ////////////////////////////////////////////////////////////////////////////
     // A base class for task::promise_type so it can be specialized when _Ty is
     // void:
@@ -77,6 +84,7 @@ namespace STDEXEC
     struct __promise_base
     {
       template <class _Value = _Ty>
+        requires(!__co_returns_stopped_v<_Ty, _Value>)
       constexpr void return_value(_Value&& __value)
       {
         __result_.emplace(static_cast<_Value&&>(__value));
@@ -90,8 +98,13 @@ namespace STDEXEC
         static_cast<_Promise&>(*this).__set_error(std::move(__error).error);
       }
 
-      constexpr void return_value(with_stopped) noexcept
-        requires(!__std::convertible_to<with_stopped, _Ty>)
+      // This is a template so that `co_return {};` can't deduce it. A non-template
+      // `with_stopped` parameter would accept `{}` (with_stopped is an empty
+      // aggregate) and tie with the value overload above for any _Ty that `{}`
+      // converts to by a user-defined conversion, silently stopping the task.
+      template <class _Stopped>
+        requires(__co_returns_stopped_v<_Ty, _Stopped>)
+      constexpr void return_value(_Stopped&&) noexcept
       {
         static_cast<_Promise&>(*this).__set_stopped();
       }
@@ -241,10 +254,12 @@ namespace STDEXEC
       _Scheduler(STDEXEC::get_start_scheduler(__parent_env), __alloc...);
     };
 
+    STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _ParentEnv, class _Scheduler, class _Alloc>
     concept __has_compatible_scheduler =
       __has_scheduler_compatible_with<_ParentEnv, _Scheduler, _Alloc>
       || __has_scheduler_compatible_with<_ParentEnv, _Scheduler>
+      || __std::constructible_from<_Scheduler, _Alloc const &>
       || __std::default_initializable<_Scheduler>;
 
     template <class _StopSource, class _StopToken>
@@ -281,7 +296,7 @@ namespace STDEXEC
     template <class _Env, class _StopSource>
     using __stop_callback_box_t = __stop_callback_box<_StopSource, stop_token_of_t<_Env>>;
 
-    inline constexpr struct __throw_error_t
+    STDEXEC_GLOBAL_CONSTANT struct __throw_error_t
     {
       template <class _Error>
       [[noreturn]]
@@ -331,8 +346,8 @@ namespace STDEXEC
       using __allocator_t       = __allocator_type<_TaskEnv>;
       using __start_scheduler_t = __start_scheduler_type<_TaskEnv>;
 
-      // NOT TO SPEC: try constructing the scheduler with the allocator if
-      // possible.
+      // NOT TO SPEC: try constructing the scheduler with a scheduler and an
+      // allocator if possible. See https://wg21.link/P4453 for details.
       if constexpr (__task::__has_scheduler_compatible_with<_Env,
                                                             __start_scheduler_t,
                                                             __allocator_t>)
@@ -342,6 +357,12 @@ namespace STDEXEC
       else if constexpr (__task::__has_scheduler_compatible_with<_Env, __start_scheduler_t>)
       {
         return __start_scheduler_t(get_start_scheduler(__env));
+      }
+      // NOT TO SPEC: try constructing the scheduler with an allocator if
+      // possible. See https://wg21.link/P4453 for details.
+      else if constexpr (__std::constructible_from<__start_scheduler_t, __allocator_t const &>)
+      {
+        return __start_scheduler_t(__alloc);
       }
       else if constexpr (__std::default_initializable<__start_scheduler_t>)
       {
@@ -546,8 +567,10 @@ namespace STDEXEC
 
       STDEXEC_IMMOVABLE(__awaiter_base);
 
+      [[nodiscard]]
       virtual auto __completed() noexcept -> __std::coroutine_handle<> = 0;
-      virtual auto __canceled() noexcept -> __std::coroutine_handle<>  = 0;
+      [[nodiscard]]
+      virtual auto __canceled() noexcept -> __std::coroutine_handle<> = 0;
 
       [[nodiscard]]
       constexpr auto __get_allocator() const noexcept -> allocator_type const &
@@ -908,7 +931,7 @@ namespace STDEXEC
     // When no allocator passed to the coroutine:
     static void* operator new(size_t __bytes)
     {
-      return __promise::operator new(__bytes, std::allocator_arg, std::allocator<std::byte>{});
+      return __promise::operator new(__bytes, std::allocator_arg, allocator_type());
     }
 
     static void operator delete(void* __ptr, size_t __bytes) noexcept

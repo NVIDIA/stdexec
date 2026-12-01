@@ -36,14 +36,16 @@ namespace repeat_receiver_lifetime_test
         , invalidated_(invalidated)
       {}
 
+      // Invalidates the receiver of the repeating algorithm, which connects this operation to
+      // it. (The algorithm is a facade algorithm, whose receivers point to its state.)
       ~operation()
       {
-        if constexpr (requires { rcvr_.__self_->__rcvr_.__state_; })
+        if constexpr (requires { rcvr_.__state_ = nullptr; })
         {
           if (started_)
           {
-            rcvr_.__self_->__rcvr_.__state_ = nullptr;
-            *invalidated_                   = true;
+            rcvr_.__state_ = nullptr;
+            *invalidated_  = true;
           }
         }
       }
@@ -61,6 +63,7 @@ namespace repeat_receiver_lifetime_test
     };
 
     template <ex::receiver_of<completion_signatures> Receiver>
+    [[nodiscard]]
     auto connect(Receiver rcvr) const -> operation<Receiver>
     {
       return {static_cast<Receiver &&>(rcvr), completion_, invalidated_};

@@ -39,6 +39,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   namespace __opt
@@ -58,7 +59,7 @@ namespace STDEXEC
       return __scope_guard{[&]() noexcept { __has_value = false; }};
     }
 
-    inline constexpr struct __nullopt_t
+    STDEXEC_GLOBAL_CONSTANT struct __nullopt_t
     {
     } __nullopt{};
 
@@ -69,7 +70,7 @@ namespace STDEXEC
     {
       static_assert(__std::destructible<_Tp>);
 
-      constexpr __optional() noexcept {}
+      constexpr __optional() noexcept {}  // NOLINT(modernize-use-equals-default)
 
       constexpr __optional(__nullopt_t) noexcept {}
 
@@ -147,6 +148,7 @@ namespace STDEXEC
         return __value_.__get();
       }
 
+      [[nodiscard]]
       constexpr auto value() const & -> _Tp const &
       {
         if (!__has_value_)

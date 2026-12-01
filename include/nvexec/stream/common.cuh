@@ -35,8 +35,7 @@
 #include "../detail/throw_on_cuda_error.cuh"
 #include "../detail/variant.cuh"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution
 {
@@ -102,12 +101,18 @@ namespace nv::execution
            { sched.ctx_ } -> __decays_to<context>;
          };
 
+    // A sender completes on a stream scheduler if, as its domain customizes it for the
+    // environment, it reports a stream scheduler as its value completion scheduler. (The
+    // sender itself may not: some senders type-check, and so have completion attributes, only
+    // once the stream_domain has customized them. For example, starts_on(sch, get_stream())
+    // needs the stream that the stream_domain's starts_on gives get_stream().)
     template <class Sender, class Env>
     concept stream_completing_sender =
-      sender<Sender>
-      && gpu_stream_scheduler<
-        __result_of<get_completion_scheduler<set_value_t>, env_of_t<Sender>, Env>,
-        Env>;
+      sender_in<Sender, Env>
+      && gpu_stream_scheduler<__result_of<get_completion_scheduler<set_value_t>,
+                                          env_of_t<transform_sender_result_t<Sender, Env>>,
+                                          Env>,
+                              Env>;
 
     template <class Sender, class Env>
     concept has_stream_transform =
@@ -144,6 +149,11 @@ namespace nv::execution
   // algorithms use the current scheduler's domain to transform senders before starting them.
   struct stream_domain
   {
+    // The stream domain customizes the facade algorithms by re-tagging their senders, so
+    // the facade gives the senders it customizes the customized senders' attributes. (See
+    // __facade::__retagging_domain.)
+    static constexpr bool __retags_facade_senders = true;
+
     template <::exec::sender_for Sender, class Tag = STDEXEC::tag_of_t<Sender>, class Env>
       requires _strm::has_stream_transform<Sender, Env>
     static auto transform_sender(STDEXEC::set_value_t, Sender&& sndr, Env const & env)
@@ -165,14 +175,37 @@ namespace nv::execution
 
   namespace _strm
   {
+    // In host code, nvcc gives a __host__ __device__ lambda a wrapper type that is not
+    // trivially copyable, although the lambda's closure type is.
+#if STDEXEC_NVCC()
+#  define STDEXEC_NVCC_HOST_DEVICE_LAMBDA(_Ty) __nv_is_extended_host_device_lambda_closure_type(_Ty)
+#else
+#  define STDEXEC_NVCC_HOST_DEVICE_LAMBDA(_Ty) false
+#endif
+
 #if STDEXEC_HAS_BUILTIN(__is_reference)
     template <class... Ts>
-    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || __is_reference(Ts)) && ...);
+    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || __is_reference(Ts)
+                                   || STDEXEC_NVCC_HOST_DEVICE_LAMBDA(Ts))
+                                  && ...);
 #else
     template <class... Ts>
-    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || std::is_reference_v<Ts>)
+    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || std::is_reference_v<Ts>
+                                   || STDEXEC_NVCC_HOST_DEVICE_LAMBDA(Ts))
                                   && ...);
 #endif
+
+    // The type of a kernel parameter that receives an argument of type `Ty`. nvcc rejects
+    // kernels with rvalue reference parameters, so a kernel receives a `T&&` argument as a
+    // `T&` parameter and casts it back to `T&&`. The kernel is launched with the argument
+    // types as explicit template arguments, and with the arguments as lvalues.
+    //
+    // nvcc also requires the template parameter pack of a variadic kernel to be its last
+    // template parameter, so callers must give the other template arguments explicitly
+    // too.
+    template <class Ty>
+    using _kernel_param_t =
+      STDEXEC::__if_c<std::is_rvalue_reference_v<Ty>, std::remove_reference_t<Ty>&, Ty>;
 
     inline auto get_stream_priority(stream_priority priority) -> std::pair<int, cudaError_t>
     {
@@ -332,6 +365,22 @@ namespace nv::execution
       }
     };
 
+    // The base of the tags of the stream algorithms that are facade algorithms. The
+    // stream_domain customizes a facade sender by re-tagging it: it gives the sender's data
+    // and children to the stream algorithm. (So the facade computes the attributes of the
+    // customized sender from the uncustomized one; see __facade::__nested_attrs_of.)
+    struct stream_tag_base
+    {};
+
+    // Is the sender a facade sender of a stream algorithm?
+    template <class Sender>
+    inline constexpr bool _is_stream_facade_sender_v = false;
+
+    template <class Tag, class Data, class... Child>
+    inline constexpr bool
+      _is_stream_facade_sender_v<STDEXEC::__facade::__sender<Tag, Data, Child...>> =
+        STDEXEC_IS_BASE_OF(stream_tag_base, Tag);
+
     struct stream_env_base
     {
       cudaStream_t stream_;
@@ -429,12 +478,16 @@ namespace nv::execution
     using decayed_tuple_t = ::cuda::std::tuple<__decay_t<Ts>...>;
 
     template <class Sender, class Env>
-    using variant_storage_t =
-      __for_each_completion_signature_t<__completion_signatures_of_t<Sender, Env>,
-                                        decayed_tuple_t,
-                                        __munique<__q<_nullable_variant_t>>::__f>;
+    using variant_storage_t = __for_each_completion_signature_t<
+      // The variant must always be able to hold a `cudaError_t` error, since that is how
+      // stream receivers report `std::exception_ptr` errors. Adding it to the completion
+      // signatures *before* uniquing avoids duplicate alternatives.
+      __concat_completion_signatures_t<__completion_signatures_of_t<Sender, Env>,
+                                       completion_signatures<set_error_t(cudaError_t)>>,
+      decayed_tuple_t,
+      __munique<__q<_nullable_variant_t>>::__f>;
 
-    inline constexpr get_stream_provider_t get_stream_provider{};
+    STDEXEC_GLOBAL_CONSTANT get_stream_provider_t get_stream_provider{};
 
     struct get_stream_t
     {
@@ -457,16 +510,20 @@ namespace nv::execution
       }
     };
 
+    // The attributes of a stream sender are those of its child. Queries are forwarded with
+    // their arguments, because a child's completion attributes can depend on the environment
+    // (as with an environment-dependent child of continues_on).
     template <class Sender>
     struct stream_sender_attrs
     {
-      template <class _Env2 = env_of_t<Sender>, __forwarding_query Query>
-        requires __queryable_with<_Env2, Query>
+      template <class _Env2 = env_of_t<Sender>, __forwarding_query Query, class... Args>
+        requires __queryable_with<_Env2, Query, Args...>
       STDEXEC_ATTRIBUTE(nodiscard)
-      constexpr auto query(Query) const noexcept(__nothrow_queryable_with<_Env2, Query>)
-        -> __query_result_t<_Env2, Query>
+      constexpr auto query(Query, Args&&... args) const
+        noexcept(__nothrow_queryable_with<_Env2, Query, Args...>)
+          -> __query_result_t<_Env2, Query, Args...>
       {
-        return STDEXEC::get_env(*child_).query(Query());
+        return STDEXEC::get_env(*child_).query(Query(), static_cast<Args&&>(args)...);
       }
 
       Sender const * child_{};
@@ -509,10 +566,12 @@ namespace nv::execution
     using make_terminal_stream_env_t = terminal_stream_env_t<BaseEnv>;
 
     template <class Sender, class E>
-    concept stream_sender = sender_in<Sender, E>
-                         && STDEXEC_IS_BASE_OF(stream_sender_base,
-                                               STDEXEC_REMOVE_REFERENCE(
-                                                 STDEXEC::transform_sender_result_t<Sender, E>));
+    concept stream_sender =
+      sender_in<Sender, E>
+      && (STDEXEC_IS_BASE_OF(stream_sender_base,
+                             STDEXEC_REMOVE_REFERENCE(
+                               STDEXEC::transform_sender_result_t<Sender, E>))
+          || _is_stream_facade_sender_v<__decay_t<STDEXEC::transform_sender_result_t<Sender, E>>>);
 
     template <class Receiver>
     concept stream_receiver = receiver<Receiver>
@@ -585,9 +644,9 @@ namespace nv::execution
       queue::producer   producer_;
     };
 
-    template <class Receiver, class... Args, class Tag>
+    template <class Receiver, class Tag, class... Args>
     STDEXEC_ATTRIBUTE(launch_bounds(1))
-    __global__ void continuation_kernel(Receiver rcvr, Tag, Args... args)
+    __global__ void continuation_kernel(Receiver rcvr, Tag, _kernel_param_t<Args>... args)
     {
       static_assert(trivially_copyable<Receiver, Tag, Args...>);
       Tag()(::cuda::std::move(rcvr), static_cast<Args&&>(args)...);
@@ -661,6 +720,23 @@ namespace nv::execution
     template <class OuterReceiver>
     struct opstate_base : stream_opstate_base
     {
+      // Stream operation states complete their receiver from a kernel. Connecting one directly
+      // to the host sync_wait receiver is a mistake: it means the default sync_wait was selected
+      // instead of the stream scheduler's. That happens when the sender passed to sync_wait does
+      // not report a stream completion scheduler.
+      static_assert(stream_receiver<OuterReceiver>
+                      || !__is_instance_of<OuterReceiver, __sync_wait::__receiver>,
+                    "A stream sender was passed to sync_wait, but the sender does not report that "
+                    "it completes "
+                    "on a stream scheduler, so the default sync_wait was selected. This happens, "
+                    "for example, "
+                    "after let_value, let_error and let_stopped, whose completion scheduler "
+                    "depends on the "
+                    "sender their function returns. Pipe the sender through a write_attrs adaptor "
+                    "that "
+                    "proclaims its completion scheduler and domain before passing it to "
+                    "sync_wait.");
+
       using operation_state_concept = STDEXEC::operation_state_tag;
       using outer_env_t             = env_of_t<OuterReceiver>;
       using env_t                   = make_stream_env_t<outer_env_t>;
@@ -695,6 +771,13 @@ namespace nv::execution
       auto get_stream() const -> cudaStream_t
       {
         return get_stream_provider()->own_stream_.value();
+      }
+
+      // Owner of get_stream(); tasks using that stream must be queued on its hub.
+      [[nodiscard]]
+      auto get_stream_context() const -> context
+      {
+        return get_stream_provider()->context_;
       }
 
       template <class Type>
@@ -755,9 +838,10 @@ namespace nv::execution
         else
         {
           // pass a cudaError_t by value:
-          continuation_kernel<<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_),
-                                                         set_error_t(),
-                                                         cudaError_t(status));
+          continuation_kernel<OuterReceiver, set_error_t, cudaError_t>
+            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_),
+                                        set_error_t(),
+                                        cudaError_t(status));
         }
       }
 
@@ -770,10 +854,8 @@ namespace nv::execution
         }
         else
         {
-          continuation_kernel<OuterReceiver, Args&&...>  // by reference
-            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_),
-                                        Tag(),
-                                        static_cast<Args&&>(args)...);
+          continuation_kernel<OuterReceiver, Tag, Args&&...>  // by reference
+            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_), Tag(), args...);
         }
       }
 
@@ -781,6 +863,245 @@ namespace nv::execution
       void*           temp_storage_{nullptr};
       OuterReceiver   rcvr_;
       stream_provider stream_provider_;
+    };
+
+    // For a stream algorithm that is a facade algorithm: completes the receiver of the
+    // algorithm's state (an opstate_base) the way stream operations do, and returns the
+    // facade's token for the completion.
+    template <class State, class Tag, class... Args>
+    auto _propagate(State& state, Tag, Args&&... args) noexcept
+      -> STDEXEC::__facade::__effects<Tag(Args...)>
+    {
+      state.propagate_completion_signal(Tag(), static_cast<Args&&>(args)...);
+      return {};
+    }
+
+    template <class State, __decays_to<cudaError_t> Error>
+    auto _propagate(State& state, set_error_t, Error&& status) noexcept
+      -> STDEXEC::__facade::__effects<set_error_t(cudaError_t)>
+    {
+      state.propagate_completion_signal(set_error_t(), cudaError_t(status));
+      return {};
+    }
+
+    // The operation of a sender that would complete a stream receiver from a kernel. (A
+    // stream operation completes a receiver that is not a stream receiver from a kernel,
+    // and a sender that is not a stream sender can wrap one; a_sender in the tests is
+    // such a sender.) The sender is connected to a receiver that stores its result in pinned
+    // memory, on the device, and enqueues a task. The task completes the stream receiver,
+    // on the host, from a thread that services the queue.
+    template <class CvSender, class Receiver>
+    struct enqueue_opstate
+    {
+      using operation_state_concept = STDEXEC::operation_state_tag;
+      using env_t                   = env_of_t<Receiver>;
+      using variant_t               = variant_storage_t<CvSender, env_t>;
+      using task_t                  = continuation_task<Receiver, variant_t>;
+      using enqueue_receiver_t      = stream_enqueue_receiver<env_t, variant_t>;
+      using inner_opstate_t         = connect_result_t<CvSender, enqueue_receiver_t>;
+
+      // state is the opstate_base of the algorithm whose child or nested operation this is.
+      template <class State>
+      explicit enqueue_opstate(CvSender&& sndr, Receiver rcvr, State& state)
+        : rcvr_(rcvr)
+        , storage_(host_allocate<variant_t>(status_, state.ctx_.pinned_resource_))
+        , task_(host_allocate<task_t>(status_,
+                                      state.get_stream_context().pinned_resource_,
+                                      rcvr,
+                                      storage_.get(),
+                                      state.get_stream(),
+                                      state.get_stream_context().pinned_resource_)
+                  .release())
+        , env_(host_allocate<env_t>(status_, state.ctx_.pinned_resource_, STDEXEC::get_env(rcvr)))
+        , inner_op_{
+            STDEXEC::connect(static_cast<CvSender&&>(sndr),
+                             enqueue_receiver_t{env_.get(),
+                                                storage_.get(),
+                                                task_,
+                                                state.get_stream_context().hub_->producer()})}
+      {
+        if (status_ == cudaSuccess)
+        {
+          status_ = task_->status();
+        }
+      }
+
+      ~enqueue_opstate()
+      {
+        if (!started_ && task_)
+        {
+          task_->free_(task_);
+        }
+      }
+
+      STDEXEC_IMMOVABLE(enqueue_opstate);
+
+      void start() & noexcept
+      {
+        if (status_ != cudaSuccess)
+        {
+          // The task is freed with the operation state, since it was never enqueued.
+          STDEXEC::set_error(static_cast<Receiver&&>(rcvr_), cudaError_t(status_));
+          return;
+        }
+        started_ = true;
+        STDEXEC::start(inner_op_);
+      }
+
+     private:
+      Receiver                     rcvr_;
+      cudaError_t                  status_{cudaSuccess};
+      host_ptr_t<variant_t>        storage_;
+      task_t*                      task_{};
+      host_ptr_t<__decay_t<env_t>> env_;
+      inner_opstate_t              inner_op_;
+      bool                         started_{false};
+    };
+
+    // Does the sender report a stream scheduler as its value completion scheduler?
+    template <class Sender, class Env>
+    concept _completes_on_stream = gpu_stream_scheduler<
+      __result_of<get_completion_scheduler<set_value_t>, env_of_t<Sender>, Env>,
+      Env>;
+
+    // Does connecting the sender to the stream receiver need enqueue_opstate? A stream sender
+    // completes a stream receiver on the host, and so does a sender that completes inline
+    // (as read_env does, in start), and one that does not complete on a stream scheduler (a
+    // CPU scheduler's sender, say, or just_error). A sender that is none of those completes
+    // on a stream scheduler without being a stream sender, which means it wraps one with a
+    // receiver of its own, and that receiver is completed from a kernel.
+    template <class Sender, class Receiver>
+    concept _needs_enqueue =
+      stream_receiver<Receiver> && !stream_sender<Sender, env_of_t<Receiver>>
+      && !STDEXEC::__completes_inline<set_value_t, env_of_t<Sender>, env_of_t<Receiver>>
+      && _completes_on_stream<Sender, env_of_t<Receiver>>;
+
+    template <class Sender, class Receiver>
+    using stream_child_op_t = __if_c<_needs_enqueue<Sender, Receiver>,
+                                     enqueue_opstate<Sender, Receiver>,
+                                     connect_result_t<Sender, Receiver>>;
+
+    // Connects a child or nested operation of a stream algorithm whose state is an
+    // opstate_base. (A function object, so that it can be passed to __emplace_from.)
+    struct connect_stream_child_t
+    {
+      template <class State, class Sender, class Receiver>
+      auto operator()(State& state, Sender&& sndr, Receiver rcvr) const
+        -> stream_child_op_t<Sender, Receiver>
+      {
+        if constexpr (_needs_enqueue<Sender, Receiver>)
+        {
+          return enqueue_opstate<Sender, Receiver>(static_cast<Sender&&>(sndr),
+                                                   static_cast<Receiver&&>(rcvr),
+                                                   state);
+        }
+        else
+        {
+          return STDEXEC::connect(static_cast<Sender&&>(sndr), static_cast<Receiver&&>(rcvr));
+        }
+      }
+    };
+
+    STDEXEC_GLOBAL_CONSTANT connect_stream_child_t connect_stream_child{};
+
+    // The key of the operation through which a stream algorithm reports a CUDA error. It is
+    // only known by its type: it sends set_error_t(cudaError_t), on the stream. (Reporting
+    // such errors from the algorithm's own handlers would attribute them to wherever the
+    // algorithm started, or to its child.)
+    struct stream_error
+    {};
+
+    // The attributes of a stream operation's completions that are known only to happen on
+    // the stream
+    struct _stream_attrs
+    {
+      template <class Tag, class... Env>
+      constexpr auto
+      query(get_completion_domain_t<Tag>, Env const &...) const noexcept -> stream_domain
+      {
+        return {};
+      }
+    };
+
+    struct _stream_error_sender
+    {
+      using sender_concept        = STDEXEC::sender_tag;
+      using completion_signatures = STDEXEC::completion_signatures<set_error_t(cudaError_t)>;
+
+      auto get_env() const noexcept -> _stream_attrs
+      {
+        return {};
+      }
+    };
+
+    // The key of the operation through which a stream algorithm reports that it stopped,
+    // when it does so other than by passing on a completion (because its receiver asked it
+    // to stop, say). It is only known by its type: it sends set_stopped_t(), on the stream.
+    struct stream_stopped
+    {};
+
+    struct _stream_stopped_sender
+    {
+      using sender_concept        = STDEXEC::sender_tag;
+      using completion_signatures = STDEXEC::completion_signatures<set_stopped_t()>;
+
+      auto get_env() const noexcept -> _stream_attrs
+      {
+        return {};
+      }
+    };
+
+    // Reports a CUDA error, on the stream
+    template <class State>
+    auto _report_error(State& state, cudaError_t status) noexcept
+      -> STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<stream_error>>
+    {
+      state.propagate_completion_signal(set_error_t(), status);
+      return {};
+    }
+
+    // Reports that the operation stopped, on the stream (see stream_stopped)
+    template <class State>
+    auto _report_stopped(State& state) noexcept
+      -> STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<stream_stopped>>
+    {
+      state.propagate_completion_signal(set_stopped_t());
+      return {};
+    }
+
+    // The base of the stream algorithms that are facade algorithms. Their children and
+    // nested operations are connected to stream receivers, which stream operations complete
+    // on the host, with the work enqueued on the stream. A child that could complete its
+    // receiver from a kernel is connected through enqueue_opstate. (States that connect
+    // operations themselves use connect_stream_child.)
+    struct stream_algorithm : STDEXEC::__facade::__defaults
+    {
+      using __receiver_base = stream_receiver_base;
+
+      using STDEXEC::__facade::__defaults::__nested_sender;
+
+      template <class Sender, class... Env>
+      static auto __nested_sender(stream_error, Sender const &, Env const &...) noexcept
+        -> __mtype<_stream_error_sender>
+      {
+        return {};
+      }
+
+      template <class Sender, class... Env>
+      static auto __nested_sender(stream_stopped, Sender const &, Env const &...) noexcept
+        -> __mtype<_stream_stopped_sender>
+      {
+        return {};
+      }
+
+      template <class Key, class State, class Sender, class Receiver>
+      static auto __connect(Key, State& state, Sender&& sndr, Receiver rcvr)
+        -> stream_child_op_t<Sender, Receiver>
+      {
+        return _strm::connect_stream_child(state,
+                                           static_cast<Sender&&>(sndr),
+                                           static_cast<Receiver&&>(rcvr));
+      }
     };
 
     template <class OpState, class Env = decltype(__declval<OpState&>().make_env())>
@@ -850,18 +1171,20 @@ namespace nv::execution
         : base_t(static_cast<OuterReceiver&&>(out_receiver), ctx)
         , storage_(host_allocate<variant_t>(this->stream_provider_.status_, ctx.pinned_resource_))
         , task_(host_allocate<task_t>(this->stream_provider_.status_,
-                                      ctx.pinned_resource_,
+                                      this->get_stream_context().pinned_resource_,
                                       receiver_provider(*this),
                                       storage_.get(),
                                       this->get_stream(),
-                                      ctx.pinned_resource_)
+                                      this->get_stream_context().pinned_resource_)
                   .release())
         , env_(host_allocate<env_t>(this->stream_provider_.status_,
                                     ctx.pinned_resource_,
                                     this->make_env()))
-        , inner_op_{connect(
-            static_cast<CvSender&&>(sender),
-            stream_enqueue_receiver_t{env_.get(), storage_.get(), task_, ctx.hub_->producer()})}
+        , inner_op_{connect(static_cast<CvSender&&>(sender),
+                            stream_enqueue_receiver_t{env_.get(),
+                                                      storage_.get(),
+                                                      task_,
+                                                      this->get_stream_context().hub_->producer()})}
       {
         if (this->stream_provider_.status_ == cudaSuccess)
         {
@@ -945,48 +1268,9 @@ namespace nv::execution
         { return propagate_receiver<opstate_base<OuterReceiver>>(op); },
         ctx);
     }
-
-    template <class InnerReceiverProvider, class OuterReceiver>
-    using inner_receiver_t = __call_result_t<InnerReceiverProvider, opstate_base<OuterReceiver>&>;
-
-    template <class CvSender, class InnerReceiver, class OuterReceiver>
-    using stream_opstate_t = _strm::opstate<CvSender, InnerReceiver, OuterReceiver>;
-
-    template <class CvSender, class OuterReceiver, class ReceiverProvider>
-      requires stream_completing_sender<CvSender, env_of_t<OuterReceiver>>
-    auto stream_opstate(CvSender&&       sndr,
-                        OuterReceiver&&  out_receiver,
-                        ReceiverProvider receiver_provider)
-      -> stream_opstate_t<CvSender, inner_receiver_t<ReceiverProvider, OuterReceiver>, OuterReceiver>
-    {
-      auto    sch = get_completion_scheduler<set_value_t>(get_env(sndr), get_env(out_receiver));
-      context ctx = sch.ctx_;
-
-      return stream_opstate_t<CvSender,
-                              inner_receiver_t<ReceiverProvider, OuterReceiver>,
-                              OuterReceiver>(static_cast<CvSender&&>(sndr),
-                                             static_cast<OuterReceiver&&>(out_receiver),
-                                             receiver_provider,
-                                             ctx);
-    }
-
-    template <class CvSender, class OuterReceiver, class ReceiverProvider>
-    auto stream_opstate(CvSender&&       sndr,
-                        OuterReceiver&&  out_receiver,
-                        ReceiverProvider receiver_provider,
-                        context          ctx)
-      -> stream_opstate_t<CvSender, inner_receiver_t<ReceiverProvider, OuterReceiver>, OuterReceiver>
-    {
-      return stream_opstate_t<CvSender,
-                              inner_receiver_t<ReceiverProvider, OuterReceiver>,
-                              OuterReceiver>(static_cast<CvSender&&>(sndr),
-                                             static_cast<OuterReceiver&&>(out_receiver),
-                                             receiver_provider,
-                                             ctx);
-    }
   }  // namespace _strm
 
-  inline constexpr _strm::get_stream_t get_stream{};
+  STDEXEC_GLOBAL_CONSTANT _strm::get_stream_t get_stream{};
 
 #if CUDART_VERSION >= 13000
   inline __host__ cudaError_t cudaMemPrefetchAsync(void const * dev_ptr,
@@ -1001,33 +1285,58 @@ namespace nv::execution
                                   stream);
   }
 #endif
-
+  // How a callable's result is kept in temporary storage: a reference result is
+  // kept as a pointer to the referenced object, anything else as a decayed value.
   template <class Ty>
-  inline constexpr std::size_t _sizeof_v = sizeof(Ty);
+  using _stored_result_t =
+    STDEXEC::__if_c<std::is_reference_v<Ty>, std::add_pointer_t<Ty>, STDEXEC::__decay_t<Ty>>;
 
-  template <>
-  inline constexpr std::size_t _sizeof_v<void> = 0;
-
-  struct maxsize
+  template <class ResultT, class Fun, class... Args>
+  STDEXEC_ATTRIBUTE(host, device)
+  void _store_result(_stored_result_t<ResultT>* storage, Fun&& fun, Args&&... args)
   {
-    template <class... Sizes>
-    using __f = STDEXEC::__msize_t<STDEXEC::__umax({std::size_t(0), Sizes::value...})>;
-  };
+    if constexpr (std::is_reference_v<ResultT>)
+    {
+      new (storage) _stored_result_t<ResultT>(
+        __builtin_addressof(static_cast<Fun&&>(fun)(static_cast<Args&&>(args)...)));
+    }
+    else
+    {
+      new (storage)
+        _stored_result_t<ResultT>(static_cast<Fun&&>(fun)(static_cast<Args&&>(args)...));
+    }
+  }
 
-  struct result_size_for
+  // A referenced object's address is only known once the kernel has run, so a
+  // reference result needs the stream to finish before it can be passed on.
+  template <class ResultT>
+  auto _wait_for_result(cudaStream_t stream) noexcept -> cudaError_t
   {
-    template <class Fun, class... Args>
-    using __f = STDEXEC::__msize_t<_sizeof_v<STDEXEC::__call_result_t<Fun, Args...>>>;
-  };
+    if constexpr (std::is_reference_v<ResultT>)
+    {
+      return STDEXEC_LOG_CUDA_API(cudaStreamSynchronize(stream));
+    }
+    else
+    {
+      return cudaSuccess;
+    }
+  }
 
-  using _cuda_error_completion_t =
-    STDEXEC::completion_signatures<STDEXEC::set_error_t(cudaError_t)>;
-
-  template <class _NoExcept>
-  using _cuda_error_completion_unless_t =
-    STDEXEC::__if<_NoExcept, STDEXEC::completion_signatures<>, _cuda_error_completion_t>;
+  // The stored result as it is passed to the next receiver.
+  template <class ResultT>
+  auto _load_result(_stored_result_t<ResultT>* storage) noexcept -> decltype(auto)
+  {
+    if constexpr (std::is_reference_v<ResultT>)
+    {
+      return static_cast<ResultT>(**storage);
+    }
+    else
+    {
+      return std::move(*storage);
+    }
+  }
 }  // namespace nv::execution
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

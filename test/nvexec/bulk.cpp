@@ -1,8 +1,12 @@
 #include <stdexec/execution.hpp>
+
+#include <exec/env.hpp>
+
+#include <nvexec/stream_context.cuh>
+
 #include <test_common/catch2.hpp>
 
 #include "common.cuh"
-#include "nvexec/stream_context.cuh"
 
 #include <cuda/std/span>
 
@@ -10,9 +14,10 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_bulk_test
 {
-
   TEST_CASE("nvexec bulk returns a sender", "[cuda][stream][adaptors][bulk]")
   {
     nvexec::stream_context stream_ctx{};
@@ -24,7 +29,8 @@ namespace
   TEST_CASE("nvexec bulk supports const lvalue senders", "[cuda][stream][adaptors][bulk]")
   {
     nvexec::stream_context stream_ctx{};
-    auto const snd = ex::schedule(stream_ctx.get_scheduler()) | ex::bulk(ex::par, 1, [](int) {});
+    auto const             snd = ex::schedule(stream_ctx.get_scheduler())
+                   | ex::bulk(ex::par, 1, [] __host__ __device__(int) {});
 
     REQUIRE(STDEXEC::sync_wait(snd).has_value());
   }
@@ -39,7 +45,7 @@ namespace
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::bulk(ex::par,
                         4,
-                        [=](int idx)
+                        [=] __host__ __device__(int idx)
                         {
                           if (is_on_gpu())
                           {
@@ -61,7 +67,7 @@ namespace
     auto snd = ex::just(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::bulk(ex::par,
                         1024,
-                        [=](int idx, int val)
+                        [=] __host__ __device__(int idx, int val)
                         {
                           if (is_on_gpu())
                           {
@@ -86,7 +92,7 @@ namespace
     auto snd = ex::just(42, 4.2) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::bulk(ex::par,
                         2,
-                        [=](int idx, int i, double d)
+                        [=] __host__ __device__(int idx, int i, double d)
                         {
                           if (is_on_gpu())
                           {
@@ -115,7 +121,7 @@ namespace
     auto snd = ex::just(flags) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::bulk(ex::par,
                         1024,
-                        [](int idx, flags_t const & flags)
+                        [] __host__ __device__(int idx, flags_t const & flags)
                         {
                           if (is_on_gpu())
                           {
@@ -137,7 +143,7 @@ namespace
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::bulk(ex::par,
                         2,
-                        [flags](int idx)
+                        [flags] __host__ __device__(int idx)
                         {
                           if (is_on_gpu())
                           {
@@ -145,7 +151,7 @@ namespace
                           }
                         })
              | a_sender(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -167,7 +173,7 @@ namespace
 
       auto snd = ex::schedule(stream_ctx.get_scheduler())
                | a_sender(
-                   [flags]
+                   [flags] __host__ __device__()
                    {
                      if (is_on_gpu())
                      {
@@ -176,7 +182,7 @@ namespace
                    })
                | ex::bulk(ex::par,
                           2,
-                          [flags](int idx)
+                          [flags] __host__ __device__(int idx)
                           {
                             if (is_on_gpu())
                             {
@@ -195,10 +201,10 @@ namespace
       auto                   flags = flags_storage.get();
 
       auto snd = ex::schedule(stream_ctx.get_scheduler())
-               | a_sender([]() -> bool { return is_on_gpu(); })
+               | a_sender([] __host__ __device__() -> bool { return is_on_gpu(); })
                | ex::bulk(ex::par,
                           2,
-                          [flags](int idx, bool a_sender_was_on_gpu)
+                          [flags] __host__ __device__(int idx, bool a_sender_was_on_gpu)
                           {
                             if (a_sender_was_on_gpu && is_on_gpu())
                             {
@@ -224,12 +230,13 @@ namespace
               | STDEXEC::continues_on(ctx.get_scheduler())
               | STDEXEC::bulk(ex::par,
                               nelems,
-                              [](std::size_t i, cuda::std::span<double> out)
+                              [] __host__ __device__(std::size_t i, cuda::std::span<double> out)
                               { out[i] = (double) i; })
-              | STDEXEC::let_value([](cuda::std::span<double> out) { return STDEXEC::just(out); })
+              | STDEXEC::let_value([] __host__ __device__(cuda::std::span<double> out)
+                                   { return STDEXEC::just(out); })
               | STDEXEC::bulk(ex::par,
                               nelems,
-                              [](std::size_t i, cuda::std::span<double> out)
+                              [] __host__ __device__(std::size_t i, cuda::std::span<double> out)
                               { out[i] = 2.0 * out[i]; });
 
     STDEXEC::sync_wait(std::move(task)).value();
@@ -241,4 +248,4 @@ namespace
 
     cudaFree(inout);
   }
-}  // namespace
+}  // namespace nvexec_bulk_test

@@ -38,9 +38,13 @@ function(add_relacy_test target_name)
   add_executable(${target_name} ${target_name}.cpp)
 
   target_link_libraries(${target_name} PRIVATE relacy)
-  # Disable TBB - Relacy simulates all threads with fibers anyway...
-  target_compile_definitions(${target_name}
-                             PRIVATE _GLIBCXX_USE_TBB_PAR_BACKEND=0)
+  # Disable TBB - Relacy simulates all threads with fibers anyway... Also use
+  # std::atomic, which Relacy can see, instead of cuda::std::atomic. Relacy
+  # redefines pthread_t, so use std::thread::id rather than pthread_t.
+  target_compile_definitions(
+    ${target_name} PRIVATE _GLIBCXX_USE_TBB_PAR_BACKEND=0
+                           STDEXEC_DISABLE_CUDA_STD_ATOMIC
+                           STDEXEC_DISABLE_POSIX_THREAD_ID)
   target_include_directories(${target_name} PRIVATE ../../include)
   target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   set_target_properties(
@@ -53,8 +57,15 @@ function(add_relacy_test target_name)
   set_tests_properties(relacy-${target_name} PROPERTIES TIMEOUT 120)
 endfunction()
 
-set(relacy_tests async_scope bwos_lifo_queue intrusive_mpsc_queue split
-                 static_thread_pool_remote_poll sync_wait)
+set(relacy_tests
+    schedule_all_relacy
+    async_scope
+    bwos_lifo_queue
+    intrusive_mpsc_queue
+    split
+    static_thread_pool_nested_wait
+    static_thread_pool_remote_poll
+    sync_wait)
 
 foreach(test ${relacy_tests})
   add_relacy_test(${test})
