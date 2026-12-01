@@ -12,7 +12,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_let_error_test
 {
   TEST_CASE("nvexec let_error returns a sender", "[cuda][stream][adaptors][let_error]")
   {
@@ -33,7 +35,7 @@ namespace
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::let_error(
-                 [=](int err)
+                 [=] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
@@ -57,7 +59,7 @@ namespace
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::let_error(
-                 [flags, sch = stream_ctx.get_scheduler()](int err)
+                 [flags] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
@@ -67,7 +69,7 @@ namespace
                    return ex::just();
                  })
              | a_sender(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -87,9 +89,9 @@ namespace
     auto                     flags = flags_storage.get();
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
-             | a_sender([]() noexcept {})
+             | a_sender([] __host__ __device__() noexcept {})
              | ex::let_error(
-                 [=](int err)
+                 [=] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
@@ -103,4 +105,4 @@ namespace
 
     REQUIRE(flags_storage.all_set_once());
   }
-}  // namespace
+}  // namespace nvexec_let_error_test

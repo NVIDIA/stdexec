@@ -210,7 +210,7 @@ namespace STDEXEC
   //! exception and cancellation behavior, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr upon_error_t upon_error{};
+  STDEXEC_GLOBAL_CONSTANT upon_error_t upon_error{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

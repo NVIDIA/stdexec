@@ -35,6 +35,8 @@
 #  include "at_coroutine_exit.hpp"
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wundefined-inline")
 
@@ -675,11 +677,6 @@ namespace experimental::execution
           __coro_.promise().__context_.emplace(__parent.promise());
           __context_.emplace(*__coro_.promise().__context_, __parent.promise());
           __coro_.promise().set_continuation(__parent);
-          if constexpr (requires { __coro_.promise().stop_requested() ? 0 : 1; })
-          {
-            if (__coro_.promise().stop_requested())
-              return STDEXEC::__coroutine_unhandled_stopped(__parent);
-          }
           return __coro_;
         }
 
@@ -739,3 +736,5 @@ namespace STDEXEC
 }  // namespace STDEXEC
 
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

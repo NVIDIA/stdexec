@@ -547,7 +547,7 @@ namespace STDEXEC
 
 #  endif
 
-  inline constexpr __connect_awaitable_t __connect_awaitable{};
+  STDEXEC_GLOBAL_CONSTANT __connect_awaitable_t __connect_awaitable{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

@@ -408,6 +408,25 @@ namespace
     ex::start(do_check);
   }
 
+  TEST_CASE("any_sender - holds a sender that joins the receiver's environment with its own",
+            "[types][any_sender]")
+  {
+    // The environment of a type-erased receiver exists only by reference. when_all's children
+    // see its stop token, so when_all (here, because its first child can fail) joins a stop
+    // token with that environment.
+    using completions_t = ex::completion_signatures<ex::set_value_t(int), ex::set_stopped_t()>;
+    constexpr auto stop_token_query =
+      ex::get_stop_token.signature<ex::inplace_stop_token() noexcept>;
+
+    using stoppable_sender = exec::any_receiver_ref<completions_t, stop_token_query>::any_sender<>;
+    stoppable_sender sndr  = ex::when_all(ex::just_error(1), ex::just(21))
+                          | ex::upon_error([](int e) noexcept { return e; })
+                          | ex::then([](int e) noexcept { return e + 1; });
+    auto result = ex::sync_wait(std::move(sndr));
+    REQUIRE(result.has_value());
+    CHECK(std::get<0>(*result) == 2);
+  }
+
   TEST_CASE("any_sender - does connect with an user-defined stop token", "[types][any_sender]")
   {
     using completions_t = ex::completion_signatures<ex::set_value_t(int), ex::set_stopped_t()>;

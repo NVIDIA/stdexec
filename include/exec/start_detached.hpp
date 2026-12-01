@@ -26,6 +26,8 @@
 
 #include <memory>
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -257,7 +259,8 @@ namespace experimental::execution
       STDEXEC::apply_sender(__domain_t{},
                             *this,
                             static_cast<_Sender&&>(__sndr),
-                            static_cast<decltype(__env2)&&>(__env2));
+                            // not decltype(__env2)&&, from which nvcc drops the &&
+                            static_cast<STDEXEC::__as_root_env_t<_Env>&&>(__env2));
     }
 
     // Below is the default implementation for `start_detached`.
@@ -319,3 +322,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

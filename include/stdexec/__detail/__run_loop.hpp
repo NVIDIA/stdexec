@@ -34,6 +34,7 @@ import stdexec;
 #  include "__receivers.hpp"
 #  include "__schedulers.hpp"
 #  include "__stop_token.hpp"
+#  include "__this_thread.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>
@@ -84,7 +85,7 @@ namespace STDEXEC
           }
 
           // Another thread still has work in flight. Let it make progress.
-          std::this_thread::yield();
+          STDEXEC::__this_thread::__yield();
         }
       }
 
@@ -221,9 +222,9 @@ namespace STDEXEC
     template <class _Derived, class _Env>
     struct __basic_run_loop : __run_loop_base
     {
-     private:
-      friend _Derived;
-
+      // These nested types are public because nvcc can't compile kernels whose template
+      // arguments name a private or protected nested type, and a kernel's receiver can
+      // have a run_loop's scheduler in its environment.
       struct __attrs_t
       {
         // The operation completes on the run_loop, however it completes.
@@ -343,6 +344,9 @@ namespace STDEXEC
           return __a.__loop_ != __b.__loop_;
         }
       };
+
+     private:
+      friend _Derived;
 
       __basic_run_loop() = default;
 

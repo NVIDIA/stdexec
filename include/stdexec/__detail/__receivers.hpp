@@ -105,7 +105,7 @@ namespace STDEXEC
   struct set_value_t : __detail::__completion_tag<__disposition::__value>
   {
     template <class _Fn, class... _As>
-    using __f = __minvoke<_Fn, _As...>;
+    using __f = __mcall<_Fn, _As...>;
 
     //! @brief Deliver a value completion to @c __rcvr.
     //!
@@ -177,7 +177,7 @@ namespace STDEXEC
   {
     template <class _Fn, class... _Args>
       requires(sizeof...(_Args) == 1)
-    using __f = __minvoke<_Fn, _Args...>;
+    using __f = __mcall<_Fn, _Args...>;
 
     //! @brief Deliver an error completion to @c __rcvr.
     //!
@@ -243,7 +243,7 @@ namespace STDEXEC
   {
     template <class _Fn, class... _Args>
       requires(sizeof...(_Args) == 0)
-    using __f = __minvoke<_Fn, _Args...>;
+    using __f = __mcall<_Fn, _Args...>;
 
     //! @brief Deliver a stopped completion to @c __rcvr.
     //!
@@ -271,7 +271,7 @@ namespace STDEXEC
   //! for the full description and customization rules.
   //!
   //! @hideinitializer
-  inline constexpr set_value_t set_value{};
+  STDEXEC_GLOBAL_CONSTANT set_value_t set_value{};
 
   //! @brief The customization point object for delivering an error completion.
   //!
@@ -279,7 +279,7 @@ namespace STDEXEC
   //! for the full description and customization rules.
   //!
   //! @hideinitializer
-  inline constexpr set_error_t set_error{};
+  STDEXEC_GLOBAL_CONSTANT set_error_t set_error{};
 
   //! @brief The customization point object for delivering a stopped completion.
   //!
@@ -287,7 +287,7 @@ namespace STDEXEC
   //! @ref set_stopped_t for the full description and customization rules.
   //!
   //! @hideinitializer
-  inline constexpr set_stopped_t set_stopped{};
+  STDEXEC_GLOBAL_CONSTANT set_stopped_t set_stopped{};
 
   //! @brief Tag type used to opt a class into the @c stdexec::receiver concept.
   //!

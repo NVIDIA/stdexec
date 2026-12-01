@@ -22,6 +22,8 @@
 #include <bit>
 #include <cstddef>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_partial_spec_arg_list)
 
@@ -369,3 +371,5 @@ namespace experimental::execution
 namespace exec = experimental::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../../stdexec/__detail/__epilogue.hpp"

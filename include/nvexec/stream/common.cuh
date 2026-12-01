@@ -35,8 +35,7 @@
 #include "../detail/throw_on_cuda_error.cuh"
 #include "../detail/variant.cuh"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution
 {
@@ -176,14 +175,37 @@ namespace nv::execution
 
   namespace _strm
   {
+    // In host code, nvcc gives a __host__ __device__ lambda a wrapper type that is not
+    // trivially copyable, although the lambda's closure type is.
+#if STDEXEC_NVCC()
+#  define STDEXEC_NVCC_HOST_DEVICE_LAMBDA(_Ty) __nv_is_extended_host_device_lambda_closure_type(_Ty)
+#else
+#  define STDEXEC_NVCC_HOST_DEVICE_LAMBDA(_Ty) false
+#endif
+
 #if STDEXEC_HAS_BUILTIN(__is_reference)
     template <class... Ts>
-    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || __is_reference(Ts)) && ...);
+    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || __is_reference(Ts)
+                                   || STDEXEC_NVCC_HOST_DEVICE_LAMBDA(Ts))
+                                  && ...);
 #else
     template <class... Ts>
-    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || std::is_reference_v<Ts>)
+    concept trivially_copyable = ((STDEXEC_IS_TRIVIALLY_COPYABLE(Ts) || std::is_reference_v<Ts>
+                                   || STDEXEC_NVCC_HOST_DEVICE_LAMBDA(Ts))
                                   && ...);
 #endif
+
+    // The type of a kernel parameter that receives an argument of type `Ty`. nvcc rejects
+    // kernels with rvalue reference parameters, so a kernel receives a `T&&` argument as a
+    // `T&` parameter and casts it back to `T&&`. The kernel is launched with the argument
+    // types as explicit template arguments, and with the arguments as lvalues.
+    //
+    // nvcc also requires the template parameter pack of a variadic kernel to be its last
+    // template parameter, so callers must give the other template arguments explicitly
+    // too.
+    template <class Ty>
+    using _kernel_param_t =
+      STDEXEC::__if_c<std::is_rvalue_reference_v<Ty>, std::remove_reference_t<Ty>&, Ty>;
 
     inline auto get_stream_priority(stream_priority priority) -> std::pair<int, cudaError_t>
     {
@@ -465,7 +487,7 @@ namespace nv::execution
       decayed_tuple_t,
       __munique<__q<_nullable_variant_t>>::__f>;
 
-    inline constexpr get_stream_provider_t get_stream_provider{};
+    STDEXEC_GLOBAL_CONSTANT get_stream_provider_t get_stream_provider{};
 
     struct get_stream_t
     {
@@ -622,9 +644,9 @@ namespace nv::execution
       queue::producer   producer_;
     };
 
-    template <class Receiver, class... Args, class Tag>
+    template <class Receiver, class Tag, class... Args>
     STDEXEC_ATTRIBUTE(launch_bounds(1))
-    __global__ void continuation_kernel(Receiver rcvr, Tag, Args... args)
+    __global__ void continuation_kernel(Receiver rcvr, Tag, _kernel_param_t<Args>... args)
     {
       static_assert(trivially_copyable<Receiver, Tag, Args...>);
       Tag()(::cuda::std::move(rcvr), static_cast<Args&&>(args)...);
@@ -816,9 +838,10 @@ namespace nv::execution
         else
         {
           // pass a cudaError_t by value:
-          continuation_kernel<<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_),
-                                                         set_error_t(),
-                                                         cudaError_t(status));
+          continuation_kernel<OuterReceiver, set_error_t, cudaError_t>
+            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_),
+                                        set_error_t(),
+                                        cudaError_t(status));
         }
       }
 
@@ -831,10 +854,8 @@ namespace nv::execution
         }
         else
         {
-          continuation_kernel<OuterReceiver, Args&&...>  // by reference
-            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_),
-                                        Tag(),
-                                        static_cast<Args&&>(args)...);
+          continuation_kernel<OuterReceiver, Tag, Args&&...>  // by reference
+            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_), Tag(), args...);
         }
       }
 
@@ -961,22 +982,27 @@ namespace nv::execution
                                      connect_result_t<Sender, Receiver>>;
 
     // Connects a child or nested operation of a stream algorithm whose state is an
-    // opstate_base
-    template <class State, class Sender, class Receiver>
-    auto connect_stream_child(State& state, Sender&& sndr, Receiver rcvr)
-      -> stream_child_op_t<Sender, Receiver>
+    // opstate_base. (A function object, so that it can be passed to __emplace_from.)
+    struct connect_stream_child_t
     {
-      if constexpr (_needs_enqueue<Sender, Receiver>)
+      template <class State, class Sender, class Receiver>
+      auto operator()(State& state, Sender&& sndr, Receiver rcvr) const
+        -> stream_child_op_t<Sender, Receiver>
       {
-        return enqueue_opstate<Sender, Receiver>(static_cast<Sender&&>(sndr),
-                                                 static_cast<Receiver&&>(rcvr),
-                                                 state);
+        if constexpr (_needs_enqueue<Sender, Receiver>)
+        {
+          return enqueue_opstate<Sender, Receiver>(static_cast<Sender&&>(sndr),
+                                                   static_cast<Receiver&&>(rcvr),
+                                                   state);
+        }
+        else
+        {
+          return STDEXEC::connect(static_cast<Sender&&>(sndr), static_cast<Receiver&&>(rcvr));
+        }
       }
-      else
-      {
-        return STDEXEC::connect(static_cast<Sender&&>(sndr), static_cast<Receiver&&>(rcvr));
-      }
-    }
+    };
+
+    STDEXEC_GLOBAL_CONSTANT connect_stream_child_t connect_stream_child{};
 
     // The key of the operation through which a stream algorithm reports a CUDA error. It is
     // only known by its type: it sends set_error_t(cudaError_t), on the stream. (Reporting
@@ -1244,7 +1270,7 @@ namespace nv::execution
     }
   }  // namespace _strm
 
-  inline constexpr _strm::get_stream_t get_stream{};
+  STDEXEC_GLOBAL_CONSTANT _strm::get_stream_t get_stream{};
 
 #if CUDART_VERSION >= 13000
   inline __host__ cudaError_t cudaMemPrefetchAsync(void const * dev_ptr,
@@ -1313,4 +1339,4 @@ namespace nv::execution
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

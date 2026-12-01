@@ -222,4 +222,19 @@ namespace
     ex::sync_wait(snd);
     CHECK(result == 42);
   }
+
+  TEST_CASE("transform_each - is a sequence sender that cannot be connected",
+            "[sequence_senders][transform_each]")
+  {
+    // A sender that is not a sequence sender becomes one...
+    auto transformed = exec::transform_each(ex::just(42), ex::then([](int) noexcept {}));
+    STATIC_REQUIRE(exec::sequence_sender<decltype(transformed)>);
+    STATIC_REQUIRE(exec::sequence_sender_in<decltype(transformed)>);
+    STATIC_REQUIRE(
+      std::is_base_of_v<ex::__sequence_sender_tag, typename decltype(transformed)::sender_concept>);
+    // ...which can be subscribed...
+    STATIC_REQUIRE(requires { exec::subscribe(transformed, next_rcvr{}); });
+    // ...but not connected: that would not apply the adaptor to the item.
+    STATIC_REQUIRE(!ex::__connectable_to<decltype(transformed), expect_value_receiver<>>);
+  }
 }  // namespace

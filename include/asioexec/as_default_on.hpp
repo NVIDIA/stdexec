@@ -30,6 +30,8 @@
 
 #include "../exec/asio/as_default_on.hpp"  // IWYU pragma: export
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace asioexec
 {
 
@@ -45,3 +47,5 @@ namespace asioexec
     as_default_on{};
 
 }  // namespace asioexec
+
+#include "../stdexec/__detail/__epilogue.hpp"

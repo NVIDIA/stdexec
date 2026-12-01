@@ -143,7 +143,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr affine_t affine{};
+  STDEXEC_GLOBAL_CONSTANT affine_t affine{};
 
   namespace __affine
   {

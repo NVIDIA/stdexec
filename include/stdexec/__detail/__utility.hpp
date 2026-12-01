@@ -57,12 +57,12 @@ namespace STDEXEC
   {};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr struct __no_init_t
+  STDEXEC_GLOBAL_CONSTANT struct __no_init_t
   {
   } __no_init{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr struct __in_place_from_t
+  STDEXEC_GLOBAL_CONSTANT struct __in_place_from_t
   {
     explicit __in_place_from_t() = default;
   } __in_place_from{};
@@ -97,7 +97,7 @@ namespace STDEXEC
   template <class _Fun, class _Default, class... _As>
   using __call_result_or_t = __minvoke_or_q<__call_result_t, _Default, _Fun, _As...>;
 
-// BUGBUG TODO file this bug with nvc++
+// BUGBUG TODO file this bug with nvc++ (nvcc has it too)
 #  if STDEXEC_EDG()
   STDEXEC_MODULE_EXPORT_META
   template <auto const & _Fun, class... _As>

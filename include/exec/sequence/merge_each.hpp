@@ -34,10 +34,12 @@
 #include "../../stdexec/__detail/__sender_introspection.hpp"
 #include "../../stdexec/__detail/__stop_token.hpp"
 #include "../../stdexec/__detail/__variant.hpp"
-#include "../detail/basic_sequence.hpp"
+#include "../detail/sequence_algorithm.hpp"
 #include "../sender_for.hpp"
 
 #include <atomic>
+
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace experimental::execution
 {
@@ -265,7 +267,8 @@ namespace experimental::execution
     template <class _ErrorStorage, class _EnvFn>
     struct __error_next_receiver
     {
-      using receiver_concept = STDEXEC::receiver_tag;
+      using receiver_concept   = STDEXEC::receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __operation_base_interface_t = __operation_base_interface<_ErrorStorage>;
 
@@ -464,13 +467,9 @@ namespace experimental::execution
                   this,
                   __env_fn_t{&__rcvr_, &__nested_stop_}
                 };
-                __error_op_.__emplace_from(
-                  [&]()
-                  {
-                    return STDEXEC::connect(static_cast<__error_next_sender_t&&>(__next_sender),
-                                            static_cast<__error_next_receiver_t&&>(
-                                              __next_receiver));
-                  });
+                __error_op_.__emplace_from(STDEXEC::connect,
+                                           static_cast<__error_next_sender_t&&>(__next_sender),
+                                           static_cast<__error_next_receiver_t&&>(__next_receiver));
                 STDEXEC::start(__error_op_.value());
               }
               else
@@ -482,13 +481,10 @@ namespace experimental::execution
                     this,
                     __env_fn_t{&__rcvr_, &__nested_stop_}
                   };
-                  __error_op_.__emplace_from(
-                    [&]()
-                    {
-                      return STDEXEC::connect(static_cast<__error_next_sender_t&&>(__next_sender),
-                                              static_cast<__error_next_receiver_t&&>(
-                                                __next_receiver));
-                    });
+                  __error_op_.__emplace_from(STDEXEC::connect,
+                                             static_cast<__error_next_sender_t&&>(__next_sender),
+                                             static_cast<__error_next_receiver_t&&>(
+                                               __next_receiver));
                   STDEXEC::start(__error_op_.value());
                 }
                 STDEXEC_CATCH_ALL
@@ -532,7 +528,8 @@ namespace experimental::execution
     template <class _NestedValueReceiver, class _ErrorStorage>
     struct __receive_nested_value
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __operation_base_interface_t = __operation_base_interface<_ErrorStorage>;
 
@@ -722,7 +719,8 @@ namespace experimental::execution
     template <class _OperationBase>
     struct __receive_nested_values
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __error_storage_t = _OperationBase::__error_storage_t;
       using __receiver_t      = decltype(_OperationBase::__rcvr_);
@@ -828,13 +826,13 @@ namespace experimental::execution
           STDEXEC::set_value_t,
           _Completions,
           __arg_of_t<_Sequence, _Sender, _Env...>,
-          STDEXEC::__mtry<STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>>>;
+          STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>>;
       };
 
       template <class _Sequence, class _Sender, class... _Env>
       using __nested_sequences_from_item_type_t =
-        STDEXEC::__minvoke<__gather_sequences_t<_Sequence, _Sender, _Env...>,
-                           __sequence_aware_completion_signatures_of_t<_Sender, _Env...>>;
+        STDEXEC::__mcall<__gather_sequences_t<_Sequence, _Sender, _Env...>,
+                         STDEXEC::__completion_signatures_of_t<_Sender, _Env...>>;
 
       template <class _Sequence, class... _Env>
       struct __nested_sequences_fn
@@ -842,7 +840,7 @@ namespace experimental::execution
         template <class... _Senders>
         using __f = __mapply<
           STDEXEC::__munique<STDEXEC::__qq<__mlist>>,
-          STDEXEC::__minvoke<
+          STDEXEC::__mcall<
             STDEXEC::__mconcat<STDEXEC::__qq<__mlist>>,
             __minvoke_q<__nested_sequences_from_item_type_t, _Sequence, _Senders, _Env...>...>>;
       };
@@ -859,8 +857,8 @@ namespace experimental::execution
       struct __all_nested_values_fn
       {
         template <class... _Sequences>
-        using __f = STDEXEC::__minvoke<STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>,
-                                       __item_types_of_t<_Sequences, _Env...>...>;
+        using __f = STDEXEC::__mcall<STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>,
+                                     __item_types_of_t<_Sequences, _Env...>...>;
       };
 
       template <class _Sequence, class... _Env>
@@ -877,7 +875,7 @@ namespace experimental::execution
       {
         template <class _Sender>
         using __f =
-          STDEXEC::__error_types_t<__sequence_aware_completion_signatures_of_t<_Sender, _Env...>,
+          STDEXEC::__error_types_t<STDEXEC::__completion_signatures_of_t<_Sender, _Env...>,
                                    STDEXEC::__qq<STDEXEC::__mlist>>;
       };
 
@@ -897,7 +895,7 @@ namespace experimental::execution
       //
 
       template <class _Sequence, class... _Env>
-      using __errors_t = STDEXEC::__minvoke<
+      using __errors_t = STDEXEC::__mcall<
         STDEXEC::__mconcat<STDEXEC::__qq<STDEXEC::__mlist>>,
         // always include std::exception_ptr
         STDEXEC::__mlist<std::exception_ptr>,
@@ -928,9 +926,9 @@ namespace experimental::execution
       struct __nested_values_fn
       {
         template <class... _AllItems>
-        using __f = __minvoke<__munique<STDEXEC::__q<item_types>>,
-                              __merge_each::__nested_value_sender_t<_AllItems, _ErrorStorage>...,
-                              __merge_each::__error_sender_t<_ErrorStorage>>;
+        using __f = __mcall<__munique<STDEXEC::__q<item_types>>,
+                            __merge_each::__nested_value_sender_t<_AllItems, _ErrorStorage>...,
+                            __merge_each::__error_sender_t<_ErrorStorage>>;
       };
 
       template <class _Sequence, class... _Env>
@@ -952,11 +950,11 @@ namespace experimental::execution
       };
 
       template <class _Sequence, class _OperationBase>
-      using __nested_sequence_op_t = __minvoke<__nested_sequence_op_fn<_OperationBase>, _Sequence>;
+      using __nested_sequence_op_t = __mcall<__nested_sequence_op_fn<_OperationBase>, _Sequence>;
 
       template <class _Sequence, class _Receiver>
-      using __operation_base_t = __minvoke<
-        __mtry_q<__operation_base>,
+      using __operation_base_t = __mcall<
+        __q<__operation_base>,
         _Receiver,
         __error_variant_t<_Sequence, __env_with_inplace_stop_token_result_t<env_of_t<_Receiver>>>>;
 
@@ -977,7 +975,8 @@ namespace experimental::execution
     template <class _NextReceiver, class _OperationBase, class _NestedSeqOp>
     struct __receive_nested_sequence
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       using __next_op_base_t = __next_operation_base<_NextReceiver, _OperationBase, _NestedSeqOp>;
 
@@ -1118,7 +1117,8 @@ namespace experimental::execution
     template <class _OperationBase, class _NestedSeqOp>
     struct __receive_nested_sequences
     {
-      using receiver_concept = receiver_tag;
+      using receiver_concept   = receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       template <class _NestedSequenceSender>
       using __next_sequence_sender_t =
@@ -1249,7 +1249,7 @@ namespace experimental::execution
       auto operator()(_Sequence&& __sequence) const noexcept(__nothrow_decay_copyable<_Sequence>)
         -> __well_formed_sequence_sender auto
       {
-        return make_sequence_expr<merge_each_t>(__(), static_cast<_Sequence&&>(__sequence));
+        return __facade::__sender{merge_each_t(), __(), static_cast<_Sequence&&>(__sequence)};
       }
 
       // Concatenates and uniques lists of types (or propagates errors).
@@ -1257,8 +1257,8 @@ namespace experimental::execution
       {
         return []<class... _Lists>(_Lists...)
         {
-          return STDEXEC::__minvoke<STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__qq<__types>>>,
-                                    _Lists...>();
+          return STDEXEC::__mcall<STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__qq<__types>>>,
+                                  _Lists...>();
         };
       }
 
@@ -1372,7 +1372,7 @@ namespace experimental::execution
             {
               using __error_variant_t = STDEXEC::__mapply_q<
                 STDEXEC::__uniqued_variant,
-                STDEXEC::__minvoke<
+                STDEXEC::__mcall<
                   STDEXEC::__mconcat<STDEXEC::__qq<__types>>,
                   __types<std::exception_ptr>,
                   STDEXEC::__error_types_t<decltype(__all_sigs), STDEXEC::__qq<__types>>>>;
@@ -1427,3 +1427,13 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::merge_each_t> : exec::__sequence_algorithm<exec::merge_each_t>
+  {};
+}  // namespace STDEXEC
+
+#include "../../stdexec/__detail/__epilogue.hpp"

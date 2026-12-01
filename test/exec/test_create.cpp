@@ -19,20 +19,18 @@
 #include <exec/static_thread_pool.hpp>
 #include <stdexec/execution.hpp>
 #include <test_common/catch2.hpp>
+#include <test_common/receivers.hpp>
+#include <test_common/type_helpers.hpp>
 
 #include <optional>
+#include <tuple>
+#include <utility>
 
 using namespace std;
 namespace ex = STDEXEC;
 
 namespace
 {
-  struct immovable
-  {
-    immovable()            = default;
-    immovable(immovable&&) = delete;
-  };
-
   struct create_test_fixture
   {
     exec::static_thread_pool pool_{2};
@@ -123,5 +121,46 @@ namespace
     std::optional<std::tuple<>> res = STDEXEC::sync_wait(std::move(snd));
     CHECK(res.has_value());
     CHECK(called);
+  }
+  // Sets a flag when it is destroyed
+  struct result_guard
+  {
+    explicit result_guard(bool* destroyed) noexcept
+      : destroyed_(destroyed)
+    {}
+
+    result_guard(result_guard&& other) noexcept
+      : destroyed_(std::exchange(other.destroyed_, nullptr))
+    {}
+
+    ~result_guard()
+    {
+      if (destroyed_ != nullptr)
+        *destroyed_ = true;
+    }
+
+    bool* destroyed_;
+  };
+
+  TEST_CASE("create keeps what the function returns until the operation is destroyed",
+            "[detail][create]")
+  {
+    bool destroyed = false;
+    {
+      auto snd = exec::create<ex::set_value_t(int)>(
+        [&destroyed]<class Context>(Context& ctx) noexcept
+        {
+          ex::set_value(std::move(ctx.receiver), 42);
+          return result_guard{&destroyed};
+        });
+      check_val_types<ex::__mset<pack<int>>>(snd);
+      check_err_types<ex::__mset<>>(snd);
+      check_sends_stopped<false>(snd);
+
+      auto op = ex::connect(std::move(snd), expect_value_receiver{42});
+      ex::start(op);
+      CHECK_FALSE(destroyed);
+    }
+    CHECK(destroyed);
   }
 }  // anonymous namespace

@@ -21,9 +21,10 @@
 #include "../sender_for.hpp"
 #include "../sequence_senders.hpp"
 
-#include "../detail/basic_sequence.hpp"
 #include "stdexec/__detail/__diagnostics.hpp"
 #include "stdexec/__detail/__meta.hpp"
+
+#include "../../stdexec/__detail/__prologue.hpp"
 
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
@@ -49,129 +50,67 @@ namespace experimental::execution
   {
     using namespace STDEXEC;
 
-    template <class _Receiver, class _Adaptor>
-    struct __operation_base
+    // transform_each(sequence, adaptor): the items of the sequence, transformed by the adaptor.
+    // It is a sequence sender even when the sequence is a plain sender (whose only item is
+    // itself), and it can only be subscribed: connecting it would not apply the adaptor.
+    struct __algo : __facade::__defaults
     {
-      _Receiver __rcvr_;
-      _Adaptor  __adaptor_;
-    };
+      template <class>
+      using __item_source = __facade::__child<0>;
 
-    template <class _Receiver, class _Adaptor>
-    struct __receiver
-    {
-      using receiver_concept = STDEXEC::receiver_tag;
+      static constexpr bool __always_sequence  = true;
+      static constexpr bool __supports_connect = false;
 
-      template <class _Item>
-      auto set_next(_Item&& __item) & noexcept(
-        __nothrow_callable<set_next_t, _Receiver&, __call_result_t<_Adaptor&, _Item>>
-        && __nothrow_callable<_Adaptor&, _Item>)
-        -> next_sender_of_t<_Receiver, __call_result_t<_Adaptor&, _Item>>
+      // Subscribes the sequence like exec::subscribe, which adapts a sender that is not a
+      // sequence sender.
+      template <class _Key, class _State, class _Sequence, class _Receiver>
+      static constexpr auto __subscribe(_Key, _State&, _Sequence&& __sequence, _Receiver __rcvr)
+        noexcept(__nothrow_subscribable<_Sequence, _Receiver>)
+          -> subscribe_result_t<_Sequence, _Receiver>
       {
-        return exec::set_next(__opstate_->__rcvr_,
-                              __opstate_->__adaptor_(static_cast<_Item&&>(__item)));
+        return exec::subscribe(static_cast<_Sequence&&>(__sequence),
+                               static_cast<_Receiver&&>(__rcvr));
       }
 
-      void set_value() noexcept
+      // Applies the adaptor to the item, and sends the result.
+      template <class _Key, class _State, class _Rcvr, class _Item>
+      static constexpr auto __next(_Key, _State& __state, _Rcvr& __rcvr, _Item&& __item) noexcept(
+        __nothrow_callable<set_next_t, _Rcvr&, __call_result_t<decltype((__state.__data_)), _Item>>
+        && __nothrow_callable<decltype((__state.__data_)), _Item>)
+        -> next_sender_of_t<_Rcvr, __call_result_t<decltype((__state.__data_)), _Item>>
       {
-        STDEXEC::set_value(static_cast<_Receiver&&>(__opstate_->__rcvr_));
+        return exec::set_next(__rcvr, __state.__data_(static_cast<_Item&&>(__item)));
       }
 
-      template <class _Error>
-      void set_error(_Error&& __error) noexcept
+      // The attributes of the sequence
+      template <class _Sender>
+      static constexpr auto __get_attrs(_Sender const & __sndr) noexcept -> decltype(auto)
       {
-        STDEXEC::set_error(static_cast<_Receiver&&>(__opstate_->__rcvr_),
-                           static_cast<_Error&&>(__error));
+        return STDEXEC::get_env(__facade::__get_child<0>(__sndr));
       }
 
-      void set_stopped() noexcept
-        requires __callable<set_stopped_t, _Receiver>
+      template <class _Sender, class... _Env>
+      static consteval auto __get_completion_signatures()
       {
-        STDEXEC::set_stopped(static_cast<_Receiver&&>(__opstate_->__rcvr_));
-      }
-
-      auto get_env() const noexcept -> env_of_t<_Receiver>
-      {
-        return STDEXEC::get_env(__opstate_->__rcvr_);
-      }
-
-      __operation_base<_Receiver, _Adaptor>* __opstate_;
-    };
-
-    template <class _Sender, class _Receiver, class _Adaptor>
-    struct __operation : __operation_base<_Receiver, _Adaptor>
-    {
-      __operation(_Sender&& __sndr, _Receiver __rcvr, _Adaptor __adaptor)
-        : __operation_base<_Receiver, _Adaptor>{static_cast<_Receiver&&>(__rcvr),
-                                                static_cast<_Adaptor&&>(__adaptor)}
-        , __opstate_{
-            exec::subscribe(static_cast<_Sender&&>(__sndr), __receiver<_Receiver, _Adaptor>{this})}
-      {}
-
-      void start() & noexcept
-      {
-        STDEXEC::start(__opstate_);
-      }
-
-      subscribe_result_t<_Sender, __receiver<_Receiver, _Adaptor>> __opstate_;
-    };
-
-    template <class _Receiver>
-    struct __subscribe_fn
-    {
-      _Receiver& __rcvr_;
-
-      template <class _Adaptor, class _Sequence>
-      auto operator()(__ignore, _Adaptor __adaptor, _Sequence&& __sequence)
-        noexcept(__nothrow_decay_copyable<_Adaptor, _Sequence>
-                 && __nothrow_subscribable<_Sequence, __receiver<_Receiver, _Adaptor>>)
-          -> __operation<_Sequence, _Receiver, _Adaptor>
-      {
-        return {static_cast<_Sequence&&>(__sequence),
-                static_cast<_Receiver&&>(__rcvr_),
-                static_cast<_Adaptor&&>(__adaptor)};
-      }
-    };
-
-    struct transform_each_t
-    {
-      template <sender _Sequence, __sender_adaptor_closure _Adaptor>
-      auto operator()(_Sequence&& __sndr, _Adaptor&& __adaptor) const
-        noexcept(__nothrow_decay_copyable<_Sequence, _Adaptor>)  //
-        -> __well_formed_sequence_sender auto
-      {
-        return make_sequence_expr<transform_each_t>(static_cast<_Adaptor&&>(__adaptor),
-                                                    static_cast<_Sequence&&>(__sndr));
-      }
-
-      template <class _Adaptor>
-      STDEXEC_ATTRIBUTE(always_inline)
-      constexpr auto
-      operator()(_Adaptor&& __adaptor) const noexcept(__nothrow_decay_copyable<_Adaptor>)
-      {
-        return __closure(*this, static_cast<_Adaptor&&>(__adaptor));
-      }
-
-      template <class _Self, class... _Env>
-      static consteval auto get_completion_signatures()
-      {
-        static_assert(sender_for<_Self, transform_each_t>);
-        return exec::__sequence_completion_signatures_of<__child_of<_Self>, _Env...>();
+        return exec::__sequence_completion_signatures_of<__facade::__nth_child_of_t<_Sender, 0>,
+                                                         _Env...>();
       }
 
       static consteval auto __collect_item_types()
       {
         return []<class... _Senders>(STDEXEC::__mtype<_Senders>...)
         {
-          return STDEXEC::__minvoke<STDEXEC::__munique<STDEXEC::__qq<item_types>>, _Senders...>();
+          return STDEXEC::__mcall<STDEXEC::__munique<STDEXEC::__qq<item_types>>, _Senders...>();
         };
       }
 
+      // The items are the results of applying the adaptor to the sequence's.
       template <class _Self, class... _Env>
-      static consteval auto get_item_types()
+      static consteval auto __get_item_types()
       {
-        static_assert(sender_for<_Self, transform_each_t>);
-        using __closure_t  = STDEXEC::__decay_t<__data_of<_Self>>&;
-        auto __child_items = exec::get_item_types<__child_of<_Self>, _Env...>();
+        using __closure_t  = __decay_t<__facade::__data_of_t<_Self>>&;
+        using __child_t    = __facade::__nth_child_of_t<_Self, 0>;
+        auto __child_items = exec::get_item_types<__child_t, _Env...>();
 
         if constexpr (STDEXEC::__merror<decltype(__child_items)>)
         {
@@ -185,9 +124,9 @@ namespace experimental::execution
               if constexpr (!__callable<__closure_t, _ItemSender>)
               {
                 return exec::__invalid_item_types<_TRANSFORM_EACH_ADAPTOR_INVOCATION_FAILED_<_Self>,
-                                                  _WITH_SEQUENCE_<__child_of<_Self>>,
+                                                  _WITH_SEQUENCE_<__child_t>,
                                                   __fn_t<_WITH_ENVIRONMENT_, _Env>...,
-                                                  _WITH_ADAPTOR_<__data_of<_Self>>,
+                                                  _WITH_ADAPTOR_<__facade::__data_of_t<_Self>>,
                                                   _WITH_ITEM_SENDER_(_ItemSender)>();
               }
               else
@@ -198,28 +137,26 @@ namespace experimental::execution
             __collect_item_types());
         }
       }
+    };
 
-      template <class _Self, class _Receiver>
-      using __receiver_t = __receiver<_Receiver, __data_of<_Self>>;
-
-      template <class _Self, class _Receiver>
-      using __operation_t = __operation<__child_of<_Self>, _Receiver, __data_of<_Self>>;
-
-      template <class _Self, receiver _Receiver>
-      static auto subscribe(_Self&& __self, _Receiver __rcvr)
-        noexcept(__nothrow_applicable<__subscribe_fn<_Receiver>, _Self>)
-          -> __apply_result_t<__subscribe_fn<_Receiver>, _Self>
+    struct transform_each_t
+    {
+      template <sender _Sequence, __sender_adaptor_closure _Adaptor>
+      auto operator()(_Sequence&& __sndr, _Adaptor&& __adaptor) const
+        noexcept(__nothrow_decay_copyable<_Sequence, _Adaptor>)  //
+        -> __well_formed_sequence_sender auto
       {
-        static_assert(sender_for<_Self, transform_each_t>);
-        return __apply(__subscribe_fn<_Receiver>{__rcvr}, static_cast<_Self&&>(__self));
+        return __facade::__sender{transform_each_t(),
+                                  static_cast<_Adaptor&&>(__adaptor),
+                                  static_cast<_Sequence&&>(__sndr)};
       }
 
-      template <class _Sexpr>
-      static decltype(auto) get_env(_Sexpr const & __sexpr) noexcept
+      template <class _Adaptor>
+      STDEXEC_ATTRIBUTE(always_inline)
+      constexpr auto
+      operator()(_Adaptor&& __adaptor) const noexcept(__nothrow_decay_copyable<_Adaptor>)
       {
-        return __apply([]<class _Child>(__ignore, __ignore, _Child const & __child)
-                         -> decltype(auto) { return STDEXEC::get_env(__child); },
-                       __sexpr);
+        return __closure(*this, static_cast<_Adaptor&&>(__adaptor));
       }
     };
   }  // namespace __transform_each
@@ -230,4 +167,14 @@ namespace experimental::execution
 
 namespace exec = experimental::execution;
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::transform_each_t> : exec::__transform_each::__algo
+  {};
+}  // namespace STDEXEC
+
 STDEXEC_PRAGMA_POP()
+
+#include "../../stdexec/__detail/__epilogue.hpp"

@@ -65,6 +65,23 @@ import stdexec;
  *    - Synchronized through takeover()/grant() atomic swaps
  *    - Verified by is_writable() before block reuse
  *
+ * CHOOSING THE NUMBER OF BLOCKS:
+ * ------------------------------
+ * The owner's current block is never stolen from, so a queue with one block
+ * works as a plain LIFO stack and its thieves never get anything. Use at least
+ * two blocks for stealing. The paper recommends at least 8 blocks of at least 64
+ * items each, and warns that a queue holding fewer items than a block can
+ * prevent stealing altogether.
+ *
+ * GRANTING BLOCKS:
+ * ---------------
+ * Thieves never steal from the owner's current block. The owner grants a block
+ * to the thieves when it moves on to the next block, which it does as soon as
+ * a push fills the block, not when the next push needs room. So every item is
+ * up for stealing once its block is full, and with blocks of one item, as soon
+ * as it is pushed. grant_count() tells the owner when that happened, so that
+ * it can make sure some thread looks for the items.
+ *
  * THREAD SAFETY:
  * -------------
  * - Owner thread: Exclusively calls push_back() and pop_back()
@@ -73,6 +90,8 @@ import stdexec;
  * - start_block_: Modified only by owner when reclaiming blocks
  * - Block synchronization via head_/steal_tail_ swaps and acquire/release ordering
  */
+
+#  include "../../stdexec/__detail/__prologue.hpp"
 
 STDEXEC_MODULE_EXPORT
 namespace experimental::execution::bwos
@@ -118,6 +137,12 @@ namespace experimental::execution::bwos
     [[nodiscard]]
     auto num_blocks() const noexcept -> std::size_t;
 
+    // The number of times the owner has granted a block with items in it to
+    // the thieves. Only the owner may call this. A push that increments it has
+    // made items available for stealing.
+    [[nodiscard]]
+    auto grant_count() const noexcept -> std::size_t;
+
    private:
     template <class Sp>
     using allocator_of_t = std::allocator_traits<Allocator>::template rebind_alloc<Sp>;
@@ -146,9 +171,13 @@ namespace experimental::execution::bwos
       [[nodiscard]]
       auto is_writable(std::uint32_t round) const noexcept -> bool;
 
-      void grant() noexcept;
+      // Returns whether the block has items for the thieves now.
+      auto grant() noexcept -> bool;
 
       auto reclaim(std::uint32_t round) noexcept -> void;
+
+      [[nodiscard]]
+      auto is_full() const noexcept -> bool;
 
       [[nodiscard]]
       auto block_size() const noexcept -> std::size_t;
@@ -211,6 +240,9 @@ namespace experimental::execution::bwos
 
     // log2(blocks_.size()) for extracting the round from counters.
     int round_shift_{};
+
+    // See grant_count(). Only the owner thread accesses it.
+    std::size_t grant_count_{};
   };
 
   //////////////////////////////////////////////////////////////////////////////
@@ -292,6 +324,12 @@ namespace experimental::execution::bwos
       auto        ec            = current_block.put(value);
       if (ec == lifo_queue_error_code::success)
       {
+        if (current_block.is_full())
+        {
+          // Grant the full block right away (see GRANTING BLOCKS). If the
+          // next block is not free yet, the next push tries again.
+          advance_put_index(owner);
+        }
         return true;
       }
       assert(ec == lifo_queue_error_code::full);
@@ -312,6 +350,11 @@ namespace experimental::execution::bwos
       first                     = current_block.bulk_put(first, last);
     }
     while (first != last && advance_put_index(owner));
+    if (first == last && blocks_[index_of(owner)].is_full())
+    {
+      // Grant the full block right away (see GRANTING BLOCKS).
+      advance_put_index(owner);
+    }
     return first;
   }
 
@@ -325,6 +368,12 @@ namespace experimental::execution::bwos
   auto lifo_queue<Tp, Allocator>::num_blocks() const noexcept -> std::size_t
   {
     return blocks_.size();
+  }
+
+  template <class Tp, class Allocator>
+  auto lifo_queue<Tp, Allocator>::grant_count() const noexcept -> std::size_t
+  {
+    return grant_count_;
   }
 
   template <class Tp, class Allocator>
@@ -388,7 +437,10 @@ namespace experimental::execution::bwos
       start_block_.store(first + 1, STDEXEC::__std::memory_order_relaxed);
     }
     block_type& current_block = blocks_[owner_index];
-    current_block.grant();
+    if (current_block.grant())
+    {
+      ++grant_count_;
+    }
     owner = next;
     next_block.reclaim(next_round);
     last_block_.store(owner, STDEXEC::__std::memory_order_relaxed);
@@ -547,7 +599,6 @@ namespace experimental::execution::bwos
                                            : lifo_queue_error_code::empty;
       return result;
     }
-    // Acquire ordering ensures we see items written by owner's release in put()
     std::uint64_t back = tail_.load(STDEXEC::__std::memory_order_acquire);
     if (sidx == back)
     {
@@ -555,8 +606,19 @@ namespace experimental::execution::bwos
       result.status = lifo_queue_error_code::empty;
       return result;
     }
-    // Try to claim the item at spos by atomically incrementing steal_tail_
-    if (!steal_tail_.compare_exchange_strong(spos, spos + 1, STDEXEC::__std::memory_order_relaxed))
+    // Try to claim the item at spos by atomically incrementing steal_tail_.
+    //
+    // The acquire on success pairs with the release store of steal_tail_ in
+    // grant(), either directly or through the claims of other thieves, which
+    // continue its release sequence. That is what makes the owner's write of
+    // the claimed slot visible here. The tail_ load above does not: the value
+    // it reads can be older than the owner's last write to this slot, e.g.
+    // when the owner took the block back with takeover(), refilled the slot,
+    // and granted the block again after the load.
+    if (!steal_tail_.compare_exchange_strong(spos,
+                                             spos + 1,
+                                             STDEXEC::__std::memory_order_acquire,
+                                             STDEXEC::__std::memory_order_relaxed))
     {
       // Another thief claimed this item, retry
       result.status = lifo_queue_error_code::conflict;
@@ -638,7 +700,13 @@ namespace experimental::execution::bwos
   }
 
   template <class Tp, class Allocator>
-  void lifo_queue<Tp, Allocator>::block_type::grant() noexcept
+  auto lifo_queue<Tp, Allocator>::block_type::is_full() const noexcept -> bool
+  {
+    return (tail_.load(STDEXEC::__std::memory_order_relaxed) & 0xFFFF'FFFFu) == block_size();
+  }
+
+  template <class Tp, class Allocator>
+  auto lifo_queue<Tp, Allocator>::block_type::grant() noexcept -> bool
   {
     // Called when the owner moves forward to a new block. Makes the current
     // block fully available for stealing by swapping head_ and steal_tail_. The
@@ -648,10 +716,15 @@ namespace experimental::execution::bwos
     std::uint64_t block_end = steal_tail_.load(STDEXEC::__std::memory_order_relaxed);
     std::uint64_t old_head  = head_.exchange(block_end, STDEXEC::__std::memory_order_relaxed);
     // Release ordering ensures thieves see all items we wrote before starting
-    // to steal
+    // to steal. It pairs with the acquire of a successful claim in steal().
     steal_tail_.store(old_head, STDEXEC::__std::memory_order_release);
+    // The owner grants only full blocks, so the thieves have items to steal
+    // unless they stole all of them before the owner last took the block back.
+    return (old_head & 0xFFFF'FFFFu) < block_size();
   }
 }  // namespace experimental::execution::bwos
 
 namespace exec = experimental::execution;
+
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

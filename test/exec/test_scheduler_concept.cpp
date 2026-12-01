@@ -81,7 +81,6 @@ namespace
 #endif
     STATIC_REQUIRE(has_scheduler_concept<exec::timed_thread_scheduler>);
     STATIC_REQUIRE(has_scheduler_concept<exec::trampoline_scheduler>);
-    STATIC_REQUIRE(has_scheduler_concept<exec::__resched::__scheduler>);
   }
 
   TEST_CASE("schedulers satisfy the stdexec scheduler concept",

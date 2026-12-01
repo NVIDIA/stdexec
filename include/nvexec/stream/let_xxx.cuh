@@ -27,8 +27,7 @@
 
 #include <cstddef>
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution::_strm
 {
@@ -42,9 +41,9 @@ namespace nv::execution::_strm
   {
     using namespace STDEXEC;
 
-    template <class... Args, class Fun, class ResultSenderT>
+    template <class Fun, class ResultSenderT, class... Args>
     STDEXEC_ATTRIBUTE(launch_bounds(1))
-    __global__ void _let_kernel(Fun fn, ResultSenderT* result, Args... args)
+    __global__ void _let_kernel(Fun fn, ResultSenderT* result, _strm::_kernel_param_t<Args>... args)
     {
       static_assert(trivially_copyable<Fun, Args...>);
       new (result) ResultSenderT(::cuda::std::move(fn)(static_cast<Args&&>(args)...));
@@ -280,8 +279,8 @@ namespace nv::execution::_strm
             state.temp_size_    = sizeof(sndr2_t);
             auto* sndr2         = static_cast<sndr2_t*>(memory);
 
-            _let_kernel<Args&&...>
-              <<<1, 1, 0, stream>>>(std::move(state.fn_), sndr2, static_cast<Args&&>(args)...);
+            _let_kernel<fn_t, sndr2_t, Args&&...>
+              <<<1, 1, 0, stream>>>(std::move(state.fn_), sndr2, args...);
 
             // The sender is read on the host to connect it.
             cudaError_t status = STDEXEC_LOG_CUDA_API(cudaStreamSynchronize(stream));
@@ -291,13 +290,10 @@ namespace nv::execution::_strm
             }
 
             state.defer_temp_storage_destruction(sndr2);
-            auto& op = state.result_ops_.__emplace_from(
-              [&]
-              {
-                return _strm::connect_stream_child(state,
-                                                   static_cast<sndr2_t&&>(*sndr2),
-                                                   rcvr2_t{&state});
-              });
+            auto& op = state.result_ops_.__emplace_from(_strm::connect_stream_child,
+                                                        state,
+                                                        static_cast<sndr2_t&&>(*sndr2),
+                                                        rcvr2_t{&state});
             return result_t(__facade::__start_nested<key_t>(op));
           }
         }
@@ -352,4 +348,4 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::let_t<LetTag>>
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

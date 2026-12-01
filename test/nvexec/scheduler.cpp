@@ -3,7 +3,9 @@
 #include "nvexec/multi_gpu_context.cuh"
 #include "nvexec/stream_context.cuh"
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_scheduler_test
 {
   TEST_CASE("nvexec stream scheduler equality includes priority", "[cuda][stream][scheduler]")
   {
@@ -52,4 +54,4 @@ namespace
     nvexec::stream_context stream_ctx{};
     STATIC_REQUIRE(std::same_as<decltype(stream_ctx.get_scheduler()), nvexec::stream_scheduler>);
   }
-}  // namespace
+}  // namespace nvexec_scheduler_test

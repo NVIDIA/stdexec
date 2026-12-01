@@ -31,6 +31,9 @@
 
 #  include <coroutine>
 #  include <exception>
+#  if __has_include(<stop_token>)
+#    include <stop_token>
+#  endif
 #  include <string>
 
 namespace ex = STDEXEC;

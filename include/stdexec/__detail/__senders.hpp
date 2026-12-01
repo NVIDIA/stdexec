@@ -74,13 +74,29 @@ namespace STDEXEC
 
   //////////////////////////////////////////////////////////////////////////////
   // early sender type-checking
+  //! Checks that a sender is well-formed: that it type-checks on its own
+  //! (`sender_in<_Sender>`) or that its completions depend on its environment
+  //! (`dependent_sender<_Sender>`). A sender that is not well-formed is
+  //! reported with a `static_assert` that names the reason. gcc truncates
+  //! unsatisfied-constraint explanations at its default concepts diagnostics
+  //! depth, so the `static_assert` is fired from the concept's own definition
+  //! instead of leaving the reason at the end of a nested explanation.
+  //!
+  //! Using this as a deduced return type constraint, `-> __well_formed_sender auto`,
+  //! checks the sender where it is built, without moving it.
+  template <class _Sender>
+  constexpr auto __is_well_formed() noexcept -> bool
+  {
+    if constexpr (!sender_in<_Sender> && !dependent_sender<_Sender>)
+    {
+      STDEXEC::__diagnose_sender_concept_failure<_Sender>();
+    }
+    return true;
+  }
+
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender>
-  concept __well_formed_sender = sender_in<_Sender> || dependent_sender<_Sender>;
-
-  template <__well_formed_sender _Sender>
-  constexpr void __ensure_well_formed_sender() noexcept
-  {}
+  concept __well_formed_sender = STDEXEC::__is_well_formed<_Sender>();
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

@@ -21,6 +21,8 @@
 #include "../any_sender_of.hpp"
 #include "../sequence_senders.hpp"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Woverloaded-virtual")
 
@@ -232,3 +234,5 @@ namespace experimental::execution
 STDEXEC_PRAGMA_POP()
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

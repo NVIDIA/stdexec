@@ -47,7 +47,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr schedule_from_t schedule_from{};
+  STDEXEC_GLOBAL_CONSTANT schedule_from_t schedule_from{};
 
   namespace __schedule_from
   {

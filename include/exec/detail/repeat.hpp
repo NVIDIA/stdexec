@@ -24,6 +24,8 @@
 #include <exception>
 #include <type_traits>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 // The repeating algorithms (repeat_n, repeat_until, and repeat) are facade algorithms (see
 // __sender_facade.hpp) that share what is here. Each iteration bounces on a trampoline
 // scheduler, so that iterations that complete synchronously do not overflow the stack,
@@ -92,8 +94,11 @@ namespace experimental::execution::__repeat
     using __child_t       = __repeat::__child_t<_Sender>;
     using __body_rcvr_t   = __body_receiver_t<_Algo, _Sender, _Receiver>;
     using __bounce_rcvr_t = __facade::__receiver_t<_Algo, __bounce, __state, _Sender, _Receiver>;
-    using __body_op_t     = connect_result_t<__child_t, __body_rcvr_t>;
-    using __bounce_op_t   = connect_result_t<__bounce_sender_t, __bounce_rcvr_t>;
+    // (A walk's state holds a placeholder for the body's operation: see
+    // __facade::__state_op_t. The trampoline's operation is the same in every walk.)
+    using __body_op_t =
+      __facade::__state_op_t<_Receiver, connect_result_t, __child_t, __body_rcvr_t>;
+    using __bounce_op_t = connect_result_t<__bounce_sender_t, __bounce_rcvr_t>;
 
     static constexpr bool __nothrow_connect = __nothrow_constructible_from<__child_t, __child_t &>
                                            && __nothrow_connectable<__child_t, __body_rcvr_t>;
@@ -118,10 +123,19 @@ namespace experimental::execution::__repeat
 
     // Connects the body of the next iteration, destroying the operation of the last one.
     // (This happens in the last one's completion. Operations that complete must not touch
-    // themselves afterward.)
+    // themselves afterward.) If the state is for a walk, __body_op_ is a placeholder.
     constexpr auto __connect_body() noexcept(__nothrow_connect) -> __body_op_t &
     {
-      return __body_op_.__emplace_from(STDEXEC::connect, __child_t(__child_), __body_rcvr_t{this});
+      if constexpr (__facade::__walking_receiver<_Receiver>)
+      {
+        return __body_op_.emplace();
+      }
+      else
+      {
+        return __body_op_.__emplace_from(STDEXEC::connect,
+                                         __child_t(__child_),
+                                         __body_rcvr_t{this});
+      }
     }
 
     // Destroys the operations, before the operation completes
@@ -137,15 +151,6 @@ namespace experimental::execution::__repeat
     __optional<__bounce_op_t> __bounce_op_{};
     __optional<__body_op_t>   __body_op_{};
   };
-
-  template <class _Algo, class _Sender, class _Receiver>
-  consteval auto __nothrow_state() noexcept -> bool
-  {
-    if constexpr (__connectable<_Algo, _Sender, _Receiver>)
-      return __state<_Algo, _Sender, _Receiver>::__nothrow_v;
-    else
-      return true;
-  }
 
   // The base of the repeating algorithms. _Derived is the algorithm, which says what the
   // body's value completions mean (with a __complete(__body, ...) handler), and how the
@@ -202,9 +207,22 @@ namespace experimental::execution::__repeat
       return STDEXEC::schedule(trampoline_scheduler{});
     }
 
-    template <class _Sender, class _Receiver>
-    static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr)
-      noexcept(__repeat::__nothrow_state<_Derived, _Sender, _Receiver>())
+    // The _StateT template-template parameter exists so that the __state_type
+    // alias below can compute the return type of __get_state without needing to
+    // know if it throws.
+    template <template <class...> class _StateT = __state, class _Sender, class _Receiver>
+      requires __std::copy_constructible<__child_t<_Sender>>
+            && __connectable<_Derived, _Sender, _Receiver>
+    static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr) noexcept(
+      __nothrow_constructible_from<_StateT<_Derived, _Sender, _Receiver>, _Sender, _Receiver>)
+      -> __state<_Derived, _Sender, _Receiver>
+    {
+      return __state<_Derived, _Sender, _Receiver>(static_cast<_Sender &&>(__sndr),
+                                                   static_cast<_Receiver &&>(__rcvr));
+    }
+
+    template <template <class...> class _StateT = __state, class _Sender>
+    static constexpr auto __get_state(_Sender &&, __ignore) noexcept
     {
       using __tag_t = __decay_t<_Sender>::__tag_t;
       if constexpr (!__std::copy_constructible<__child_t<_Sender>>)
@@ -214,19 +232,19 @@ namespace experimental::execution::__repeat
                             _WHY_(_THE_INPUT_SENDER_MUST_BE_COPYABLE_),
                             _WITH_SENDER_<__child_t<_Sender>>>();
       }
-      else if constexpr (!__connectable<_Derived, _Sender, _Receiver>)
+      else
       {
         return __mexception<_WHAT_(_INVALID_ARGUMENT_),
                             _WHERE_(_IN_ALGORITHM_, __tag_t),
                             _WHY_(_THE_SENDER_CANNOT_BE_CONNECTED_),
                             _WITH_SENDER_<__child_t<_Sender>>>();
       }
-      else
-      {
-        return __state<_Derived, _Sender, _Receiver>(static_cast<_Sender &&>(__sndr),
-                                                     static_cast<_Receiver &&>(__rcvr));
-      }
     }
+
+    template <class _Sender, class _Receiver>
+    using __state_type =
+      decltype(__algo_base::__get_state<__mconst<__ignore>::__f>(__declval<_Sender>(),
+                                                                 __declval<_Receiver>()));
 
     // Starts an iteration: the trampoline, which starts the body
     template <class _State>
@@ -335,3 +353,5 @@ namespace experimental::execution::__repeat
     }
   };
 }  // namespace experimental::execution::__repeat
+
+#include "../../stdexec/__detail/__epilogue.hpp"

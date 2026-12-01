@@ -29,8 +29,7 @@
 #include <exception>
 #include <utility>
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution::_strm
 {
@@ -240,13 +239,10 @@ namespace nv::execution::_strm
           auto connect_and_start = [&]()
           {
             using child_t = State::child_t;
-            auto& op      = state.body_op_.__emplace_from(
-              [&]
-              {
-                return _strm::connect_stream_child(state,
-                                                   child_t(state.child_),
-                                                   body_rcvr_t{&state});
-              });
+            auto& op      = state.body_op_.__emplace_from(_strm::connect_stream_child,
+                                                     state,
+                                                     child_t(state.child_),
+                                                     body_rcvr_t{&state});
             return __facade::__start_nested<body>(op);
           };
 
@@ -377,4 +373,4 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::repeat_n_t>
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

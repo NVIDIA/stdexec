@@ -28,9 +28,10 @@
 #include "adaptor.cuh"
 #include "common.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
 
 namespace nv::execution
 {
@@ -47,7 +48,7 @@ namespace nv::execution
 
     namespace _launch
     {
-      template <class... Args, class Fun>
+      template <class Fun, class... Args>
       __global__ void _launch_kernel(Fun fn, cudaStream_t stream, Args... args)
       {
         static_assert(trivially_copyable<Fun, Args...>);
@@ -83,7 +84,7 @@ namespace nv::execution
           {
             cudaStream_t  stream = state.get_stream();
             launch_params p      = state.data_.params_;
-            _launch_kernel<Args&...>
+            _launch_kernel<fun_t, Args&...>
               <<<p.grid_size, p.block_size, p.shared_memory, stream>>>(std::move(state.data_.fun_),
                                                                        stream,
                                                                        args...);
@@ -138,7 +139,7 @@ namespace nv::execution
     };
   }  // namespace _strm
 
-  inline constexpr _strm::launch_t launch{};
+  STDEXEC_GLOBAL_CONSTANT _strm::launch_t launch{};
 
 }  // namespace nv::execution
 
@@ -150,3 +151,5 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::launch_t>
 namespace nvexec = nv::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../../stdexec/__detail/__epilogue.hpp"

@@ -23,6 +23,8 @@
 
 #include "../thread_pool_base.hpp"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::asio
 {
   class asio_thread_pool : public exec::thread_pool_base<asio_thread_pool>
@@ -77,3 +79,5 @@ namespace experimental::execution::asio
 }  // namespace experimental::execution::asio
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

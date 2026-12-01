@@ -18,11 +18,13 @@
 
 #include "../../stdexec/execution.hpp"
 
-#include "../detail/basic_sequence.hpp"
+#include "../detail/sequence_algorithm.hpp"
 #include "../sender_for.hpp"
 #include "../sequence_senders.hpp"
 #include "ignore_all_values.hpp"
 #include "transform_each.hpp"
+
+#include "../../stdexec/__detail/__prologue.hpp"
 
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
@@ -42,7 +44,8 @@ namespace experimental::execution
     template <class _Receiver>
     struct __result_receiver
     {
-      using receiver_concept = STDEXEC::receiver_tag;
+      using receiver_concept   = STDEXEC::receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
 
       void set_value() noexcept
       {
@@ -150,7 +153,7 @@ namespace experimental::execution
       {
         return []<class... _ItemLists>(_ItemLists...)
         {
-          return STDEXEC::__minvoke<
+          return STDEXEC::__mcall<
             STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__qq<exec::item_types>>>,
             _ItemLists...>();
         };
@@ -170,7 +173,7 @@ namespace experimental::execution
       auto operator()(_Sequences&&... __sequences) const
         noexcept(__nothrow_decay_copyable<_Sequences...>) -> __well_formed_sequence_sender auto
       {
-        return make_sequence_expr<merge_t>({}, static_cast<_Sequences&&>(__sequences)...);
+        return __facade::__sender{merge_t(), __(), static_cast<_Sequences&&>(__sequences)...};
       }
 
       template <class _Self, class... _Env>
@@ -208,4 +211,14 @@ namespace experimental::execution
 
 namespace exec = experimental::execution;
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::merge_t> : exec::__sequence_algorithm<exec::merge_t>
+  {};
+}  // namespace STDEXEC
+
 STDEXEC_PRAGMA_POP()
+
+#include "../../stdexec/__detail/__epilogue.hpp"

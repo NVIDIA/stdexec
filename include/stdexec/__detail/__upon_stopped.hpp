@@ -206,7 +206,7 @@ namespace STDEXEC
   //! example.
   //!
   //! @hideinitializer
-  inline constexpr upon_stopped_t upon_stopped{};
+  STDEXEC_GLOBAL_CONSTANT upon_stopped_t upon_stopped{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

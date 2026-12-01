@@ -25,8 +25,19 @@
 
 namespace ex = STDEXEC;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_transfer_when_all_test
 {
+  // nvcc doesn't allow generic __host__ __device__ lambdas
+  struct return_42
+  {
+    template <class... Ts>
+    __host__ __device__ auto operator()(Ts&&...) const noexcept -> int
+    {
+      return 42;
+    }
+  };
 
   TEST_CASE("nvexec __transfer_when_all returns a sender",
             "[cuda][stream][adaptors][transfer_when_all]")
@@ -70,7 +81,8 @@ namespace
     nvexec::stream_context stream_ctx{};
     auto                   gpu  = stream_ctx.get_scheduler();
     auto                   snd1 = ex::__transfer_when_all(gpu, ex::just(3), ex::just(0.1415));
-    auto                   snd2 = std::move(snd1) | ex::then([](int x, double y) { return x + y; });
+    auto                   snd2 = std::move(snd1)
+              | ex::then([] __host__ __device__(int x, double y) { return x + y; });
     wait_for_value(std::move(snd2), 3.1415);  // NOLINT(modernize-use-std-numbers)
   }
 
@@ -82,7 +94,8 @@ namespace
     auto                   snd1 = ex::__transfer_when_all(gpu,
                                         ex::just(3) | ex::continues_on(gpu),
                                         ex::just(0.1415) | ex::continues_on(gpu));
-    auto                   snd2 = std::move(snd1) | ex::then([](int x, double y) { return x + y; });
+    auto                   snd2 = std::move(snd1)
+              | ex::then([] __host__ __device__(int x, double y) { return x + y; });
     wait_for_value(std::move(snd2), 3.1415);  // NOLINT(modernize-use-std-numbers)
   }
 
@@ -112,7 +125,7 @@ namespace
     nvexec::stream_context stream_ctx{};
     auto                   gpu = stream_ctx.get_scheduler();
     auto snd1 = ex::__transfer_when_all_with_variant(gpu, ex::just(3), ex::just(0.1415));
-    auto snd2 = std::move(snd1) | ex::then([](auto&&, auto&&) { return 42; });
+    auto snd2 = std::move(snd1) | ex::then(return_42{});
     wait_for_value(std::move(snd2), 42);
   }
 
@@ -126,4 +139,4 @@ namespace
                    std::variant<std::tuple<int>>{2},
                    std::variant<std::tuple<double>>{3.14});
   }
-}  // namespace
+}  // namespace nvexec_transfer_when_all_test

@@ -30,6 +30,8 @@ import stdexec;
 #    include <vector>  // IWYU pragma: keep
 #  endif
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   namespace _numa
@@ -373,4 +375,5 @@ namespace experimental::execution
 namespace exec = experimental::execution;
 
 #  endif
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

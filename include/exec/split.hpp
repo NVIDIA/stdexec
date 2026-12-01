@@ -25,6 +25,8 @@
 #include "detail/shared.hpp"
 #include "sender_for.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -75,3 +77,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::split_t> : exec::__shared::__describe_algo<exec::split_t>
   {};
 }  // namespace STDEXEC
+
+#include "../stdexec/__detail/__epilogue.hpp"

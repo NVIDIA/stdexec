@@ -25,27 +25,34 @@ import stdexec;
 #else
 #  include "../stdexec/__detail/__execution_fwd.hpp"
 
+#  include "../stdexec/__detail/__atomic.hpp"
 #  include "../stdexec/__detail/__bulk.hpp"
+#  include "../stdexec/__detail/__concepts.hpp"
 #  include "../stdexec/__detail/__connect.hpp"
+#  include "../stdexec/__detail/__diagnostics.hpp"
 #  include "../stdexec/__detail/__env.hpp"
 #  include "../stdexec/__detail/__intrusive_queue.hpp"
 #  include "../stdexec/__detail/__manual_lifetime.hpp"
 #  include "../stdexec/__detail/__meta.hpp"
 #  include "../stdexec/__detail/__operation_states.hpp"
+#  include "../stdexec/__detail/__partition_completion_signatures.hpp"
 #  include "../stdexec/__detail/__receivers.hpp"
 #  include "../stdexec/__detail/__schedulers.hpp"
+#  include "../stdexec/__detail/__sender_facade.hpp"
 #  include "../stdexec/__detail/__stop_token.hpp"
+#  include "../stdexec/__detail/__transform_sender.hpp"
+#  include "../stdexec/__detail/__tuple.hpp"
 #  include "../stdexec/__detail/__type_traits.hpp"
+#  include "../stdexec/__detail/__typeinfo.hpp"
 #  include "../stdexec/__detail/__utility.hpp"
 #  include "../stdexec/__detail/__variant.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <algorithm>
 #    include <atomic>
-#    include <concepts>
+#    include <cstddef>
 #    include <cstdint>
 #    include <exception>
-#    include <functional>
 #    include <memory>
 #    include <mutex>
 #    include <ranges>
@@ -57,9 +64,11 @@ import stdexec;
 #endif
 
 #include "completion_behavior.hpp"
-#include "completion_signatures.hpp"
+#include "detail/sequence_algorithm.hpp"
 #include "sender_for.hpp"
 #include "sequence_senders.hpp"
+
+#include "../stdexec/__detail/__prologue.hpp"
 
 namespace experimental::execution
 {
@@ -82,10 +91,7 @@ namespace experimental::execution
     template <class, class>
     struct _opstate;
 
-    template <class, class, class, class, class>
-    struct _bulk_receiver;
-
-    template <class, class, class, class, class>
+    template <class, class>
     struct _bulk_state;
 
     template <class Pool>
@@ -101,6 +107,21 @@ namespace experimental::execution
     }  // namespace _schedule_all
   }  // namespace _pool
 
+  //! Parameters of the queues of `static_thread_pool`'s workers. A worker keeps
+  //! the tasks that it schedules in a queue of `numBlocks` blocks of `blockSize`
+  //! tasks (`numBlocks` is rounded up to a power of two). Other workers can
+  //! steal a task only once its block is full, and a worker keeps the tasks for
+  //! which its queue has no room to itself.
+  //!
+  //! So when a task waits for tasks that it scheduled on the same pool (with
+  //! `sync_wait`, say), only if `blockSize` is 1 and the queue had room for
+  //! them can other workers be relied on to run them. Otherwise the task can
+  //! wait forever.
+  //!
+  //! `numBlocks` must be at least 2, because with one block the owner is always
+  //! working in its only block and nothing can be stolen. The BWoS paper
+  //! (Wang et al., OSDI '23, section 6.1) recommends at least 8 blocks of at
+  //! least 64 tasks each.
   struct bwos_params
   {
     std::size_t numBlocks{32};
@@ -337,37 +358,124 @@ namespace experimental::execution
       State* state_;
     };
 
-    template <class Pool, class Receiver, class Shape, class Fun, class Variant>
+    // The tag of the senders of the pool's bulk algorithm, to which the pool's domain
+    // transforms bulk_chunked and bulk_unchunked senders that complete on the pool (see
+    // _domain::transform_sender)
+    struct _bulk_t
+    {};
+
+    // The data of a sender of the pool's bulk algorithm. (The function is called with
+    // chunks of the shape: a bulk_unchunked sender's function is adapted.)
+    template <class Pool, class Shape, class Fun>
+    struct _bulk_data
+    {
+      Pool* pool_;
+      Shape shape_;
+      Fun   fun_;
+      bool  parallelize_;
+    };
+
+    // The key of the operation that calls the function on the pool's threads, when the
+    // child completes with values whose decayed types are Ts...
+    template <class... Ts>
+    struct _bulk_op
+    {};
+
+    // The operation keyed by _bulk_op<Ts...>, as the facade sees it: it completes with the
+    // values, or with an exception that the function threw. It is started on the pool (where
+    // the child completes), and the last of its tasks to finish completes it, on the pool:
+    // it completes where it starts. It is known only by its type.
+    struct _bulk_results_attrs
+    {
+      template <class Tag, class... Env>
+      [[nodiscard]]
+      static constexpr auto query(__get_completion_behavior_t<Tag>, Env const &...) noexcept
+      {
+        return completion_behavior::asynchronous_affine;
+      }
+    };
+
+    template <class Fun, class Shape, class... Ts>
+    struct _bulk_results_sender
+    {
+      using sender_concept = sender_tag;
+      using completion_signatures =
+        __if_c<__nothrow_callable<Fun&, Shape, Shape, Ts&...>,
+               STDEXEC::completion_signatures<set_value_t(Ts...)>,
+               STDEXEC::completion_signatures<set_value_t(Ts...), set_error_t(std::exception_ptr)>>;
+
+      [[nodiscard]]
+      auto get_env() const noexcept -> _bulk_results_attrs
+      {
+        return {};
+      }
+    };
+
+    struct _bulk_algo;
+
+    // Starts the operation keyed by _bulk_op<Ts...>: enqueues the state's tasks
+    template <class State>
+    struct _bulk_enqueue_op
+    {
+      using operation_state_concept = operation_state_tag;
+
+      void start() & noexcept
+      {
+        state_->enqueue();
+      }
+
+      State* state_;
+    };
+
+    template <class Sender, class Receiver>
     struct _bulk_state
     {
+      using data_t  = __decay_t<__facade::__data_of_t<Sender>>;
+      using pool_t  = std::remove_pointer_t<decltype(data_t::pool_)>;
+      using shape_t = decltype(data_t::shape_);
+      using fun_t   = decltype(data_t::fun_);
+      // The child's values, decayed
+      using values_t = __value_types_t<
+        __facade::__completions_of_t<_bulk_algo, __facade::__child<0>, Sender, Receiver>,
+        __qq<__decayed_tuple>,
+        __munique<__qq<__variant>>>;
       using task_t = _bulk_task<_bulk_state>;
+
+      // The receiver of the operation keyed by _bulk_op<Ts...>
+      template <class... Ts>
+      using rcvr_t =
+        __facade::__receiver_t<_bulk_algo, _bulk_op<Ts...>, _bulk_state, Sender, Receiver>;
 
       //! If true, the pool wants one task node per agent (e.g., because its queues are
       //! intrusive); otherwise a single node is enqueued once per agent.
-      static constexpr bool per_agent_tasks = thread_pool_access::has_bulk_enqueue_for_tasks<Pool>;
+      static constexpr bool per_agent_tasks =
+        thread_pool_access::has_bulk_enqueue_for_tasks<pool_t>;
 
-      explicit _bulk_state(Pool& pool, Receiver rcvr, Shape shape, Fun fun, bool parallelize)
-        noexcept(__nothrow_decay_copyable<Fun> && !per_agent_tasks)
-        : pool_(pool)
-        , rcvr_{std::move(rcvr)}
-        , shape_{shape}
-        , fun_{std::move(fun)}
-        , parallelize_{parallelize}
+      static constexpr bool nothrow_v = __nothrow_decay_copyable<__facade::__data_of_t<Sender>>
+                                     && !per_agent_tasks;
+
+      explicit _bulk_state(Sender&& sndr, Receiver rcvr) noexcept(nothrow_v)
+        : __rcvr_(static_cast<Receiver&&>(rcvr))
+        , data_(__facade::__get_data(static_cast<Sender&&>(sndr)))
         , thread_with_exception_{num_agents_required()}
         , tasks_(make_tasks())
       {}
 
+      STDEXEC_IMMOVABLE(_bulk_state);
+
       [[nodiscard]]
       auto num_agents_required() const noexcept -> std::uint32_t
       {
-        using shape_t          = std::common_type_t<Shape, std::uint32_t>;
-        auto const parallelism = parallelize_ ? pool_.available_parallelism() : std::uint32_t(1);
+        using common_t         = std::common_type_t<shape_t, std::uint32_t>;
+        auto const parallelism = data_.parallelize_ ? data_.pool_->available_parallelism()
+                                                    : std::uint32_t{1};
 
         // With work stealing, is std::min necessary, or can we feel free to
         // ask for more agents (tasks) than we can actually deal with at one
         // time?
-        return Shape{} < shape_ ? std::uint32_t(std::min<shape_t>(shape_, parallelism))
-                                : std::uint32_t(0);
+        return shape_t{} < data_.shape_
+               ? static_cast<std::uint32_t>(std::min<common_t>(data_.shape_, parallelism))
+               : std::uint32_t{0};
       }
 
       void enqueue() noexcept
@@ -375,68 +483,28 @@ namespace experimental::execution
         if constexpr (per_agent_tasks)
         {
           STDEXEC_ASSERT(tasks_.size() == num_agents_required());
-          thread_pool_access::bulk_enqueue(pool_, std::span{tasks_});
+          thread_pool_access::bulk_enqueue(*data_.pool_, std::span{tasks_});
         }
         else
         {
-          thread_pool_access::bulk_enqueue(pool_, &tasks_, num_agents_required());
+          thread_pool_access::bulk_enqueue(*data_.pool_, &tasks_, num_agents_required());
         }
       }
 
       void run(std::uint32_t const tid) noexcept
       {
-        auto& self          = *this;
-        auto  total_threads = self.num_agents_required();
-
-        // Each computation does one or more call to the the bulk function. In
-        // the case that the shape is much larger than the total number of
-        // threads, then each call to computation will call the function many
-        // times.
-        auto const [begin, end] = _pool::_even_share(self.shape_, tid, total_threads);
-        auto const applicator   = std::bind_front(std::ref(self.fun_), begin, end);
-        auto const computation  = std::bind_front(__apply, applicator);
-        auto const completion   = STDEXEC::__flip(std::bind_front(__apply, STDEXEC::set_value));
-
-        if constexpr (noexcept(__visit(computation, self.data_)))
-        {
-          __visit(computation, self.data_);
-          if (self.finished_threads_.fetch_add(1) + 1 == total_threads)  // last thread?
-            __visit(completion, std::move(self.data_), std::move(self.rcvr_));
-        }
-        else
-        {
-          STDEXEC_TRY
+        STDEXEC::__visit(
+          [&](auto& values) noexcept
           {
-            __visit(computation, self.data_);
-          }
-          STDEXEC_CATCH_ALL
-          {
-            std::uint32_t expected = total_threads;
-            if (self.thread_with_exception_.compare_exchange_strong(expected,
-                                                                    tid,
-                                                                    std::memory_order_relaxed,
-                                                                    std::memory_order_relaxed))
-            {
-              self.exception_ = std::current_exception();
-            }
-          }
-
-          if (self.finished_threads_.fetch_add(1) + 1 == total_threads)  // last thread?
-          {
-            if (self.exception_)
-              STDEXEC::set_error(std::move(self.rcvr_), std::move(self.exception_));
-            else
-              __visit(completion, std::move(self.data_), std::move(self.rcvr_));
-          }
-        }
+            STDEXEC::__apply([&]<class... Ts>(Ts&... vals) noexcept { run_<Ts...>(tid, vals...); },
+                             values);
+          },
+          values_);
       }
 
-      Variant  data_{__no_init};
-      Pool&    pool_;
-      Receiver rcvr_;
-      Shape    shape_;
-      Fun      fun_;
-      bool     parallelize_;
+      Receiver __rcvr_;
+      data_t   data_;
+      values_t values_{__no_init};
 
       std::atomic<std::uint32_t> finished_threads_{0};
       std::atomic<std::uint32_t> thread_with_exception_{0};
@@ -455,185 +523,144 @@ namespace experimental::execution
         else
           return task_t{this};
       }
-    };
 
-    template <class Pool, class Receiver, class Shape, class Fun, class Variant>
-    struct _bulk_receiver
-    {
-      using receiver_concept = receiver_tag;
-
-      template <class... As>
-      void set_value(As&&... as) noexcept
+      // Each agent calls the function one or more times. In the case that the shape is much
+      // larger than the number of agents, each agent calls the function many times. The
+      // last agent to finish completes the operation keyed by _bulk_op<Ts...>.
+      template <class... Ts>
+      void run_(std::uint32_t const tid, Ts&... vals) noexcept
       {
-        STDEXEC_TRY
+        auto const total_threads = num_agents_required();
+        auto const [begin, end]  = _pool::_even_share(data_.shape_, tid, total_threads);
+
+        if constexpr (__nothrow_callable<fun_t&, shape_t, shape_t, Ts&...>)
         {
-          state_->data_.template emplace<__decayed_tuple<As...>>(static_cast<As&&>(as)...);
-
-          if (Shape{} < state_->shape_)
-          {
-            state_->enqueue();
-          }
-          else
-          {
-            __visit(STDEXEC::__flip(std::bind_front(__apply, STDEXEC::set_value)),
-                    std::move(state_->data_),
-                    std::move(state_->rcvr_));
-          }
-        }
-        STDEXEC_CATCH_ALL
-        {
-          if constexpr (__nothrow_decay_copyable<As...>)
-            __std::unreachable();
-          else
-            STDEXEC::set_error(std::move(state_->rcvr_), std::current_exception());
-        }
-      }
-
-      template <class Error>
-      void set_error(Error&& err) noexcept
-      {
-        STDEXEC::set_error(std::move(state_->rcvr_), static_cast<Error&&>(err));
-      }
-
-      void set_stopped() noexcept
-      {
-        STDEXEC::set_stopped(std::move(state_->rcvr_));
-      }
-
-      auto get_env() const noexcept -> env_of_t<Receiver>
-      {
-        return STDEXEC::get_env(state_->rcvr_);
-      }
-
-      _bulk_state<Pool, Receiver, Shape, Fun, Variant>* state_;
-    };
-
-    template <class Pool, class CvSender, class Receiver, std::integral Shape, class Fun>
-    struct _bulk_opstate
-    {
-      using variant_t  = value_types_of_t<CvSender, env_of_t<Receiver>, __decayed_tuple, __variant>;
-      using receiver_t = _bulk_receiver<Pool, Receiver, Shape, Fun, variant_t>;
-
-      explicit _bulk_opstate(Pool&      pool,
-                             Shape      shape,
-                             Fun        fun,
-                             bool       parallelize,
-                             CvSender&& sndr,
-                             Receiver   rcvr)
-        noexcept(__nothrow_decay_copyable<Fun> && __nothrow_connectable<CvSender, receiver_t>)
-        : state_(pool, std::move(rcvr), shape, std::move(fun), parallelize)
-        , inner_op_{STDEXEC::connect(static_cast<CvSender&&>(sndr), receiver_t{&state_})}
-      {}
-
-      void start() & noexcept
-      {
-        STDEXEC::start(inner_op_);
-      }
-
-     private:
-      _bulk_state<Pool, Receiver, Shape, Fun, variant_t> state_;
-      connect_result_t<CvSender, receiver_t>             inner_op_;
-    };
-
-    template <class CvSender, class Shape, class Fun, class... Env>
-    constexpr auto _get_bulk_sender_cmplsigs_transform()
-    {
-      return []<class... Args>()
-      {
-        if constexpr (!__decay_copyable<Args...>)
-        {
-          return exec::throw_compile_time_error<  //
-            _WHAT_(_PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_),
-            _WHERE_(_IN_ALGORITHM_, bulk_t),
-            _WITH_SENDER_<CvSender>,
-            __fn_t<_WITH_ENVIRONMENT_, Env>...>();
-        }
-        else if constexpr (!__callable<Fun&, Shape, Shape, __decay_t<Args>&...>)
-        {
-          return exec::throw_compile_time_error<
-            _WHAT_(_FUNCTION_IS_NOT_CALLABLE_WITH_THE_GIVEN_ARGUMENTS_),
-            _WHERE_(_IN_ALGORITHM_, bulk_t),
-            _WITH_FUNCTION_(Fun&),
-            _WITH_ARGUMENTS_(Shape, Shape, __decay_t<Args> & ...)>();
-        }
-        else if constexpr (__nothrow_callable<Fun&, Shape, Shape, __decay_t<Args>&...>
-                           && __nothrow_decay_copyable<Args...>)
-        {
-          return completion_signatures<set_value_t(__decay_t<Args>...)>();
+          data_.fun_(begin, end, vals...);
+          if (finished_threads_.fetch_add(1) + 1 == total_threads)  // last thread?
+            STDEXEC::set_value(rcvr_t<Ts...>{this}, static_cast<Ts&&>(vals)...);
         }
         else
         {
-          return completion_signatures<set_value_t(__decay_t<Args>...),
-                                       set_error_t(std::exception_ptr)>();
-        }
-      };
-    }
+          STDEXEC_TRY
+          {
+            data_.fun_(begin, end, vals...);
+          }
+          STDEXEC_CATCH_ALL
+          {
+            std::uint32_t expected = total_threads;
+            if (thread_with_exception_.compare_exchange_strong(expected,
+                                                               tid,
+                                                               std::memory_order_relaxed,
+                                                               std::memory_order_relaxed))
+            {
+              exception_ = std::current_exception();
+            }
+          }
 
-    template <class Pool, class Sender, class Shape, class Fun>
-    struct _bulk_sender
+          if (finished_threads_.fetch_add(1) + 1 == total_threads)  // last thread?
+          {
+            if (exception_)
+              STDEXEC::set_error(rcvr_t<Ts...>{this}, std::move(exception_));
+            else
+              STDEXEC::set_value(rcvr_t<Ts...>{this}, static_cast<Ts&&>(vals)...);
+          }
+        }
+      }
+    };
+
+    // The pool's bulk algorithm: when the child completes with values, they are saved, and
+    // the function is called with chunks of the shape and the values on the pool's threads
+    // (the operation keyed by _bulk_op). When the last chunk is done, the values are sent.
+    // If the shape is empty, the values are sent at once. The child's other completions are
+    // passed on.
+    struct _bulk_algo : __facade::__defaults
     {
-      using sender_concept = sender_tag;
-
-      template <class Self, class Receiver>
-      using bulk_opstate_t =
-        _bulk_opstate<Pool, __copy_cvref_t<Self, Sender>, Receiver, Shape, Fun>;
-
-      explicit _bulk_sender(Pool& pool, Sender sndr, Shape shape, Fun fun, bool parallelize)
-        : pool_(pool)
-        , sndr_(std::move(sndr))
-        , shape_(shape)
-        , fun_(std::move(fun))
-        , parallelize_(parallelize)
-      {}
-
-      // There is no ';' after STDEXEC_AUTO_RETURN(...), because -Wpedantic flags it
-      // as extra. Without it, clang-format runs connect into the next member.
-      // clang-format off
-      template <__decays_to<_bulk_sender> Self, receiver Receiver>
-      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this Self&& self, Receiver rcvr)
-        STDEXEC_AUTO_RETURN(bulk_opstate_t<Self, Receiver>(self.pool_,
-                                                           Shape(self.shape_),
-                                                           static_cast<Self&&>(self).fun_,
-                                                           self.parallelize_,
-                                                           static_cast<Self&&>(self).sndr_,
-                                                           std::move(rcvr)))
-      STDEXEC_EXPLICIT_THIS_END(connect)
-
-      template <__decays_to<_bulk_sender> Self, class... Env>
-      static consteval auto get_completion_signatures()
+      template <class... Ts, class Sender, class... Env>
+      static constexpr auto
+      __nested_sender(_bulk_op<Ts...>, Sender const &, Env const &...) noexcept
+        -> __mtype<_bulk_results_sender<decltype(__decay_t<__facade::__data_of_t<Sender>>::fun_),
+                                        decltype(__decay_t<__facade::__data_of_t<Sender>>::shape_),
+                                        Ts...>>
       {
-        using sender_t = __copy_cvref_t<Self, Sender>;
-        return exec::transform_completion_signatures(
-          STDEXEC::get_completion_signatures<sender_t, Env...>(),
-          _pool::_get_bulk_sender_cmplsigs_transform<sender_t, Shape, Fun, Env...>());
+        return {};
       }
-      // clang-format on
 
-      struct attrs
+      using __facade::__defaults::__nested_sender;
+
+      template <class Sender, class Receiver>
+      static auto __get_state(Sender&& sndr, Receiver rcvr)
+        noexcept(_bulk_state<Sender, Receiver>::nothrow_v) -> _bulk_state<Sender, Receiver>
       {
-        template <class _Env2 = env_of_t<Sender>, __forwarding_query Tag, class... As>
-          requires __queryable_with<_Env2, Tag, As...>
-        auto query(Tag, As&&... as) const noexcept(__nothrow_queryable_with<_Env2, Tag, As...>)
-          -> decltype(auto)
+        return _bulk_state<Sender, Receiver>(static_cast<Sender&&>(sndr),
+                                             static_cast<Receiver&&>(rcvr));
+      }
+
+      // The child completed with values: save them, and call the function on the pool's
+      // threads, or, if the shape is empty, send them.
+      template <class State, class... Args>
+      static auto
+      __complete(__facade::__child<0>, State& state, set_value_t, Args&&... args) noexcept
+      {
+        using shape_t = State::shape_t;
+        using fun_t   = State::fun_t;
+
+        if constexpr (!__decay_copyable<Args...>)
         {
-          return STDEXEC::get_env(sndr_.sndr_).query(Tag(), static_cast<As&&>(as)...);
+          return __facade::__decay_copy_error<bulk_t, Args...>();
         }
+        else if constexpr (!__callable<fun_t&, shape_t, shape_t, __decay_t<Args>&...>)
+        {
+          return __facade::__type_error(
+            __mexception<_WHAT_(_FUNCTION_IS_NOT_CALLABLE_WITH_THE_GIVEN_ARGUMENTS_),
+                         _WHERE_(_IN_ALGORITHM_, bulk_t),
+                         _WITH_FUNCTION_(fun_t&),
+                         _WITH_ARGUMENTS_(shape_t, shape_t, __decay_t<Args> & ...)>());
+        }
+        else
+        {
+          using values_t = __decayed_tuple<Args...>;
+          auto run       = [&](values_t& values) noexcept
+          {
+            return __facade::__choose(
+              shape_t{} < state.data_.shape_,
+              [&]() noexcept
+              {
+                _bulk_enqueue_op<State> op{&state};
+                return __facade::__start_nested<_bulk_op<__decay_t<Args>...>>(op);
+              },
+              [&]() noexcept
+              {
+                return STDEXEC::__apply(
+                  [&](auto&... vals) noexcept
+                  { return __facade::__send(state.__rcvr_, set_value_t(), std::move(vals)...); },
+                  values);
+              });
+          };
 
-        _bulk_sender const & sndr_;
-      };
-
-      [[nodiscard]]
-      auto get_env() const noexcept -> attrs
-      {
-        return {*this};
+          if constexpr (__nothrow_decay_copyable<Args...>)
+          {
+            return run(state.values_.template emplace<values_t>(static_cast<Args&&>(args)...));
+          }
+          else
+          {
+            using result_t =
+              __facade::__union_t<decltype(run(__declval<values_t&>())),
+                                  __facade::__effects<set_error_t(std::exception_ptr)>>;
+            STDEXEC_TRY
+            {
+              return result_t(
+                run(state.values_.template emplace<values_t>(static_cast<Args&&>(args)...)));
+            }
+            STDEXEC_CATCH_ALL
+            {
+              return result_t(
+                __facade::__send(state.__rcvr_, set_error_t(), std::current_exception()));
+            }
+          }
+        }
       }
 
-     private:
-      Pool&  pool_;
-      Sender sndr_;
-      Shape  shape_;
-      Fun    fun_;
-      bool   parallelize_;
+      using __facade::__defaults::__complete;
     };
 
     template <class Pool>
@@ -669,22 +696,27 @@ namespace experimental::execution
           constexpr bool parallelize =
             __one_of<policy_type, parallel_policy, parallel_unsequenced_policy>;
 
+          using shape_t = __decay_t<decltype(shape)>;
           if constexpr (sender_for<Sender, bulk_chunked_t>)
           {
-            return _bulk_sender{pool,
-                                STDEXEC::__forward_like<Sender>(child),
-                                shape,
-                                STDEXEC::__forward_like<Sender>(fun),
-                                parallelize};
+            using data_t = _bulk_data<Pool, shape_t, __decay_t<fun_t>>;
+            return __facade::__sender{
+              _bulk_t(),
+              data_t{&pool, shape, STDEXEC::__forward_like<Sender>(fun), parallelize},
+              STDEXEC::__forward_like<Sender>(child)
+            };
           }
           else
           {
             using chunked_fun_t = __bulk::__as_bulk_chunked_fn<fun_t>;
-            return _bulk_sender{pool,
-                                STDEXEC::__forward_like<Sender>(child),
-                                shape,
-                                chunked_fun_t{STDEXEC::__forward_like<Sender>(fun)},
-                                parallelize};
+            using data_t        = _bulk_data<Pool, shape_t, chunked_fun_t>;
+            return __facade::__sender{
+              _bulk_t(),
+              data_t{&pool,
+                     shape, chunked_fun_t{STDEXEC::__forward_like<Sender>(fun)},
+                     parallelize},
+              STDEXEC::__forward_like<Sender>(child)
+            };
           }
         }
         else
@@ -944,35 +976,11 @@ namespace experimental::execution
         std::size_t                                                      items_constructed_{};
       };
 
+      // The data of a sender of schedule_all: the range, and the pool on whose threads its
+      // elements are sent
       template <class Range, class Pool>
-      struct _sequence
+      struct _data
       {
-        using sender_concept = sequence_sender_tag;
-        using item_types     = exec::item_types<_item_sender<Range, Pool>>;
-        using completion_signatures =
-          STDEXEC::completion_signatures<set_value_t(),
-                                         set_error_t(std::exception_ptr),
-                                         set_stopped_t()>;
-
-        explicit _sequence(Range range, Pool& pool)
-          : range_(static_cast<Range&&>(range))
-          , pool_(std::addressof(pool))
-        {}
-
-        template <exec::sequence_receiver_of<item_types> Receiver>
-        auto subscribe(Receiver rcvr) && noexcept -> _opstate<Range, Receiver, Pool>
-        {
-          return _opstate<Range, Receiver, Pool>{std::move(range_), *pool_, std::move(rcvr)};
-        }
-
-        template <exec::sequence_receiver_of<item_types> Receiver>
-          requires __decay_copyable<Range const &>
-        auto subscribe(Receiver rcvr) const & noexcept -> _opstate<Range, Receiver, Pool>
-        {
-          return _opstate<Range, Receiver, Pool>{range_, *pool_, std::move(rcvr)};
-        }
-
-       private:
         Range range_;
         Pool* pool_;
       };
@@ -1066,16 +1074,79 @@ namespace experimental::execution
     };
   }  // namespace _pool
 
+  //! `schedule_all(pool, range)` is a sequence sender whose items send the elements of
+  //! `range`, each from one of `pool`'s threads. It is a facade sender (see
+  //! `__sequence_algorithm`) whose operation is its own.
   struct schedule_all_t
   {
     template <class Pool, class Range>
     auto operator()(Pool& pool, Range&& range) const
     {
-      return _pool::_schedule_all::_sequence{static_cast<Range&&>(range), pool};
+      using data_t = _pool::_schedule_all::_data<STDEXEC::__decay_t<Range>, Pool>;
+      return STDEXEC::__facade::__sender{
+        schedule_all_t(),
+        data_t{static_cast<Range&&>(range), &pool}
+      };
+    }
+
+    template <class Sequence>
+    using _data_t = STDEXEC::__decay_t<STDEXEC::__facade::__data_of_t<Sequence>>;
+
+    template <class Sequence>
+    using _range_t = decltype(_data_t<Sequence>::range_);
+
+    template <class Sequence>
+    using _pool_t = std::remove_pointer_t<decltype(_data_t<Sequence>::pool_)>;
+
+    template <class Sequence>
+    using _item_types_t =
+      exec::item_types<_pool::_schedule_all::_item_sender<_range_t<Sequence>, _pool_t<Sequence>>>;
+
+    template <class Sequence, class Receiver>
+    using _opstate_t =
+      _pool::_schedule_all::_opstate<_range_t<Sequence>, Receiver, _pool_t<Sequence>>;
+
+    // The operation iterates a copy of the range, or the range itself if the sender is an
+    // rvalue.
+    template <class Sequence, exec::sequence_receiver_of<_item_types_t<Sequence>> Receiver>
+      requires STDEXEC::__decay_copyable<
+        STDEXEC::__copy_cvref_t<STDEXEC::__facade::__data_of_t<Sequence>, _range_t<Sequence>>>
+    static auto subscribe(Sequence&& seq, Receiver rcvr) noexcept -> _opstate_t<Sequence, Receiver>
+    {
+      auto&& data = STDEXEC::__facade::__get_data(static_cast<Sequence&&>(seq));
+      return _opstate_t<Sequence, Receiver>{static_cast<decltype(data)&&>(data).range_,
+                                            *data.pool_,
+                                            static_cast<Receiver&&>(rcvr)};
+    }
+
+    template <class, class...>
+    static consteval auto get_completion_signatures() noexcept
+    {
+      return STDEXEC::completion_signatures<STDEXEC::set_value_t(),
+                                            STDEXEC::set_error_t(std::exception_ptr),
+                                            STDEXEC::set_stopped_t()>();
+    }
+
+    template <class Sequence, class...>
+    static consteval auto get_item_types() noexcept
+    {
+      return _item_types_t<Sequence>();
     }
   };
 
   inline constexpr schedule_all_t schedule_all{};
 }  // namespace experimental::execution
 
+template <>
+struct STDEXEC::__facade::__algorithm<experimental::execution::_pool::_bulk_t>
+  : experimental::execution::_pool::_bulk_algo
+{};
+
+template <>
+struct STDEXEC::__facade::__algorithm<experimental::execution::schedule_all_t>
+  : experimental::execution::__sequence_algorithm<experimental::execution::schedule_all_t>
+{};
+
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

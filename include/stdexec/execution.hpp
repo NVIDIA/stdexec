@@ -29,7 +29,6 @@ import stdexec;
 // include these after __execution_fwd.hpp
 #  include "__detail/__as_awaitable.hpp"
 #  include "__detail/__associate.hpp"
-#  include "__detail/__basic_sender.hpp"
 #  include "__detail/__bulk.hpp"
 #  include "__detail/__completion_signatures.hpp"
 #  include "__detail/__connect_awaitable.hpp"
@@ -57,6 +56,7 @@ import stdexec;
 #  include "__detail/__scope_concepts.hpp"
 #  include "__detail/__sender_adaptor_closure.hpp"
 #  include "__detail/__senders.hpp"
+#  include "__detail/__sequence.hpp"
 #  include "__detail/__spawn.hpp"
 #  include "__detail/__spawn_future.hpp"
 #  include "__detail/__starts_on.hpp"

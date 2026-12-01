@@ -323,7 +323,7 @@ namespace STDEXEC
   //!
   //! @hideinitializer
   STDEXEC_MODULE_EXPORT
-  inline constexpr spawn_t spawn{};
+  STDEXEC_GLOBAL_CONSTANT spawn_t spawn{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

@@ -55,7 +55,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr get_await_completion_adaptor_t get_await_completion_adaptor{};
+  STDEXEC_GLOBAL_CONSTANT get_await_completion_adaptor_t get_await_completion_adaptor{};
 
   // The attributes of a sender adaptor that does not introduce asynchrony.
   template <class _Sender>
@@ -114,6 +114,6 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   };
 
-  inline constexpr get_allocator_t get_allocator{};
+  STDEXEC_GLOBAL_CONSTANT get_allocator_t get_allocator{};
 STDEXEC_P2300_NAMESPACE_END()
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

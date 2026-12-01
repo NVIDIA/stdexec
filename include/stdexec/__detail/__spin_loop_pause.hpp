@@ -28,6 +28,8 @@ import stdexec;
 // https://github.com/max0x7ba/atomic_queue/blob/master/include/atomic_queue/defs.h
 // Copyright (c) 2019 Maxim Egorushkin. MIT License.
 
+#  include "__prologue.hpp"
+
 #  if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
 #    if STDEXEC_MSVC_HEADERS()
 // TODO: does this go in the CMF in stdexec.cppm when building for modules?
@@ -83,4 +85,6 @@ namespace STDEXEC
   {}
 }  // namespace STDEXEC
 #  endif
+#  include "__epilogue.hpp"
+
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

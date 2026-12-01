@@ -24,6 +24,8 @@
 
 #include "common.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution::_strm
 {
   // starts_on as a facade algorithm. The stream_domain customizes starts_on(sch, sndr) for
@@ -194,3 +196,5 @@ template <>
 struct STDEXEC::__facade::__algorithm<nv::execution::_strm::starts_on_t>
   : nv::execution::_strm::_starts_on::algo
 {};
+
+#include "../../stdexec/__detail/__epilogue.hpp"

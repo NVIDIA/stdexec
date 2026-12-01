@@ -27,6 +27,8 @@
 #include "stream/adaptor.cuh"
 #include "stream/common.cuh"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
@@ -106,8 +108,8 @@ namespace nv::execution
       }
     };
 
-    inline constexpr push_t push{};
-    inline constexpr pop_t  pop{};
+    STDEXEC_GLOBAL_CONSTANT push_t push{};
+    STDEXEC_GLOBAL_CONSTANT pop_t  pop{};
 
     struct scoped_t
     {
@@ -125,7 +127,7 @@ namespace nv::execution
       }
     };
 
-    inline constexpr scoped_t scoped{};
+    STDEXEC_GLOBAL_CONSTANT scoped_t scoped{};
 
   }  // namespace _strm::nvtx
 
@@ -146,3 +148,5 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::nvtx::nvtx_t<Kind>>
 namespace nvexec = nv::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

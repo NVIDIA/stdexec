@@ -38,6 +38,8 @@ import stdexec;
 #    define STDEXEC_COMPOSED_NO_UNIQUE_ADDRESS STDEXEC_ATTRIBUTE(no_unique_address)
 #  endif
 
+#  include "__detail/__prologue.hpp"
+
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
@@ -64,7 +66,7 @@ namespace STDEXEC
   template <class _Fun0, class _Fun1>
   STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __composed(_Fun0, _Fun1) -> __composed<_Fun0, _Fun1>;
 
-  inline constexpr struct __compose_t
+  STDEXEC_GLOBAL_CONSTANT struct __compose_t
   {
     template <class _Fun0, class _Fun1>
     STDEXEC_ATTRIBUTE(host, device, always_inline)
@@ -215,7 +217,7 @@ namespace STDEXEC
     };
   }  // namespace __invoke_
 
-  inline constexpr __invoke_::__invoke_t __invoke{};
+  STDEXEC_GLOBAL_CONSTANT __invoke_::__invoke_t __invoke{};
 
   template <class _Fun, class... _As>
   concept __invocable = requires(_Fun &&__f, _As &&...__as) {
@@ -497,6 +499,8 @@ namespace STDEXEC
     return __flipped{static_cast<_Fn &&>(__fn)};
   }
 }  // namespace STDEXEC
+
+#  include "__detail/__epilogue.hpp"
 
 #  undef STDEXEC_COMPOSED_NO_UNIQUE_ADDRESS
 

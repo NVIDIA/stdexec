@@ -42,6 +42,8 @@ import stdexec;
 #  include <type_traits>
 #endif
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::asio
 {
   namespace detail::use_sender
@@ -189,3 +191,5 @@ namespace ASIOEXEC_ASIO_NAMESPACE
     }
   };
 }  // namespace ASIOEXEC_ASIO_NAMESPACE
+
+#include "../../stdexec/__detail/__epilogue.hpp"

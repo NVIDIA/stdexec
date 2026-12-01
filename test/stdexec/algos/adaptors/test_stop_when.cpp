@@ -20,6 +20,12 @@
 
 #include <test_common/receivers.hpp>
 
+#if __has_include(<stop_token>)
+
+#  include <stop_token>
+
+#endif
+
 namespace ex = STDEXEC;
 
 namespace

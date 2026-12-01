@@ -21,6 +21,8 @@
 
 #include "../thread_pool_base.hpp"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::taskflow
 {
   class taskflow_thread_pool : public exec::thread_pool_base<taskflow_thread_pool>
@@ -58,3 +60,5 @@ namespace experimental::execution::taskflow
 }  // namespace experimental::execution::taskflow
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

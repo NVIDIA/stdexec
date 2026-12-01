@@ -22,8 +22,7 @@
 
 #include "stream_context.cuh"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution
 {
@@ -90,13 +89,13 @@ namespace nv::execution
           {
             if (status_ == cudaSuccess)
             {
-              continuation_kernel<<<1, 1, 0, stream_>>>(std::move(rcvr_), STDEXEC::set_value);
+              continuation_kernel<Receiver, set_value_t>
+                <<<1, 1, 0, stream_>>>(std::move(rcvr_), STDEXEC::set_value);
             }
             else
             {
-              continuation_kernel<<<1, 1, 0, stream_>>>(std::move(rcvr_),
-                                                        STDEXEC::set_error,
-                                                        std::move(status_));
+              continuation_kernel<Receiver, set_error_t, cudaError_t>
+                <<<1, 1, 0, stream_>>>(std::move(rcvr_), STDEXEC::set_error, status_);
             }
           }
         }
@@ -232,4 +231,4 @@ namespace nv::execution
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../stdexec/__detail/__epilogue.hpp"

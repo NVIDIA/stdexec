@@ -27,6 +27,7 @@ import stdexec;
 
 #  include "__completion_behavior.hpp"
 #  include "__concepts.hpp"
+#  include "__env.hpp"
 #  include "__meta.hpp"
 #  include "__sender_introspection.hpp"
 #  include "__utility.hpp"
@@ -206,16 +207,20 @@ namespace STDEXEC
 
   namespace __detail
   {
+    // (These name the query calls directly, not through __call_result_t, an alias that
+    // would add its own types to each use.)
     template <class _Env>
-    using __starting_domain_t = __call_result_t<get_domain_t, _Env const &>;
+    using __starting_domain_t = decltype(STDEXEC::get_domain(__declval<_Env const &>()));
 
     template <class _Tag, class _Sender, class... _Env>
     using __completing_domain_t =
-      __call_result_t<get_completion_domain_t<_Tag>, env_of_t<_Sender>, _Env const &...>;
+      decltype(STDEXEC::get_completion_domain<_Tag>(__declval<env_of_t<_Sender>>(),
+                                                    __declval<_Env const &>()...));
 
     template <class _Sch, class... _Env>
     using __scheduler_domain_t =
-      __call_result_t<get_completion_domain_t<set_value_t>, _Sch, _Env...>;
+      decltype(STDEXEC::get_completion_domain<set_value_t>(__declval<_Sch>(),
+                                                           __declval<_Env>()...));
 
     constexpr auto __find_pos(bool const *const __begin, bool const *const __end) noexcept -> size_t
     {
@@ -234,8 +239,8 @@ namespace STDEXEC
   template <class _Env, class... _Queries>
   struct __hide_query
   {
-    constexpr explicit __hide_query(_Env &&__env, _Queries...) noexcept
-      : __env_{static_cast<_Env &&>(__env)}
+    constexpr explicit __hide_query(_Env __env, _Queries...) noexcept
+      : __env_(static_cast<_Env &&>(__env))
     {}
 
     template <class _Env2 = _Env, __none_of<_Queries...> _Query, class... _As>
@@ -251,22 +256,24 @@ namespace STDEXEC
     _Env __env_;
   };
 
+  // (The environment is held as __env::__held_t says.)
   template <class _Env, class... _Queries>
   STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
-  __hide_query(_Env &&, _Queries...) -> __hide_query<_Env, _Queries...>;
+  __hide_query(_Env &&, _Queries...) -> __hide_query<__env::__held_t<_Env>, _Queries...>;
 
   //! @brief A wrapper around an environment that hides the get_start_scheduler
   //! and get_domain queries.
   template <class _Env>
   struct __hide_scheduler : __hide_query<_Env, get_start_scheduler_t, get_domain_t>
   {
-    constexpr explicit __hide_scheduler(_Env &&__env) noexcept
+    constexpr explicit __hide_scheduler(_Env __env) noexcept
       : __hide_query<_Env, get_start_scheduler_t, get_domain_t>{static_cast<_Env &&>(__env), {}, {}}
     {}
   };
 
   template <class _Env>
-  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __hide_scheduler(_Env &&) -> __hide_scheduler<_Env>;
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+  __hide_scheduler(_Env &&) -> __hide_scheduler<__env::__held_t<_Env>>;
 
   //////////////////////////////////////////////////////////////////////////////
   //! @brief A query type for asking a sender's attributes for the domain on
@@ -450,7 +457,7 @@ namespace STDEXEC
       else if constexpr (__callable<get_start_scheduler_t, _Env const &>)
       {
         using __sch_t = __call_result_t<get_start_scheduler_t, _Env const &>;
-        using __env_t = __hide_scheduler<_Env const &>;
+        using __env_t = __hide_scheduler<__env::__held_t<_Env const &>>;
         using __cmpl_sch_t =
           __call_result_t<get_completion_scheduler_t<set_value_t>, __sch_t, __env_t>;
         return __detail::__scheduler_domain_t<__cmpl_sch_t, __env_t>{};
@@ -470,19 +477,20 @@ namespace STDEXEC
 
 #  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <class _Tag>
-  inline constexpr get_completion_domain_t<_Tag> get_completion_domain{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<_Tag> get_completion_domain{};
 #  else
   template <>
-  inline constexpr get_completion_domain_t<> get_completion_domain<>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<> get_completion_domain<>{};
   template <>
-  inline constexpr get_completion_domain_t<set_value_t> get_completion_domain<set_value_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<set_value_t> get_completion_domain<set_value_t>{};
   template <>
-  inline constexpr get_completion_domain_t<set_error_t> get_completion_domain<set_error_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<set_error_t> get_completion_domain<set_error_t>{};
   template <>
-  inline constexpr get_completion_domain_t<set_stopped_t> get_completion_domain<set_stopped_t>{};
+  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<set_stopped_t>
+                          get_completion_domain<set_stopped_t>{};
 #  endif
 
-  inline constexpr get_domain_t get_domain{};
+  STDEXEC_GLOBAL_CONSTANT get_domain_t get_domain{};
 }  // namespace STDEXEC
 
 // Specializations of std::common_type for STDEXEC::indeterminate_domain

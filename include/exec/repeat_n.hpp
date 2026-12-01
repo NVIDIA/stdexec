@@ -23,6 +23,8 @@
 
 #include <cstddef>
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   struct repeat_n_t;
@@ -106,3 +108,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::repeat_n_t> : exec::__repeat_n::__algo
   {};
 }  // namespace STDEXEC
+
+#include "../stdexec/__detail/__epilogue.hpp"

@@ -189,7 +189,7 @@ namespace STDEXEC
   //! @ref stopped_as_error_t for the full description and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr stopped_as_error_t stopped_as_error{};
+  STDEXEC_GLOBAL_CONSTANT stopped_as_error_t stopped_as_error{};
 
   namespace __sae
   {

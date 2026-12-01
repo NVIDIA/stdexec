@@ -552,7 +552,7 @@ namespace STDEXEC
   //! @c continues_on, and usage examples.
   //!
   //! @hideinitializer
-  inline constexpr on_t on{};
+  STDEXEC_GLOBAL_CONSTANT on_t on{};
 
   template <>
   struct __facade::__algorithm<on_t> : __on::__algo

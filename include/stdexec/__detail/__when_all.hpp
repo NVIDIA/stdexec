@@ -378,7 +378,7 @@ namespace STDEXEC
   //! a usage example.
   //!
   //! @hideinitializer
-  inline constexpr when_all_t when_all{};
+  STDEXEC_GLOBAL_CONSTANT when_all_t when_all{};
 
   //! @brief The customization point object for the @c when_all_with_variant
   //!        sender factory.
@@ -387,7 +387,7 @@ namespace STDEXEC
   //! See @ref when_all_with_variant_t for the full description.
   //!
   //! @hideinitializer
-  inline constexpr when_all_with_variant_t when_all_with_variant{};
+  STDEXEC_GLOBAL_CONSTANT when_all_with_variant_t when_all_with_variant{};
 
   //! @brief The customization point object for the @c __transfer_when_all
   //!        sender factory.
@@ -396,7 +396,7 @@ namespace STDEXEC
   //!             `when_all(...) | continues_on(sch)` instead.
   //!
   //! @hideinitializer
-  inline constexpr __transfer_when_all_t __transfer_when_all{};
+  STDEXEC_GLOBAL_CONSTANT __transfer_when_all_t __transfer_when_all{};
 
   //! @brief The customization point object for the
   //!        @c __transfer_when_all_with_variant sender factory.
@@ -405,7 +405,7 @@ namespace STDEXEC
   //!             `when_all_with_variant(...) | continues_on(sch)` instead.
   //!
   //! @hideinitializer
-  inline constexpr __transfer_when_all_with_variant_t __transfer_when_all_with_variant{};
+  STDEXEC_GLOBAL_CONSTANT __transfer_when_all_with_variant_t __transfer_when_all_with_variant{};
 
   namespace __when_all
   {
@@ -437,7 +437,7 @@ namespace STDEXEC
 
     template <class _Env, class... _CvSenders>
     using __uses_stop_source_t =
-      __mbool<(__can_fail<completion_signatures_of_t<_CvSenders, _Env>> || ...)>;
+      __mbool<(__can_fail<__completion_signatures_of_t<_CvSenders, _Env>> || ...)>;
 
     template <class _Env, class... _CvSenders>
     using __env_t = __if<__uses_stop_source_t<_Env, _CvSenders...>, __stoppable_env_t<_Env>, _Env>;
@@ -699,16 +699,22 @@ namespace STDEXEC
       // when_all_with_variant instead.
       template <class _Sender, class _Receiver>
       STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&&, _Receiver __rcvr) noexcept
+      static constexpr auto __get_state(_Sender&&, _Receiver __rcvr) noexcept  //
+        -> __state_for_t<_Sender, _Receiver>
       {
-        if constexpr (__traits_t<_Sender, _Receiver>::__too_many_values)
-          return __mexception<_WHAT_(_INVALID_ARGUMENT_),
-                              _WHERE_(_IN_ALGORITHM_, when_all_t),
-                              _WHY_(
-                                _THE_GIVEN_SENDER_CAN_COMPLETE_SUCCESSFULLY_IN_MORE_THAN_ONE_WAY_),
-                              _TO_FIX_THIS_ERROR_(_USE_WHEN_ALL_WITH_VARIANT_INSTEAD_)>();
-        else
-          return __state_for_t<_Sender, _Receiver>(static_cast<_Receiver&&>(__rcvr));
+        return __state_for_t<_Sender, _Receiver>(static_cast<_Receiver&&>(__rcvr));
+      }
+
+      template <class _Sender, class _Receiver>
+        requires __traits_t<_Sender, _Receiver>::__too_many_values
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __get_state(_Sender&&, _Receiver) noexcept
+      {
+        return __mexception<_WHAT_(_INVALID_ARGUMENT_),
+                            _WHERE_(_IN_ALGORITHM_, when_all_t),
+                            _WHY_(
+                              _THE_GIVEN_SENDER_CAN_COMPLETE_SUCCESSFULLY_IN_MORE_THAN_ONE_WAY_),
+                            _TO_FIX_THIS_ERROR_(_USE_WHEN_ALL_WITH_VARIANT_INSTEAD_)>();
       }
 
       template <class _State, class _Children>

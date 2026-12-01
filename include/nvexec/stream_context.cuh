@@ -42,6 +42,8 @@
 #include "stream/upon_stopped.cuh"         // IWYU pragma: export
 #include "stream/when_all.cuh"             // IWYU pragma: export
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution
 {
   namespace _strm
@@ -92,7 +94,9 @@ namespace nv::execution
 
       using stream_scheduler_attrs::query;
 
-     private:
+      // These are public because nvcc rejects kernels whose template arguments mention a
+      // private or protected nested type, and the receivers that continuation_kernel is
+      // instantiated with can mention them.
       template <class Receiver>
       struct opstate : _strm::opstate_base<Receiver>
       {
@@ -195,3 +199,5 @@ namespace nv::execution
 }  // namespace nv::execution
 
 namespace nvexec = nv::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

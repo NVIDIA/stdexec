@@ -28,7 +28,6 @@ import stdexec;
 // include these after __execution_fwd.hpp
 #  include "../functional.hpp"
 #  include "__completion_signatures.hpp"
-#  include "__completion_signatures_of.hpp"
 #  include "__concepts.hpp"
 #  include "__debug.hpp"  // IWYU pragma: keep
 #  include "__gather_completion_signatures.hpp"
@@ -176,7 +175,7 @@ namespace STDEXEC
                                                _ValueTransform,
                                                _ErrorTransform,
                                                _StoppedSigs,
-                                               __mtry_q<__concat_completion_signatures_t>::__f,
+                                               __concat_completion_signatures_t,
                                                _MoreSigs>;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
@@ -187,7 +186,7 @@ namespace STDEXEC
             template <class...> class _ErrorTransform = __cmplsigs::__default_set_error,
             class _StoppedSigs                        = completion_signatures<set_stopped_t()>>
   using __transform_completion_signatures_of_t =
-    __transform_completion_signatures_t<completion_signatures_of_t<_Sndr, _Env>,
+    __transform_completion_signatures_t<__completion_signatures_of_t<_Sndr, _Env>,
                                         _MoreSigs,
                                         _ValueTransform,
                                         _ErrorTransform,
@@ -331,6 +330,13 @@ namespace STDEXEC
     }
   };
 
+  // nvcc and nvc++ (EDG) misparse a pack of function types in the explicit template
+  // arguments of a function call, as in `__f<_WHERE_(_IN_ALGORITHM_, _AlgoTag)...>()`:
+  // they take `_WHERE_(...)` for a functional cast and report "type name is not
+  // allowed". Expanding an alias template instead avoids that.
+  template <class _AlgoTag>
+  using __where_in_algorithm_t = _WHERE_(_IN_ALGORITHM_, _AlgoTag);
+
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _SetTag, class _Fn, class... _AlgoTag>
   struct __transform_arguments
@@ -340,7 +346,7 @@ namespace STDEXEC
     {
       if constexpr ((__minvocable<_Fn, _Args> && ...))
       {
-        return completion_signatures<_SetTag(__minvoke<_Fn, _Args>...)>();
+        return completion_signatures<_SetTag(__mcall1<_Fn, _Args>...)>();
       }
       else
       {
@@ -359,7 +365,7 @@ namespace STDEXEC
       else
       {
         return STDEXEC::__throw_compile_time_error<
-          _WHERE_(_IN_ALGORITHM_, _AlgoTag)...,
+          __where_in_algorithm_t<_AlgoTag>...,
           _FUNCTION_IS_NOT_CALLABLE_WITH_THE_GIVEN_ARGUMENTS_,
           _WITH_METAFUNCTION_(_Fn),
           _WITH_ARGUMENTS_(_Arg)>();
@@ -402,7 +408,7 @@ namespace STDEXEC
       else
       {
         return STDEXEC::__throw_compile_time_error<_WHAT_(_TYPE_IS_NOT_DECAY_COPYABLE_),
-                                                   _WHERE_(_IN_ALGORITHM_, _AlgoTag)...,
+                                                   __where_in_algorithm_t<_AlgoTag>...,
                                                    _WITH_TYPE_<_Arg>>();
       }
     }
@@ -578,7 +584,7 @@ namespace STDEXEC
                                                  _ValueTransform,
                                                  _ErrorTransform,
                                                  _StoppedSigs,
-                                                 __mtry_q<__concat_completion_signatures_t>::__f,
+                                                 __concat_completion_signatures_t,
                                                  _MoreSigs>;
 
   template <class _Sndr,
@@ -589,7 +595,7 @@ namespace STDEXEC
             class _StoppedSigs                        = completion_signatures<set_stopped_t()>>
   using transform_completion_signatures_of
     [[deprecated(STDEXEC_TRANSFORM_COMPLETION_SIGNATURES_DEPRECATION_MESSAGE)]] =
-      __transform_completion_signatures_t<completion_signatures_of_t<_Sndr, _Env>,
+      __transform_completion_signatures_t<__completion_signatures_of_t<_Sndr, _Env>,
                                           _MoreSigs,
                                           _ValueTransform,
                                           _ErrorTransform,

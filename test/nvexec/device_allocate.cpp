@@ -23,7 +23,9 @@ static cudaError_t test_device_allocate_cudaFree(void* ptr) noexcept
 
 #include <test_common/catch2.hpp>
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_device_allocate_test
 {
   TEST_CASE("device allocation frees storage when cudaMemcpy fails",
             "[cuda][stream][memory][device_allocate]")
@@ -40,4 +42,4 @@ namespace
 
     REQUIRE(test_device_allocate_free_calls == 1);
   }
-}  // namespace
+}  // namespace nvexec_device_allocate_test

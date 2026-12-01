@@ -57,10 +57,13 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __start(_State& __state, _Children&) noexcept
       {
+        // Not static_cast<decltype(__state.__data_)&&>(__state.__data_): nvcc's cudafe++
+        // drops the && when it hands the code to the host compiler, which then copies the
+        // data instead of moving it.
         return STDEXEC::__apply(
           [&]<class... _Ts>(_Ts&&... __vs) noexcept
           { return __facade::__send(__state.__rcvr_, _SetTag(), static_cast<_Ts&&>(__vs)...); },
-          static_cast<decltype(__state.__data_)&&>(__state.__data_));
+          static_cast<_State&&>(__state).__data_);
       }
     };
   }  // namespace __just
@@ -318,7 +321,7 @@ namespace STDEXEC
   //! description, completion signatures, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr just_t just{};
+  STDEXEC_GLOBAL_CONSTANT just_t just{};
 
   //! @brief The customization point object for the @c just_error sender
   //! factory.
@@ -327,7 +330,7 @@ namespace STDEXEC
   //! for the full description, completion signatures, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr just_error_t just_error{};
+  STDEXEC_GLOBAL_CONSTANT just_error_t just_error{};
 
   //! @brief The customization point object for the @c just_stopped sender
   //! factory.
@@ -337,7 +340,7 @@ namespace STDEXEC
   //! and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr just_stopped_t just_stopped{};
+  STDEXEC_GLOBAL_CONSTANT just_stopped_t just_stopped{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

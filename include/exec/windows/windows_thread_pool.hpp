@@ -53,6 +53,8 @@
 #  include <type_traits>
 #  include <utility>
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::__win32
 {
   class windows_thread_pool
@@ -1499,4 +1501,5 @@ namespace experimental::execution
 
 namespace exec = experimental::execution;
 
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

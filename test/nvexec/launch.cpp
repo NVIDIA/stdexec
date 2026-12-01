@@ -34,7 +34,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_launch_test
 {
   namespace
   {
@@ -43,6 +45,14 @@ namespace
     constexpr std::size_t NUM_BLOCKS        = (N + THREAD_BLOCK_SIZE - 1) / THREAD_BLOCK_SIZE;
 
 #define scaling 2
+
+    // The index of the calling thread in the grid. The function given to nvexec::launch
+    // is a __host__ __device__ lambda, which nvcc also compiles for the host, where
+    // threadIdx and friends don't exist.
+    __host__ __device__ auto grid_thread_index() noexcept -> std::size_t
+    {
+      NV_IF_TARGET(NV_IS_DEVICE, (return blockIdx.x * blockDim.x + threadIdx.x;), (return 0;));
+    }
 
     auto bench() -> int
     {
@@ -82,7 +92,7 @@ namespace
       nvexec::stream_context stream{};
 
       auto snd = STDEXEC::just() | STDEXEC::continues_on(stream.get_scheduler())
-               | nvexec::launch([](cudaStream_t) {});
+               | nvexec::launch([] __host__ __device__(cudaStream_t) {});
 
       check_err_types<ex::__mset<cudaError_t>>(snd);
     }
@@ -100,34 +110,35 @@ namespace
       flags_storage_t<2> flags_storage{};
       auto               flags = flags_storage.get();
 
-      auto snd = STDEXEC::just(first, last) | STDEXEC::continues_on(stream.get_scheduler())
-               | nvexec::launch({.grid_size = NUM_BLOCKS, .block_size = THREAD_BLOCK_SIZE},
-                                [flags](cudaStream_t, int* first, int* last) -> void
-                                {
-                                  size_t const    idx  = blockIdx.x * blockDim.x + threadIdx.x;
-                                  ptrdiff_t const size = last - first;
+      auto snd =
+        STDEXEC::just(first, last) | STDEXEC::continues_on(stream.get_scheduler())
+        | nvexec::launch({.grid_size = NUM_BLOCKS, .block_size = THREAD_BLOCK_SIZE},
+                         [flags] __host__ __device__(cudaStream_t, int* first, int* last) -> void
+                         {
+                           size_t const idx  = grid_thread_index();
+                           size_t const size = static_cast<size_t>(last - first);
 
-                                  // this should be executing on the GPU
-                                  if (idx == 0 && nvexec::is_on_gpu())
-                                  {
-                                    flags.set(0);
-                                  }
+                           // this should be executing on the GPU
+                           if (idx == 0 && nvexec::is_on_gpu())
+                           {
+                             flags.set(0);
+                           }
 
-                                  if (idx < size)
-                                  {
-                                    first[idx] *= scaling;
-                                  }
-                                })
-               | STDEXEC::then(
-                   [flags](int* first, int* last) -> int
-                   {
-                     printf("In then() size=%d\n", (int) (last - first));
-                     if (nvexec::is_on_gpu())
-                     {
-                       flags.set(1);
-                     }
-                     return std::accumulate(first, last, 0);
-                   });
+                           if (idx < size)
+                           {
+                             first[idx] *= scaling;
+                           }
+                         })
+        | STDEXEC::then(
+          [flags] __host__ __device__(int* first, int* last) -> int
+          {
+            printf("In then() size=%d\n", (int) (last - first));
+            if (nvexec::is_on_gpu())
+            {
+              flags.set(1);
+            }
+            return std::accumulate(first, last, 0);
+          });
 
       auto [result] = STDEXEC::sync_wait(std::move(snd)).value();
 
@@ -136,4 +147,4 @@ namespace
     }
 
   }  // namespace
-}  // namespace
+}  // namespace nvexec_launch_test

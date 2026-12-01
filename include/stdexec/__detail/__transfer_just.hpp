@@ -73,7 +73,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr __transfer_just_t __transfer_just{};
+  STDEXEC_GLOBAL_CONSTANT __transfer_just_t __transfer_just{};
 
   template <>
   struct __facade::__algorithm<__transfer_just_t> : __trnsfr::__algo

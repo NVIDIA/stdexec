@@ -12,7 +12,9 @@
 
 namespace ex = STDEXEC;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_reduce_test
 {
   struct minimum
   {
@@ -99,7 +101,7 @@ namespace
     int*                       first = thrust::raw_pointer_cast(input.data());
     int*                       last  = thrust::raw_pointer_cast(input.data()) + input.size();
 
-    auto is_on_gpu = [](int const left, int const right)
+    auto is_on_gpu = [] __host__ __device__(int const left, int const right)
     {
       return nvexec::is_on_gpu() ? left + right : 0;
     };
@@ -112,4 +114,4 @@ namespace
 
     REQUIRE(result == N + init);
   }
-}  // namespace
+}  // namespace nvexec_reduce_test

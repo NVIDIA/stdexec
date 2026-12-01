@@ -37,8 +37,7 @@
 
 #include <cuda/std/tuple>
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(cuda_compile)
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace nv::execution::_strm
 {
@@ -53,17 +52,20 @@ namespace nv::execution::_strm
     inline auto
     _make_env(inplace_stop_source const & stop_source, stream_provider* stream_provider) noexcept
     {
-      return make_stream_env(exec::env_from{[&](get_stop_token_t) noexcept
-                                            { return stop_source.get_token(); }},
+      // Not a lambda: with nvcc, a lambda's closure type can't appear in the template
+      // arguments of a kernel (which the types of this env's receivers do) unless it is a
+      // __host__ __device__ lambda, and the host code's stand-in for one of those is not
+      // nothrow movable.
+      return make_stream_env(STDEXEC::prop{get_stop_token, stop_source.get_token()},
                              stream_provider);
     }
 
     using env_t = decltype(_split::_make_env(__declval<inplace_stop_source const &>(),
                                              static_cast<stream_provider*>(nullptr)));
 
-    template <class Tag, class... Args, class Variant>
+    template <class Tag, class Variant, class... Args>
     STDEXEC_ATTRIBUTE(launch_bounds(1))
-    __global__ void copy_kernel(Variant* var, Args... args)
+    __global__ void copy_kernel(Variant* var, _strm::_kernel_param_t<Args>... args)
     {
       static_assert(trivially_copyable<Args...>);
       using tuple_t = decayed_tuple_t<Tag, Args...>;
@@ -90,8 +92,8 @@ namespace nv::execution::_strm
           // The child runs on the stream that the shared state provides it.
           cudaStream_t stream = sh_state_.stream_provider_.own_stream_.value();
           sh_state_.index_    = __mapply<__mfind_i<tuple_t>, variant_t>::value;
-          copy_kernel<Tag, Args&&...>
-            <<<1, 1, 0, stream>>>(sh_state_.data_.get(), static_cast<Args&&>(args)...);
+          copy_kernel<Tag, variant_t, Args&&...>
+            <<<1, 1, 0, stream>>>(sh_state_.data_.get(), args...);
           sh_state_.stream_provider_.status_ = STDEXEC_LOG_CUDA_API(
             cudaEventRecord(sh_state_.event_, stream));
         }
@@ -653,4 +655,4 @@ struct STDEXEC::__facade::__algorithm<nv::execution::_strm::split_t>
 
 namespace nvexec = nv::execution;
 
-STDEXEC_PRAGMA_POP()
+#include "../../stdexec/__detail/__epilogue.hpp"

@@ -167,9 +167,20 @@ namespace STDEXEC
       struct __types<__mlist<_Ts...>>
       {
         using __tuple_t = __tuple<_Ts...>;
-        using __op_t    = __result_op_of<__minvoke_or_q<__invoke_result_t, void, __fn_t, _Ts&...>,
-                                         __receiver2_t<_Ts...>,
-                                         _Ts...>::__t;
+      };
+
+      // The operation of the sender that the function returns when it is called with the
+      // results in _List. (Kept apart from __types, which the results' storage names, so that
+      // naming the storage does not name the operations: see __ops_lazy.)
+      template <class _List>
+      struct __result_op_for;
+
+      template <class... _Ts>
+      struct __result_op_for<__mlist<_Ts...>>
+      {
+        using __t = __result_op_of<__minvoke_or_q<__invoke_result_t, void, __fn_t, _Ts&...>,
+                                   __receiver2_t<_Ts...>,
+                                   _Ts...>::__t;
       };
 
       // The child is connected with the state. The operation of the sender that the
@@ -183,11 +194,30 @@ namespace STDEXEC
       struct __variants
       {
         using __args_t = __variant<typename __types<_Lists>::__tuple_t...>;
-        using __ops_t  = __variant<connect_result_t<__child_t, __child_rcvr_t>,
-                                   typename __types<_Lists>::__op_t...>;
+      };
+
+      template <class... _Lists>
+      struct __ops_variant
+      {
+        using __t = __variant<connect_result_t<__child_t, __child_rcvr_t>,
+                              typename __result_op_for<_Lists>::__t...>;
       };
 
       using __variants_t = __mapply_q<__variants, __args_lists_t>;
+
+      // (A walk needs only the state's type, so it does not name the operations of the child
+      // and of the senders that the function returns: they would be connected to archetypes.)
+      struct __ops_lazy
+      {
+        using __t = __mapply_q<__ops_variant, __args_lists_t>::__t;
+      };
+      using __ops_t =
+        __facade::__lazy_state_ops_t<_Receiver, __ops_lazy, __variant<__facade::__walk_op>>;
+
+      static consteval auto __walking() noexcept -> bool
+      {
+        return __facade::__walking_receiver<_Receiver>;
+      }
 
       static constexpr bool __nothrow_v = __nothrow_decay_copyable<__data_of<_Sender>>
                                        && __nothrow_connectable<__child_t, __child_rcvr_t>;
@@ -200,12 +230,12 @@ namespace STDEXEC
         , __env2_(__mk_secondary_env_t<__set_tag_t>()(__facade::__get_child<0>(__sndr),
                                                       STDEXEC::get_env(__rcvr_)))
       {
-        __ops_.__emplace_from(
-          [&]
-          {
-            return STDEXEC::connect(__facade::__get_child<0>(static_cast<_Sender&&>(__sndr)),
-                                    __child_rcvr_t{this});
-          });
+        if constexpr (!__walking())
+        {
+          __ops_.__emplace_from(STDEXEC::connect,
+                                __facade::__get_child<0>(static_cast<_Sender&&>(__sndr)),
+                                __child_rcvr_t{this});
+        }
       }
 
       STDEXEC_IMMOVABLE(__state);
@@ -218,7 +248,7 @@ namespace STDEXEC
       // The results of the child, and the operation of the child, and then of the sender
       // that the function returned
       typename __variants_t::__args_t __args_{__no_init};
-      typename __variants_t::__ops_t  __ops_{__no_init};
+      __ops_t                         __ops_{__no_init};
     };
 
     // let_value(sndr, fn), let_error(sndr, fn), and let_stopped(sndr, fn): when the child
@@ -277,6 +307,10 @@ namespace STDEXEC
       }
 
       using __facade::__defaults::__nested_sender;
+
+      // (See __facade::__state_type_t.)
+      template <class _Sender, class _Receiver>
+      using __state_type = __state<_LetTag, _Sender, _Receiver>;
 
       template <class _Sender, class _Receiver>
       STDEXEC_ATTRIBUTE(host, device)
@@ -349,40 +383,52 @@ namespace STDEXEC
           constexpr bool __nothrow_v = __nothrow_decay_copyable<_Args...>
                                     && __nothrow_invocable<__fn_t, __decay_t<_Args>&...>
                                     && __nothrow_connectable<__sender2_t, __receiver2_t>;
+          using __started_t = __facade::__effects<__facade::__starts<__key_t>>;
 
-          // The function is called while the child's operation is still alive. Connecting
-          // the sender it returns then destroys the child's operation.
-          auto __start_next = [&]()
+          // In a walk, only the effects matter (and the state holds no operations to make).
+          if constexpr (_State::__walking())
           {
-            auto&          __tupl  = __state.__args_.__emplace_from(__mktuple,
-                                                          static_cast<_Args&&>(__args)...);
-            decltype(auto) __sndr2 = STDEXEC::__apply(static_cast<__fn_t&&>(__state.__fn_), __tupl);
-            auto&          __op    = __state.__ops_.__emplace_from(
-              [&]()
-              {
-                return STDEXEC::connect(static_cast<__sender2_t&&>(__sndr2),
-                                        __receiver2_t{&__state});
-              });
-            return __facade::__start_nested<__key_t>(__op);
-          };
-
-          if constexpr (__nothrow_v)
-          {
-            return __start_next();
+            if constexpr (__nothrow_v)
+              return __started_t();
+            else
+              return __facade::__union_t<__started_t,
+                                         __facade::__effects<set_error_t(std::exception_ptr)>>(
+                __started_t());
           }
           else
           {
-            using __result_t =
-              __facade::__union_t<decltype(__start_next()),
-                                  __facade::__effects<set_error_t(std::exception_ptr)>>;
-            STDEXEC_TRY
+            // The function is called while the child's operation is still alive. Connecting
+            // the sender it returns then destroys the child's operation.
+            auto __start_next = [&]()
             {
-              return __result_t(__start_next());
+              auto&          __tupl  = __state.__args_.__emplace_from(__mktuple,
+                                                            static_cast<_Args&&>(__args)...);
+              decltype(auto) __sndr2 = STDEXEC::__apply(static_cast<__fn_t&&>(__state.__fn_),
+                                                        __tupl);
+              auto&          __op    = __state.__ops_.__emplace_from(STDEXEC::connect,
+                                                         static_cast<__sender2_t&&>(__sndr2),
+                                                         __receiver2_t{&__state});
+              return __facade::__start_nested<__key_t>(__op);
+            };
+
+            if constexpr (__nothrow_v)
+            {
+              return __start_next();
             }
-            STDEXEC_CATCH_ALL
+            else
             {
-              return __result_t(
-                __facade::__send(__state.__rcvr_, set_error, std::current_exception()));
+              using __result_t =
+                __facade::__union_t<decltype(__start_next()),
+                                    __facade::__effects<set_error_t(std::exception_ptr)>>;
+              STDEXEC_TRY
+              {
+                return __result_t(__start_next());
+              }
+              STDEXEC_CATCH_ALL
+              {
+                return __result_t(
+                  __facade::__send(__state.__rcvr_, set_error, std::current_exception()));
+              }
             }
           }
         }
@@ -698,7 +744,7 @@ namespace STDEXEC
   //! exception and cancellation behavior, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr let_value_t let_value{};
+  STDEXEC_GLOBAL_CONSTANT let_value_t let_value{};
 
   //! @brief The customization point object for the @c let_error sender adaptor.
   //!
@@ -706,7 +752,7 @@ namespace STDEXEC
   //! for the full description and example.
   //!
   //! @hideinitializer
-  inline constexpr let_error_t let_error{};
+  STDEXEC_GLOBAL_CONSTANT let_error_t let_error{};
 
   //! @brief The customization point object for the @c let_stopped sender
   //! adaptor.
@@ -715,7 +761,7 @@ namespace STDEXEC
   //! @ref let_stopped_t for the full description and example.
   //!
   //! @hideinitializer
-  inline constexpr let_stopped_t let_stopped{};
+  STDEXEC_GLOBAL_CONSTANT let_stopped_t let_stopped{};
 
   template <>
   struct __facade::__algorithm<let_value_t> : __let::__algo<let_value_t, set_value_t>
