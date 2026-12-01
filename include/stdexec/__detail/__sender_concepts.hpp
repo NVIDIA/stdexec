@@ -356,10 +356,13 @@ namespace STDEXEC
         static_assert(__valid_completion_signatures<_Completions>,
                       STDEXEC_ERROR_GET_COMPLETION_SIGNATURES_HAS_INVALID_RETURN_TYPE);
       }
-#  if STDEXEC_MSVC() || STDEXEC_NVHPC()
+#  if STDEXEC_MSVC() || STDEXEC_NVHPC() || STDEXEC_NVCC()
       // MSVC and NVHPC need more encouragement to print the type of the
       // error.
-      _Completions __what = 0;
+      if constexpr (!__valid_completion_signatures<_Completions>)
+      {
+        _Completions __what = 0;
+      }
 #  endif
     }
   }
