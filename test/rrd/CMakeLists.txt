@@ -58,6 +58,7 @@ function(add_relacy_test target_name)
 endfunction()
 
 set(relacy_tests
+    schedule_all_relacy
     async_scope
     bwos_lifo_queue
     intrusive_mpsc_queue
