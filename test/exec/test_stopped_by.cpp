@@ -148,6 +148,21 @@ namespace
     {
       return {};
     }
+
+    // (Never started. It is connectable, because the extra type checking connects
+    // the senders whose completion signatures it checks.)
+    struct operation
+    {
+      using operation_state_concept = ex::operation_state_tag;
+
+      void start() & noexcept {}
+    };
+
+    template <class _Receiver>
+    auto connect(_Receiver) const noexcept -> operation
+    {
+      return {};
+    }
   };
 
   inline constexpr auto stop_sender_sends_stopped =
@@ -182,10 +197,10 @@ namespace
   {
     auto unclassified = ::exec::stopped_by(main_sender{nullptr},
                                            [](auto&) noexcept { return ex::just(); });
-    auto classified = ::exec::stopped_by(
+    auto classified   = ::exec::stopped_by(
       main_sender{nullptr},
       [](auto&) noexcept { return ex::just(); },
-      [](ex::set_value_t, int const&) noexcept { return false; });
+      [](ex::set_value_t, int const &) noexcept { return false; });
     auto throwing_storage = ::exec::stopped_by(throwing_value_sender{},
                                                [](auto&) noexcept { return ex::just(); });
 
@@ -194,14 +209,11 @@ namespace
     STATIC_REQUIRE(set_equivalent<ex::completion_signatures_of_t<decltype(unclassified)>,
                                   ex::completion_signatures<ex::set_value_t(int)>>);
     STATIC_REQUIRE(
-      set_equivalent<
-        ex::completion_signatures_of_t<decltype(classified)>,
-        ex::completion_signatures<ex::set_value_t(int), ex::set_stopped_t()>>);
-    STATIC_REQUIRE(
-      set_equivalent<
-        ex::completion_signatures_of_t<decltype(throwing_storage)>,
-        ex::completion_signatures<ex::set_value_t(throwing_move),
-                                  ex::set_error_t(std::exception_ptr)>>);
+      set_equivalent<ex::completion_signatures_of_t<decltype(classified)>,
+                     ex::completion_signatures<ex::set_value_t(int), ex::set_stopped_t()>>);
+    STATIC_REQUIRE(set_equivalent<ex::completion_signatures_of_t<decltype(throwing_storage)>,
+                                  ex::completion_signatures<ex::set_value_t(throwing_move),
+                                                            ex::set_error_t(std::exception_ptr)>>);
   }
 
   enum class result_kind
@@ -429,5 +441,100 @@ namespace
 
     CHECK(classifications == 1);
     CHECK(result == result_kind::stopped);
+  }
+
+  template <class Attrs, class... Env>
+  concept has_value_scheduler = requires(Attrs const & attrs, Env const &... env) {
+    ex::get_completion_scheduler<ex::set_value_t>(attrs, env...);
+  };
+
+  TEST_CASE("stopped_by reports where it completes", "[stopped_by]")
+  {
+    ex::run_loop loop;
+    auto         sch = loop.get_scheduler();
+    auto sender = ex::schedule(sch) | ::exec::stopped_by([](auto&) noexcept { return ex::just(); });
+    auto attrs  = ex::get_env(sender);
+
+    // The receiver cannot ask it to stop: it is the child.
+    CHECK(ex::get_completion_scheduler<ex::set_value_t>(attrs, ex::env<>{}) == sch);
+
+    // Otherwise, the child's completion can be sent from the stop
+    // operation's completion, which happens where nothing says.
+    STATIC_REQUIRE_FALSE(has_value_scheduler<decltype(attrs), stop_env>);
+    STATIC_REQUIRE_FALSE(has_value_scheduler<decltype(attrs)>);
+  }
+
+  struct ref_receiver
+  {
+    using receiver_concept = ex::receiver_tag;
+
+    void set_value(int& value) && noexcept
+    {
+      *result = &value;
+    }
+
+    auto get_env() const noexcept -> stop_env
+    {
+      return {ex::get_stop_token, source->get_token()};
+    }
+
+    int**                    result;
+    ex::inplace_stop_source* source;
+  };
+
+  TEST_CASE("stopped_by stores a reference as a reference", "[stopped_by]")
+  {
+    ex::inplace_stop_source source;
+    int                     target{};
+    int*                    result{};
+    bool                    stop_started{};
+    source.request_stop();
+
+    auto sender = ::exec::stopped_by(ex::just()
+                                       | ex::then([&]() noexcept -> int& { return target; }),
+                                     [&](auto&) noexcept
+                                     {
+                                       stop_started = true;
+                                       return ex::just();
+                                     });
+    STATIC_REQUIRE(set_equivalent<ex::completion_signatures_of_t<decltype(sender), stop_env>,
+                                  ex::completion_signatures<ex::set_value_t(int&)>>);
+
+    // The child completes while it starts, before the stop request is seen,
+    // so its completion is stored, and sent once the stop operation is done.
+    auto operation = ex::connect(sender, ref_receiver{&result, &source});
+    ex::start(operation);
+    CHECK(stop_started);
+    CHECK(result == &target);
+  }
+
+  TEST_CASE("stopped_by supports a stop operation that completes the child inline", "[stopped_by]")
+  {
+    main_control            main;
+    ex::inplace_stop_source source;
+    result_kind             result = result_kind::none;
+    int                     value{};
+
+    auto sender = ::exec::stopped_by(
+      main_sender{&main},
+      [&](auto&) noexcept { return ex::just() | ex::then([&]() noexcept { main.complete(5); }); });
+
+    auto operation = ex::connect(sender, result_receiver{&result, &value, &source});
+    ex::start(operation);
+    CHECK(result == result_kind::none);
+
+    // The stop callback starts the stop operation, which completes the child,
+    // and then itself, all before request_stop returns.
+    source.request_stop();
+    CHECK(result == result_kind::value);
+    CHECK(value == 5);
+  }
+
+  TEST_CASE("stopped_by works with sync_wait", "[stopped_by]")
+  {
+    auto [value] = ex::sync_wait(
+                     ::exec::stopped_by(ex::just(42), [](auto&) noexcept { return ex::just(); }))
+                     .value();
+    CHECK(value == 42);
   }
 }  // namespace
