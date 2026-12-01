@@ -19,10 +19,10 @@
 #pragma once
 
 #include "../functional.hpp"
+#include "__concat_completion_signatures.hpp"
 #include "__config.hpp"
 #include "__matching_completion_signature.hpp"
 #include "__receivers.hpp"
-#include "__transform_completion_signatures.hpp"
 #include "__tuple.hpp"
 #include "__variant.hpp"
 
@@ -30,6 +30,10 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+#include "__prologue.hpp"
+
+STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
 namespace STDEXEC
 {
@@ -195,7 +199,7 @@ namespace STDEXEC
     template <typename... _Signatures>
     struct __normalized_completion_signatures<completion_signatures<_Signatures...>>
     {
-      using __t = transform_completion_signatures<completion_signatures<
+      using __t = __concat_completion_signatures_t<completion_signatures<
         typename storage_for_completion_signature<_Signatures>::__normalized_signature_t...>>;
     };
 
@@ -506,7 +510,7 @@ namespace STDEXEC
     storage_for_completion_signatures_error_policy::internalize>
   {
     using __input_completion_signatures_t =
-      transform_completion_signatures<STDEXEC::completion_signatures<_Signatures...>>;
+      __concat_completion_signatures_t<STDEXEC::completion_signatures<_Signatures...>>;
     static constexpr auto __nothrow = (__completion_storage::__nothrow_storable<_Signatures>::value
                                        && ...);
     using __maybe_throwing_signature_t =
@@ -514,8 +518,8 @@ namespace STDEXEC
                          STDEXEC::completion_signatures<>,
                          STDEXEC::completion_signatures<set_error_t(std::exception_ptr)>>;
    public:
-    using completion_signatures = transform_completion_signatures<__input_completion_signatures_t,
-                                                                  __maybe_throwing_signature_t>;
+    using completion_signatures = __concat_completion_signatures_t<__input_completion_signatures_t,
+                                                                   __maybe_throwing_signature_t>;
     static constexpr bool nothrow_arrive = true;
 
     static consteval auto get_completion_signatures()
@@ -643,7 +647,7 @@ namespace STDEXEC
                                           storage_for_completion_signatures_error_policy::propagate>
   {
     using __input_completion_signatures_t =
-      transform_completion_signatures<STDEXEC::completion_signatures<_Signatures...>>;
+      __concat_completion_signatures_t<STDEXEC::completion_signatures<_Signatures...>>;
    public:
     using completion_signatures = __input_completion_signatures_t;
     static constexpr bool nothrow_arrive =
@@ -678,15 +682,8 @@ namespace STDEXEC
       std::is_nothrow_constructible_v<__storage_for_arrival_t<_Tag, _Args...>, _Tag, _Args...>)
     {
       STDEXEC_ASSERT(__storage_.__is_valueless());
-      STDEXEC_TRY
-      {
-        __storage_.template emplace<__storage_for_arrival_t<_Tag, _Args...>>((_Tag&&) __tag,
-                                                                             (_Args&&) __args...);
-      }
-      STDEXEC_CATCH_ALL
-      {
-        STDEXEC_THROW();
-      }
+      __storage_.template emplace<__storage_for_arrival_t<_Tag, _Args...>>((_Tag&&) __tag,
+                                                                           (_Args&&) __args...);
     }
 
     STDEXEC_ATTRIBUTE(host, device)
@@ -748,3 +745,5 @@ namespace STDEXEC
   };
 
 }  // namespace STDEXEC
+
+#include "__epilogue.hpp"
