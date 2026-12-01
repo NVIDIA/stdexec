@@ -179,7 +179,7 @@ namespace STDEXEC
       //           before await_suspend did its exchange. T2 is spinning on
       //           load() until it observes {} (written by T1's exchange). No
       //           notify_one is used; the value change itself is the signal.
-      __std::atomic<__this_thread::__id> __thread_id_{__this_thread::__get_id()};
+      __std::atomic<STDEXEC::__this_thread::__id> __thread_id_{STDEXEC::__this_thread::__get_id()};
     };
 
     template <class _Value>
@@ -274,9 +274,9 @@ namespace STDEXEC
      private:
       void __done() noexcept
       {
-        auto&                     __awaiter     = static_cast<__awaiter_t&>(this->__awaiter_);
-        __this_thread::__id const __current_id  = __this_thread::__get_id();
-        __this_thread::__id const __awaiting_id = __awaiter.__thread_id_.load(
+        auto&                              __awaiter = static_cast<__awaiter_t&>(this->__awaiter_);
+        STDEXEC::__this_thread::__id const __current_id  = STDEXEC::__this_thread::__get_id();
+        STDEXEC::__this_thread::__id const __awaiting_id = __awaiter.__thread_id_.load(
           __std::memory_order_relaxed);
         if (__current_id == __awaiting_id)
         {
@@ -284,21 +284,22 @@ namespace STDEXEC
           // that await_suspend sees {} after start() returns and resumes the
           // continuation. This cannot race with await_suspend because
           // await_suspend is still on the same thread.
-          __awaiter.__thread_id_.store(__this_thread::__id{}, __std::memory_order_relaxed);
+          __awaiter.__thread_id_.store(STDEXEC::__this_thread::__id{}, __std::memory_order_relaxed);
           return;
         }
         // Completing on a different thread. Write our id so await_suspend knows
         // we already ran.
-        __this_thread::__id const __old_id =
+        STDEXEC::__this_thread::__id const __old_id =
           __awaiter.__thread_id_.exchange(__current_id, __std::memory_order_acquire);
-        if (__old_id != __this_thread::__id{})
+        if (__old_id != STDEXEC::__this_thread::__id{})
         {
           // await_suspend is between start() returning and its own
           // exchange({}). That exchange is T1's last write to the frame. Spin
           // until we observe it so that we don't call resume() while T1 is
           // still touching the frame. The window is just a few instructions, so
           // a yield-spin is fine.
-          while (__awaiter.__thread_id_.load(__std::memory_order_acquire) != __this_thread::__id{})
+          while (__awaiter.__thread_id_.load(__std::memory_order_acquire)
+                 != STDEXEC::__this_thread::__id{})
           {
             STDEXEC::__spin_loop_pause();
           }
@@ -349,12 +350,12 @@ namespace STDEXEC
         //    function.
 #    if !defined(STDEXEC_MSVC_CORO_DESTROY_BUG_WORKAROUND)
         bool const __done =  //
-          this->__thread_id_.exchange(__this_thread::__id{}, __std::memory_order_release)
-          == __this_thread::__id{};
+          this->__thread_id_.exchange(STDEXEC::__this_thread::__id{}, __std::memory_order_release)
+          == STDEXEC::__this_thread::__id{};
         return __done ? this->__get_continuation() : __std::noop_coroutine();
 #    else
         bool const __done =  //
-          this->__thread_id_.load(__std::memory_order_relaxed) == __this_thread::__id{};
+          this->__thread_id_.load(__std::memory_order_relaxed) == STDEXEC::__this_thread::__id{};
         return __done ? this->__get_continuation()
                       : __coroutine_signal_completion(this->__thread_id_);
 #    endif

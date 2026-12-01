@@ -30,7 +30,11 @@ import stdexec;
 #else
 
 #  if !STDEXEC_USE_MODULES()
-#    if !defined(_WIN32) && __has_include(<pthread.h>) && __has_include(<sched.h>)
+// Define STDEXEC_DISABLE_POSIX_THREAD_ID to use std::thread::id
+// unconditionally. Relacy needs this: it redefines pthread_t, and its atomics
+// need to stream the values they hold.
+#    if !defined(_WIN32) && !defined(STDEXEC_DISABLE_POSIX_THREAD_ID)                              \
+      && __has_include(<pthread.h>) && __has_include(<sched.h>)
 #      include <pthread.h>
 #      include <sched.h>
 #      define STDEXEC_HAS_POSIX_THREADS() 1

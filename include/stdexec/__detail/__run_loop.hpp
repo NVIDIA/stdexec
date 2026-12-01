@@ -85,7 +85,7 @@ namespace STDEXEC
           }
 
           // Another thread still has work in flight. Let it make progress.
-          __this_thread::__yield();
+          STDEXEC::__this_thread::__yield();
         }
       }
 
