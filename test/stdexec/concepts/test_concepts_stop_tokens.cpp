@@ -26,6 +26,9 @@ import std;
 #  include <chrono>
 #  include <memory>
 #  include <optional>
+#  if __has_include(<stop_token>)
+#    include <stop_token>
+#  endif
 #  include <thread>
 #  include <type_traits>
 #endif

@@ -26,6 +26,12 @@
 
 #include <test_common/catch2.hpp>
 
+#if __has_include(<stop_token>)
+
+#  include <stop_token>
+
+#endif
+
 namespace ex = STDEXEC;
 
 // a sender that type-checks on its own, or whose completions depend on its environment

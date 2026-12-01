@@ -30,6 +30,7 @@
 #  include <thrust/iterator/counting_iterator.h>
 
 #  include <algorithm>
+#  include <execution>
 
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_EDG(is_constant_evaluated_in_nonconstexpr_context)

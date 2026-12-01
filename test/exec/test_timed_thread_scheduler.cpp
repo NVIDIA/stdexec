@@ -27,6 +27,9 @@
 #include <concepts>
 #include <future>
 #include <optional>
+#if __has_include(<stop_token>)
+#  include <stop_token>
+#endif
 #include <thread>
 #include <utility>
 
