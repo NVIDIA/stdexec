@@ -66,8 +66,13 @@ namespace STDEXEC
     using STDEXEC_PSTL_NS::par;
     using STDEXEC_PSTL_NS::par_unseq;
 
-    using STDEXEC_PSTL_NS::is_execution_policy_v;
-    using STDEXEC_PSTL_NS::is_execution_policy;
+#  if STDEXEC_PSTL_POLICIES_FROM_EXECUTION_DEFS
+    using ::__pstl::execution::is_execution_policy_v;
+    using ::__pstl::execution::is_execution_policy;
+#  else
+    using std::is_execution_policy_v;
+    using std::is_execution_policy;
+#  endif
 #  undef STDEXEC_PSTL_NS
   }  // namespace __policy
 
