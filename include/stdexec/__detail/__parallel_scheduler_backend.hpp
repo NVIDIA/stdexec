@@ -314,6 +314,9 @@ namespace STDEXEC
         }
       }
 
+      // A template, so that naming __any_allocator<std::byte> here does not
+      // instantiate it (and the __any machinery behind it) in every TU.
+      template <class _AnyAlloc = __any_allocator<std::byte>>
       constexpr void
       __query(get_allocator_t, __type_index __value_type, void* __dest) const noexcept
       {
@@ -321,9 +324,9 @@ namespace STDEXEC
         auto __alloc      = __with_default(get_allocator, __alloc_def)(STDEXEC::get_env(__rcvr_));
         auto __byte_alloc = STDEXEC::__rebind_allocator<std::byte>(__alloc);
 
-        if (__value_type == __mtypeid<__any_allocator<std::byte>>)
+        if (__value_type == __mtypeid<_AnyAlloc>)
         {
-          auto& __val = *static_cast<std::optional<__any_allocator<std::byte>>*>(__dest);
+          auto& __val = *static_cast<std::optional<_AnyAlloc>*>(__dest);
           __val.emplace(__byte_alloc);
         }
         else if (__value_type == __mtypeid<__byte_allocator_t>)
@@ -359,12 +362,12 @@ namespace STDEXEC
       // This is a template only so that its body, and the type-erasure
       // machinery behind __any_allocator, is not instantiated in every TU
       // that includes this header.
-      template <class _Default = std::allocator<std::byte>>
+      template <class _AnyAlloc = __any_allocator<std::byte>>
       [[nodiscard]]
-      auto query(get_allocator_t) const noexcept -> __any_allocator<std::byte>
+      auto query(get_allocator_t) const noexcept -> _AnyAlloc
       {
-        auto __alloc = __rcvr_.template try_query<__any_allocator<std::byte>>(get_allocator);
-        return __alloc ? *__alloc : __any_allocator<std::byte>{_Default()};
+        auto __alloc = __rcvr_.template try_query<_AnyAlloc>(get_allocator);
+        return __alloc ? *__alloc : _AnyAlloc{std::allocator<std::byte>()};
       }
 
       [[nodiscard]]

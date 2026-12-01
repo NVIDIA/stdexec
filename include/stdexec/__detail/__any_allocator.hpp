@@ -67,6 +67,17 @@ namespace STDEXEC
       }
     };
     // NOLINTEND(modernize-use-override)
+
+    // Naming __any<_Interface> as a base class requires it to be complete,
+    // which instantiates its whole interface hierarchy. A base class that does
+    // not depend on a template parameter is instantiated when the template is
+    // *defined*, so every TU that includes this header would pay for it. Make
+    // the base dependent on _Dep so that it is instantiated only on use.
+    template <class _Dep, template <class> class _Interface>
+    struct __deferred_any
+    {
+      using __t = __any::__any<_Interface>;
+    };
   }  // namespace __detail
 
   template <class _Ty>
@@ -126,9 +137,11 @@ namespace STDEXEC
     constexpr auto operator==(__any_allocator const &) const noexcept -> bool = default;
 
    private:
-    struct __alloc_impl final : __any::__any<__detail::__byte_allocator>
+    using __alloc_base_t = __detail::__deferred_any<_Ty, __detail::__byte_allocator>::__t;
+
+    struct __alloc_impl final : __alloc_base_t
     {
-      using __alloc_impl::__any::__any;
+      using __alloc_base_t::__alloc_base_t;
     } __alloc_{};
   };
 
