@@ -23,6 +23,8 @@
 import std;
 import stdexec;
 #else
+#  include "../stdexec/__detail/__atomic.hpp"
+#  include "../stdexec/__detail/__diagnostics.hpp"
 #  include "../stdexec/__detail/__domain.hpp"
 #  include "../stdexec/__detail/__execution_fwd.hpp"
 #  include "../stdexec/__detail/__execution_legacy.hpp"  // IWYU pragma: keep
@@ -31,19 +33,25 @@ import stdexec;
 #  include "../stdexec/__detail/__meta.hpp"
 #  include "../stdexec/__detail/__optional.hpp"
 #  include "../stdexec/__detail/__receivers.hpp"
+#  include "../stdexec/__detail/__stop_token.hpp"
+#  include "../stdexec/__detail/__transform_sender.hpp"
 #  include "../stdexec/__detail/__tuple.hpp"
-#  include "../stdexec/__detail/__type_traits.hpp"
 
 #  if !STDEXEC_USE_MODULES()
+#    include <algorithm>
 #    include <cassert>
 #    include <compare>
+#    include <concepts>
 #    include <condition_variable>
+#    include <cstddef>
 #    include <cstdint>
+#    include <iterator>
 #    include <limits>
 #    include <mutex>
 #    include <random>
 #    include <span>
 #    include <thread>
+#    include <utility>
 #    include <vector>
 #  endif
 #endif
@@ -173,9 +181,8 @@ namespace experimental::execution
       {
         template <class Range>
         auto operator()(exec::iterate_t, Range&& range)
-          -> _schedule_all::_sequence<__decay_t<Range>, static_thread_pool>
         {
-          return {static_cast<Range&&>(range), pool_};
+          return exec::schedule_all(pool_, static_cast<Range&&>(range));
         }
 
         static_thread_pool& pool_;

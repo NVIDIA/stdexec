@@ -41,6 +41,7 @@ namespace experimental::execution
   //   get_env(sender)                  (optional)
   //
   // The sender is always a sequence sender, and cannot be connected.
+  STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Tag>
   struct __sequence_algorithm : STDEXEC::__facade::__defaults
   {
