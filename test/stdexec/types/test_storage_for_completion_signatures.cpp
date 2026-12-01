@@ -521,6 +521,7 @@ namespace
       storage.arrive(::STDEXEC::set_value);
       CHECK(std::move(storage).complete(expect_void_receiver{}));
     }
+#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
     {
       std::optional<storage_type> storage(std::in_place);
       storage->arrive(::STDEXEC::set_error, std::make_exception_ptr(std::logic_error("TEST")));
@@ -549,7 +550,6 @@ namespace
       };
       CHECK(std::move(*storage).complete(receiver{storage, ex}));
       REQUIRE(ex);
-#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
       bool threw = false;
       try
       {
@@ -561,8 +561,8 @@ namespace
         CHECK(ex.what() == std::string_view("TEST"));
       }
       CHECK(threw);
-#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
     }
+#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
   }
 
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()

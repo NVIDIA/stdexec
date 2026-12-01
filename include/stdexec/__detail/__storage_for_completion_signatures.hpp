@@ -18,23 +18,33 @@
 
 #pragma once
 
-#include "../functional.hpp"
-#include "__concat_completion_signatures.hpp"
 #include "__config.hpp"
-#include "__matching_completion_signature.hpp"
-#include "__receivers.hpp"
-#include "__tuple.hpp"
-#include "__variant.hpp"
 
-#include <exception>
-#include <tuple>
-#include <type_traits>
-#include <utility>
+#if STDEXEC_USE_MODULES() && !defined(STDEXEC_IN_MODULE_PURVIEW)
 
-#include "__prologue.hpp"
+import stdexec;
+
+#else
+
+#  include "../functional.hpp"
+#  include "__concat_completion_signatures.hpp"
+#  include "__matching_completion_signature.hpp"
+#  include "__receivers.hpp"
+#  include "__tuple.hpp"
+#  include "__variant.hpp"
+
+#  if !STDEXEC_USE_MODULES()
+#    include <exception>
+#    include <tuple>
+#    include <type_traits>
+#    include <utility>
+#  endif
+
+#  include "__prologue.hpp"
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
 
@@ -511,10 +521,10 @@ namespace STDEXEC
   {
     using __input_completion_signatures_t =
       __concat_completion_signatures_t<STDEXEC::completion_signatures<_Signatures...>>;
-    static constexpr auto __nothrow = (__completion_storage::__nothrow_storable<_Signatures>::value
-                                       && ...);
+    static constexpr auto __is_nothrow =
+      (__completion_storage::__nothrow_storable<_Signatures>::value && ...);
     using __maybe_throwing_signature_t =
-      std::conditional_t<__nothrow,
+      std::conditional_t<__is_nothrow,
                          STDEXEC::completion_signatures<>,
                          STDEXEC::completion_signatures<set_error_t(std::exception_ptr)>>;
    public:
@@ -549,14 +559,14 @@ namespace STDEXEC
     constexpr void arrive(_Tag __tag, _Args&&... __args) noexcept
     {
       STDEXEC_ASSERT(__storage_.__is_valueless());
-      constexpr auto __nothrow =
+      constexpr auto __is_nothrow =
         std::is_nothrow_constructible_v<__storage_for_arrival_t<_Tag, _Args...>, _Tag, _Args...>;
-      auto const __impl = [&]() noexcept(__nothrow)
+      auto const __impl = [&]() noexcept(__is_nothrow)
       {
         __storage_.template emplace<__storage_for_arrival_t<_Tag, _Args...>>((_Tag&&) __tag,
                                                                              (_Args&&) __args...);
       };
-      if constexpr (__nothrow)
+      if constexpr (__is_nothrow)
       {
         __impl();
       }
@@ -617,9 +627,9 @@ namespace STDEXEC
         [&](auto&& __active_alternative) noexcept
         {
           using __completion_t = std::remove_cvref_t<decltype(__active_alternative)>;
-          constexpr auto __nothrow =
+          constexpr auto __is_nothrow =
             std::is_nothrow_constructible_v<__completion_t, __completion_t&&>;
-          auto const __complete = [&]() noexcept(__nothrow)
+          auto const __complete = [&]() noexcept(__is_nothrow)
           {
             auto __completion = __completion_t(std::move(__active_alternative));
             STDEXEC::__apply(
@@ -634,8 +644,8 @@ namespace STDEXEC
               //  all the non-references onto the stack
               std::move(__completion).__forward_arguments());
           };
-          __completion_storage::__complete_stored_completion<__nothrow>{}(__complete,
-                                                                          (_Receiver&&) __rcvr);
+          __completion_storage::__complete_stored_completion<__is_nothrow>{}(__complete,
+                                                                             (_Receiver&&) __rcvr);
         },
         (__storage_t&&) __storage_);
       return true;
@@ -746,4 +756,5 @@ namespace STDEXEC
 
 }  // namespace STDEXEC
 
-#include "__epilogue.hpp"
+#  include "__epilogue.hpp"
+#endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

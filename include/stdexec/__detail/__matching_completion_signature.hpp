@@ -18,11 +18,24 @@
 
 #pragma once
 
-#include "__completion_signatures.hpp"
+#include "__config.hpp"
 
-#include <cstddef>
-#include <type_traits>
+#if STDEXEC_USE_MODULES() && !defined(STDEXEC_IN_MODULE_PURVIEW)
 
+import stdexec;
+
+#else
+
+#  include "__completion_signatures.hpp"
+
+#  if !STDEXEC_USE_MODULES()
+#    include <cstddef>
+#    include <type_traits>
+#  endif
+
+#  include "__prologue.hpp"
+
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
 
@@ -102,3 +115,6 @@ namespace STDEXEC
   {};
 
 }  // namespace STDEXEC
+
+#  include "__epilogue.hpp"
+#endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)
