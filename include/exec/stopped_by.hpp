@@ -48,16 +48,16 @@ namespace experimental::execution
     struct __no_classifier
     {};
 
-    // The data of a stopped_by sender
+    // The data of a stopped_by sender. (Its members are not
+    // [[no_unique_address]]: Clang 16 crashes generating the code that
+    // aggregate-initializes it.)
     template <class _Factory, class _Classifier>
     struct __data
     {
       using __factory_t    = _Factory;
       using __classifier_t = _Classifier;
 
-      STDEXEC_ATTRIBUTE(no_unique_address)
-      _Factory __factory_;
-      STDEXEC_ATTRIBUTE(no_unique_address)
+      _Factory    __factory_;
       _Classifier __classifier_;
     };
 
@@ -243,10 +243,12 @@ namespace experimental::execution
         __has_callback_ = false;
       }
 
-      // Each participant publishes its work before it drops its reference.
+      // Each participant publishes its work when it drops its reference, and
+      // the last one acquires what the others published. (Not with a fence:
+      // GCC's -fsanitize=thread does not support them.)
       auto __release_ref() noexcept -> bool
       {
-        return __outstanding_.fetch_sub(1, __std::memory_order_release) == 1;
+        return __outstanding_.fetch_sub(1, __std::memory_order_acq_rel) == 1;
       }
 
       _Receiver                       __rcvr_;
@@ -422,9 +424,8 @@ namespace experimental::execution
             // Usually, no stop has been requested. Then the stop callback is
             // retired, and, if it did not race with this, the completion is
             // sent without being stored.
-            if (__state.__outstanding_.load(__std::memory_order_relaxed) == 1) [[likely]]
+            if (__state.__outstanding_.load(__std::memory_order_acquire) == 1) [[likely]]
             {
-              __std::atomic_thread_fence(__std::memory_order_acquire);
               __state.__deregister_callback();
               if (__state.__outstanding_.load(__std::memory_order_acquire) == 1) [[likely]]
               {
@@ -535,12 +536,11 @@ namespace experimental::execution
                                 [&]() noexcept { return __algo::__complete_stored(__state); });
       }
 
-      // The participant with the last reference acquires what the others
-      // published, and sends the stored completion.
+      // The participant with the last reference (which has acquired what the
+      // others published: see __release_ref) sends the stored completion.
       template <class _State>
       static constexpr auto __complete_stored(_State& __state) noexcept
       {
-        __std::atomic_thread_fence(__std::memory_order_acquire);
         if (__state.__has_callback_)
         {
           __state.__deregister_callback();
