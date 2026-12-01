@@ -80,11 +80,11 @@ namespace STDEXEC
         else
         {
           __static_vector<_Ty, _Capacity0 + _Capacity1> __result;
-          auto                                          __out = __result.begin();
-          for (auto __it = __lhs.begin(); __it != __lhs.end(); ++__it, ++__out)
-            *__out = *__it;
-          for (auto __it = __rhs.begin(); __it != __rhs.end(); ++__it, ++__out)
-            *__out = *__it;
+          auto                                          __dst = __result.begin();
+          for (auto __it = __lhs.begin(); __it != __lhs.end(); ++__it, ++__dst)
+            *__dst = *__it;
+          for (auto __it = __rhs.begin(); __it != __rhs.end(); ++__it, ++__dst)
+            *__dst = *__it;
           __result.resize(__lhs.size() + __rhs.size());
           return __result;
         }
