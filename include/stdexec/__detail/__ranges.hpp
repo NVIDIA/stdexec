@@ -24,7 +24,14 @@ import stdexec;
 #else
 
 #  if !STDEXEC_USE_MODULES()
-#    include <ranges>
+// These are all deprecated aliases. libstdc++'s <ranges> costs a quarter
+// second of parse time; the header that defines what we alias is much
+// cheaper.
+#    if defined(__GLIBCXX__) && __has_include(<bits/ranges_base.h>)
+#      include <bits/ranges_base.h>  // IWYU pragma: keep
+#    else
+#      include <ranges>
+#    endif
 #  endif
 
 #  include "__prologue.hpp"

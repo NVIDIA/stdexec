@@ -30,12 +30,13 @@ import stdexec;
 #  include "__optional.hpp"
 
 #  if !STDEXEC_USE_MODULES()
-#    if defined(__cpp_lib_jthread) && __cpp_lib_jthread >= 201911L
-#      include <stop_token>  // IWYU pragma: export
-#    endif
+#    include <version>
 
-// This shouldn't be necessary, but some standard library implementations claim
-// support for jthread but don't actually provide std::stop_token.
+// Forward-declare std::stop_token and std::stop_callback rather than
+// including <stop_token>, which drags in <thread>, <semaphore> and <ostream>
+// (about 0.2s of parse time). The specializations below need only the names,
+// not the definitions. Users of std::stop_token must include <stop_token>
+// themselves.
 STDEXEC_NAMESPACE_STD_BEGIN
   class stop_token;
   template <class _Callback>

@@ -28,6 +28,9 @@
 #include <test_common/catch2.hpp>
 
 #include <memory>
+#if __has_include(<stop_token>)
+#  include <stop_token>
+#endif
 
 namespace ex = STDEXEC;
 

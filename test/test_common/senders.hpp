@@ -27,6 +27,7 @@
 import std;
 import stdexec;
 #else
+#  include <atomic>
 #  include <memory>
 #  include <stdexec/execution.hpp>
 #endif
