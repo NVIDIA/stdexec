@@ -107,6 +107,7 @@ These algorithms use the facade, and are good examples:
 | `exec::empty_sequence` | `exec/sequence/empty_sequence.hpp` | a sequence sender with no items (`__always_sequence`) |
 | `exec::iterate`, `exec::merge`, `exec::merge_each` | `exec/sequence/iterate.hpp`, `merge.hpp`, `merge_each.hpp` | sequence senders with their own operation (`__sequence_algorithm`) |
 | `exec::transform_each` | `exec/sequence/transform_each.hpp` | a sequence sender that changes its item source's items; it cannot be connected |
+| the `bulk` of `exec::thread_pool_base`'s pools | `exec/thread_pool_base.hpp` | a domain's customization as a facade algorithm; a nested operation that is not connected (tasks on the pool) and completes where it starts |
 
 ### The shape of an algorithm
 
