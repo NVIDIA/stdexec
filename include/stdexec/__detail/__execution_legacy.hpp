@@ -19,14 +19,22 @@
 
 // When building the module, std::execution's policies come from `import std;`.
 #if !STDEXEC_NO_STDCPP_EXECUTION_POLICY() && !STDEXEC_USE_MODULES()
-// NVHPC's <execution> re-includes <stdexec/execution.hpp>. Including that from here, while
-// headers such as __bulk.hpp are only partially parsed, creates an include cycle that leaves
-// those headers' contents undefined for the headers pulled in by the cycle. Suppress NVHPC's
-// stdexec include; it is still honored the next time <execution> is included.
-#  if STDEXEC_NVHPC() && !defined(_NVHPC_STDEXEC_INCLUDE_IN_PROGRESS)
-#    define _NVHPC_STDEXEC_INCLUDE_IN_PROGRESS
-#    include <execution>  // IWYU pragma: keep
-#    undef _NVHPC_STDEXEC_INCLUDE_IN_PROGRESS
+#  if STDEXEC_NVHPC()
+#    if defined(_NVHPC_STDEXEC_INCLUDE_IN_PROGRESS)
+// This was included indirectly from NVHPC's <execution> or <stop_token>.
+// Including <executon> will either be a no-op or will define the execution
+// policies without re-including anything from stdexec.
+#      include <execution>  // IWYU pragma: keep
+#    else
+// NVHPC's <execution> re-includes <stdexec/execution.hpp>. Including that from
+// here, while headers such as __bulk.hpp are only partially parsed, creates an
+// include cycle that leaves those headers' contents undefined for the headers
+// pulled in by the cycle. Suppress NVHPC's stdexec include; it is still honored
+// the next time <execution> is included.
+#      define _NVHPC_STDEXEC_INCLUDE_IN_PROGRESS
+#      include <execution>  // IWYU pragma: keep
+#      undef _NVHPC_STDEXEC_INCLUDE_IN_PROGRESS
+#    endif
 #  elif defined(__GLIBCXX__) && __has_include(<pstl/execution_defs.h>)
 // libstdc++'s <execution> drags in the entire parallel-algorithms machinery
 // (about half a second of parse time). All we need are the policy types, which
