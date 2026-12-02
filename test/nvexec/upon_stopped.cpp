@@ -12,7 +12,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_upon_stopped_test
 {
   struct move_only_stopped_handler
   {
@@ -63,10 +65,11 @@ namespace
   TEST_CASE("nvexec upon_stopped advertises CUDA launch errors",
             "[cuda][stream][adaptors][upon_stopped]")
   {
-    auto fun = []() noexcept {};
-    using sender_t =
-      nvexec::_strm::upon_stopped_sender<a_sender_of<ex::set_stopped_t()>, decltype(fun)>;
-    sender_t snd{a_sender_of<ex::set_stopped_t()>{}, std::move(fun)};
+    auto fun = [] __host__ __device__() noexcept {};
+    // The sender as the stream domain customizes it
+    ex::__facade::__sender snd{nvexec::_strm::upon_stopped_t(),
+                               std::move(fun),
+                               a_sender_of<ex::set_stopped_t()>{}};
 
     check_err_types<ex::__mset<cudaError_t>>(snd);
   }
@@ -90,7 +93,7 @@ namespace
 
     auto snd = ex::just_stopped() | ex::continues_on(stream_ctx.get_scheduler())
              | ex::upon_stopped(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -119,10 +122,28 @@ namespace
     nvexec::stream_context stream_ctx{};
 
     auto snd = ex::just_stopped() | ex::continues_on(stream_ctx.get_scheduler())
-             | ex::upon_stopped([] { return move_only_result{42}; });
+             | ex::upon_stopped([] __host__ __device__() { return move_only_result{42}; });
 
     auto [result] = STDEXEC::sync_wait(std::move(snd)).value();
 
     REQUIRE(result.value() == 42);
   }
-}  // namespace
+
+  TEST_CASE("nvexec upon_stopped can return a reference", "[cuda][stream][adaptors][upon_stopped]")
+  {
+    nvexec::stream_context stream_ctx{};
+
+    int *data{};
+    STDEXEC_TRY_CUDA_API(cudaMallocManaged(&data, sizeof(int)));
+    *data = 0;
+
+    auto snd = ex::just_stopped() | ex::continues_on(stream_ctx.get_scheduler())
+             | ex::upon_stopped([data] __host__ __device__() -> int & { return *data; })
+             | ex::then([] __host__ __device__(int &ref) { ref = 11; });
+    STDEXEC::sync_wait(std::move(snd));
+
+    int const result = *data;
+    STDEXEC_ASSERT_CUDA_API(cudaFree(data));
+    REQUIRE(result == 11);
+  }
+}  // namespace nvexec_upon_stopped_test

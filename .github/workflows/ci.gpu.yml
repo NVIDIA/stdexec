@@ -21,10 +21,13 @@ jobs:
         include:
           - { name: "clang 22",    cuda: "12.0", cxx: "clang++", build: "Release", tag: "llvm22-cuda12.0", gpu: "v100", sm: "70", driver: "latest", arch: "amd64", flags: "-Wno-deprecated-declarations" }
           - { name: "clang 22",    cuda: "12.9", cxx: "clang++", build: "Release", tag: "llvm22-cuda12.9", gpu: "v100", sm: "70", driver: "latest", arch: "amd64", flags: "" }
-          - { name: "nvc++ 26.5",  cuda: "13.2", cxx: "mpic++",  build: "Release", tag: "nvhpc26.5",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "" }
-          - { name: "nvc++ 26.5",  cuda: "13.2", cxx: "mpic++",  build: "Debug",   tag: "nvhpc26.5",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "" }
-          - { name: "nvc++ 26.9",  cuda: "13.3", cxx: "mpic++",  build: "Release", tag: "nvhpc26.9",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "" }
-          - { name: "nvc++ 26.9",  cuda: "13.3", cxx: "mpic++",  build: "Debug",   tag: "nvhpc26.9",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "" }
+          - { name: "nvc++ 26.5",  cuda: "13.2", cxx: "mpic++",  build: "Release", tag: "nvhpc26.5",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "-pthread" }
+          - { name: "nvc++ 26.5",  cuda: "13.2", cxx: "mpic++",  build: "Debug",   tag: "nvhpc26.5",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "-pthread" }
+          - { name: "nvc++ 26.9",  cuda: "13.3", cxx: "mpic++",  build: "Release", tag: "nvhpc26.9",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "-pthread" }
+          - { name: "nvc++ 26.9",  cuda: "13.3", cxx: "mpic++",  build: "Debug",   tag: "nvhpc26.9",       gpu: "l4",   sm: "75", driver: "latest", arch: "amd64", flags: "-pthread" }
+          # nvcc compiles the CUDA sources; g++ compiles the rest, and is nvcc's host compiler
+          - { name: "nvcc, gcc 15", cuda: "13.5", cxx: "g++", cudacxx: "nvcc", build: "Release", tag: "gcc15-cuda13.5", gpu: "l4", sm: "89", driver: "latest", arch: "amd64", flags: "" }
+          - { name: "nvcc, gcc 15", cuda: "13.5", cxx: "g++", cudacxx: "nvcc", build: "Debug",   tag: "gcc15-cuda13.5", gpu: "l4", sm: "89", driver: "latest", arch: "amd64", flags: "" }
     runs-on: linux-${{ matrix.arch }}-gpu-${{ matrix.gpu }}-${{ matrix.driver }}-1
     container:
       options: -u root
@@ -99,15 +102,16 @@ jobs:
             -DSTDEXEC_ENABLE_CUDA=ON \
             -DSTDEXEC_ENABLE_IO_URING=OFF \
             -DCMAKE_BUILD_TYPE=${{ matrix.build }} \
-            -DCMAKE_CXX_FLAGS=${{ matrix.flags }} \
+            -DCMAKE_CXX_FLAGS="${{ matrix.flags }}" \
             -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-            -DCMAKE_CUDA_FLAGS=${{ matrix.flags }} \
-            -DCMAKE_CUDA_COMPILER=${{ matrix.cxx }} \
+            -DCMAKE_CUDA_FLAGS="${{ matrix.flags }}" \
+            -DCMAKE_CUDA_COMPILER=${{ matrix.cudacxx || matrix.cxx }} \
             -DCMAKE_CUDA_ARCHITECTURES=${{ matrix.sm }} \
             -DSTDEXEC_BUILD_TESTS:BOOL=ON \
             ;
 
           # Compile
+          SCCACHE_NO_DIST_COMPILE=1 \
           cmake --build build -v -j 512;
 
           # Print sccache stats

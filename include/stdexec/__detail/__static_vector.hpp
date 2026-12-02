@@ -28,13 +28,13 @@ import stdexec;
 #  include "__concepts.hpp"
 
 #  if !STDEXEC_USE_MODULES()
-#    include <algorithm>
 #    include <cstddef>
 #    include <initializer_list>
 #  endif
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   template <class _Tp, std::size_t _Capacity>
@@ -80,8 +80,11 @@ namespace STDEXEC
         else
         {
           __static_vector<_Ty, _Capacity0 + _Capacity1> __result;
-          std::copy(__lhs.begin(), __lhs.end(), __result.begin());
-          std::copy(__rhs.begin(), __rhs.end(), __result.begin() + __lhs.size());
+          auto                                          __dst = __result.begin();
+          for (auto __it = __lhs.begin(); __it != __lhs.end(); ++__it, ++__dst)
+            *__dst = *__it;
+          for (auto __it = __rhs.begin(); __it != __rhs.end(); ++__it, ++__dst)
+            *__dst = *__it;
           __result.resize(__lhs.size() + __rhs.size());
           return __result;
         }
@@ -101,9 +104,11 @@ namespace STDEXEC
     constexpr __static_vector(std::initializer_list<value_type> __init)
       noexcept(__nothrow_copy_constructible<value_type>)
     {
-      auto const __count = (std::min) (__init.size(), _Capacity);
-      auto const __end   = std::ranges::copy_n(__init.begin(), __count, __data_).out;
-      __size_            = __end - __data_;
+      auto const __count = __init.size() < _Capacity ? __init.size() : _Capacity;
+      auto       __it    = __init.begin();
+      for (std::size_t __i = 0; __i != __count; ++__i, ++__it)
+        __data_[__i] = *__it;
+      __size_ = __count;
     }
 
     [[nodiscard]]
@@ -166,10 +171,16 @@ namespace STDEXEC
       STDEXEC_ASSERT(__last >= __first && __last <= end());
       if (__first != __last)
       {
+        STDEXEC_PRAGMA_PUSH()
+        // Disable a false positive on gcc-14 in Release ASAN mode.
+        STDEXEC_PRAGMA_IGNORE_GNU("-Warray-bounds")
+        STDEXEC_PRAGMA_IGNORE_GNU("-Wstringop-overread")
         std::move(const_cast<iterator>(__last), end(), const_cast<iterator>(__first));
+        STDEXEC_PRAGMA_POP()
+
         resize(size() - (__last - __first));
       }
-      return end();
+      return const_cast<iterator>(__first);
     }
 
     std::size_t __size_ = 0;

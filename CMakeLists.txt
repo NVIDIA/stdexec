@@ -128,33 +128,11 @@ if(STDEXEC_BUILD_TESTS)
     CPM_ARGS
     URL
     https://github.com/catchorg/Catch2/archive/refs/tags/v${Catch2_VERSION}.zip
+    SYSTEM
+    TRUE
     OPTIONS
     "CMAKE_CXX_STANDARD 20"
     "CATCH_CONFIG_NO_POSIX_SIGNALS ON")
-
-  # Add ICM
-  set(icm_VERSION 1.5.0)
-  # Always download it, don't attempt to do `find_package(ICM)` first
-  set(CPM_DOWNLOAD_icm TRUE)
-  rapids_cpm_find(
-    icm
-    ${icm_VERSION}
-    CPM_ARGS
-    GITHUB_REPOSITORY
-    iboB/icm
-    GIT_TAG
-    v${icm_VERSION}
-    VERSION
-    ${icm_VERSION}
-    PATCH_COMMAND
-    git
-    restore
-    --
-    .
-    &&
-    git
-    apply
-    ${CMAKE_CURRENT_LIST_DIR}/cmake/cpm/patches/icm/regex-build-error.diff)
 endif()
 
 # Ensure that we link with the threading library
@@ -198,34 +176,34 @@ set(stdexec_export_targets)
 # Define the main library
 option(STDEXEC_BUILD_MODULES "Build stdexec C++20 modules" OFF)
 if(STDEXEC_BUILD_MODULES)
-    set(stdexec_scope PUBLIC)
-    set(CMAKE_CXX_SCAN_FOR_MODULES ON)
+  set(stdexec_scope PUBLIC)
+  set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 else()
-    set(stdexec_scope INTERFACE)
+  set(stdexec_scope INTERFACE)
 endif()
 
 if(STDEXEC_BUILD_MODULES)
-    add_library(stdexec OBJECT)
-    target_compile_definitions(stdexec PUBLIC STDEXEC_BUILD_MODULES=1)
+  add_library(stdexec OBJECT)
+  target_compile_definitions(stdexec PUBLIC STDEXEC_BUILD_MODULES=1)
 else()
-    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-    add_library(stdexec INTERFACE)
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+  add_library(stdexec INTERFACE)
 endif()
 
 file(GLOB_RECURSE exec_headers CONFIGURE_DEPENDS include/exec/*.hpp)
 file(GLOB_RECURSE stdexec_headers CONFIGURE_DEPENDS include/stdexec/*.hpp)
 
 # exec/asio/*.hpp isn't really part of stdexec's own interface: it requires
-# Boost.Asio (or standalone Asio), and that dependency is only ever wired
-# onto the separate asioexec INTERFACE library (see
-# cmake/Modules/ConfigureASIO.cmake), never onto stdexec itself. Leaving
-# these files in stdexec's FILE_SET would make VERIFY_INTERFACE_HEADER_SETS
-# try to compile them without the include paths they need - and since
-# SKIP_LINTING is a per-file property, not a per-target one, excluding them
-# there would also suppress the real, correctly-scoped verification that
-# ConfigureASIO.cmake sets up on the asioexec target itself. asioexec's own
-# install() rule already covers these files, so dropping them from stdexec's
-# FILE_SET here doesn't remove them from anywhere a consumer would look.
+# Boost.Asio (or standalone Asio), and that dependency is only ever wired onto
+# the separate asioexec INTERFACE library (see
+# cmake/Modules/ConfigureASIO.cmake), never onto stdexec itself. Leaving these
+# files in stdexec's FILE_SET would make VERIFY_INTERFACE_HEADER_SETS try to
+# compile them without the include paths they need - and since SKIP_LINTING is a
+# per-file property, not a per-target one, excluding them there would also
+# suppress the real, correctly-scoped verification that ConfigureASIO.cmake sets
+# up on the asioexec target itself. asioexec's own install() rule already covers
+# these files, so dropping them from stdexec's FILE_SET here doesn't remove them
+# from anywhere a consumer would look.
 list(FILTER exec_headers EXCLUDE REGEX "/exec/asio/")
 
 target_sources(
@@ -264,12 +242,20 @@ if(STDEXEC_BUILD_MODULES)
   set_target_properties(stdexec PROPERTIES CXX_MODULE_STD ON)
 endif()
 
-# Mark include directories as SYSTEM so consumers don't get warnings from stdexec internals
-target_include_directories(stdexec SYSTEM ${stdexec_scope}
+# Mark include directories as SYSTEM so consumers don't get warnings from
+# stdexec internals. stdexec's own tests and examples see those warnings.
+if(STDEXEC_MAIN_PROJECT)
+  set(stdexec_system_include)
+else()
+  set(stdexec_system_include SYSTEM)
+endif()
+target_include_directories(
+  stdexec
+  ${stdexec_system_include}
+  ${stdexec_scope}
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
-  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
-)
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 list(APPEND stdexec_export_targets stdexec)
 
@@ -288,7 +274,7 @@ if(STDEXEC_BUILD_TESTS)
   # __epilogue.hpp pops state that __prologue.hpp is documented to push, so it
   # cannot compile on its own.
   set_source_files_properties(include/stdexec/__detail/__epilogue.hpp
-                               PROPERTIES SKIP_LINTING ON)
+                              PROPERTIES SKIP_LINTING ON)
 
   # This header has a documented precondition that includers define
   # STDEXEC_PARALLEL_SCHEDULER_INLINE before including it.
@@ -296,16 +282,16 @@ if(STDEXEC_BUILD_TESTS)
     include/stdexec/__detail/__parallel_scheduler_default_impl_entry.hpp
     PROPERTIES SKIP_LINTING ON)
 
-  # These headers require an optional external dependency that isn't present
-  # in every configuration; only verify them when the corresponding feature
-  # is actually enabled.
+  # These headers require an optional external dependency that isn't present in
+  # every configuration; only verify them when the corresponding feature is
+  # actually enabled.
   if(NOT STDEXEC_ENABLE_TBB)
     set_source_files_properties(include/exec/tbb/tbb_thread_pool.hpp
-                                 PROPERTIES SKIP_LINTING ON)
+                                PROPERTIES SKIP_LINTING ON)
   endif()
   if(NOT STDEXEC_ENABLE_TASKFLOW)
     set_source_files_properties(include/exec/taskflow/taskflow_thread_pool.hpp
-                                 PROPERTIES SKIP_LINTING ON)
+                                PROPERTIES SKIP_LINTING ON)
   endif()
 
   # These headers are Windows-only.
@@ -316,13 +302,20 @@ if(STDEXEC_BUILD_TESTS)
   endif()
 
   # These headers are Linux-only.
-  if(WIN32)
+  if(NOT LINUX)
     set_source_files_properties(
       include/exec/linux/io_uring_context.hpp
       include/exec/linux/memory_mapped_region.hpp
       include/exec/linux/detail/memory_mapped_region.hpp
       include/exec/linux/safe_file_descriptor.hpp
       include/exec/linux/detail/safe_file_descriptor.hpp
+      PROPERTIES SKIP_LINTING ON)
+  endif()
+
+  # These headers are macOS-only.
+  if(NOT APPLE)
+    set_source_files_properties(
+      include/exec/libdispatch_queue.hpp
       PROPERTIES SKIP_LINTING ON)
   endif()
 endif()
@@ -333,12 +326,12 @@ include(GNUInstallDirs)
 target_link_libraries(stdexec ${stdexec_scope} Threads::Threads)
 
 if(STDEXEC_BUILD_MODULES)
-    # Use C++23 standard; modules were introduced in 20 so this feels
-    # like it ought to be unnecessary, but it makes `import std` work
-    target_compile_features(stdexec ${stdexec_scope} cxx_std_23)
+  # Use C++23 standard; modules were introduced in 20 so this feels like it
+  # ought to be unnecessary, but it makes `import std` work
+  target_compile_features(stdexec ${stdexec_scope} cxx_std_23)
 else()
-    # Use C++20 standard
-    target_compile_features(stdexec ${stdexec_scope} cxx_std_20)
+  # Use C++20 standard
+  target_compile_features(stdexec ${stdexec_scope} cxx_std_20)
 endif()
 
 # # Enable GPU compilation when using NVHPC compiler
@@ -347,32 +340,31 @@ endif()
 # INTERFACE $<$<LINK_LANG_AND_ID:CXX,NVHPC>:-stdpar=gpu> )
 
 # Enable coroutines for GCC
-target_compile_options(stdexec
-                       ${stdexec_scope} $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fcoroutines>)
-
-# Increase the concepts diagnostics depth for GCC
-target_compile_options(
-  stdexec
-  ${stdexec_scope} $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fconcepts-diagnostics-depth=10>)
+target_compile_options(stdexec ${stdexec_scope}
+                       $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fcoroutines>)
 
 # Do you want a preprocessor that works? Picky, picky.
 target_compile_options(
   stdexec ${stdexec_scope} $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus
-                    /Zc:preprocessor /Zc:externConstexpr /bigobj>)
+  /Zc:preprocessor /Zc:externConstexpr /bigobj>)
 
 set(STDEXEC_NAMESPACE
     "stdexec"
     CACHE STRING "The name of the top-level namespace for stdexec")
 if(NOT STDEXEC_NAMESPACE STREQUAL "stdexec")
-  target_compile_definitions(stdexec
-                             ${stdexec_scope} STDEXEC_NAMESPACE=${STDEXEC_NAMESPACE})
+  target_compile_definitions(stdexec ${stdexec_scope}
+                                     STDEXEC_NAMESPACE=${STDEXEC_NAMESPACE})
+endif()
+
+if (NOT STDEXEC_BUILD_PARALLEL_SCHEDULER)
+  target_compile_definitions(stdexec INTERFACE STDEXEC_PARALLEL_SCHEDULER_HEADER_ONLY)
 endif()
 
 option(STDEXEC_ENABLE_EXTRA_TYPE_CHECKING
        "Enable extra type checking that is costly at compile-time" OFF)
 if(STDEXEC_ENABLE_EXTRA_TYPE_CHECKING)
-  target_compile_definitions(stdexec
-                             ${stdexec_scope} STDEXEC_ENABLE_EXTRA_TYPE_CHECKING)
+  target_compile_definitions(stdexec ${stdexec_scope}
+                                     STDEXEC_ENABLE_EXTRA_TYPE_CHECKING)
 endif()
 
 add_library(STDEXEC::stdexec ALIAS stdexec)
@@ -383,16 +375,21 @@ add_library(stdexec_executable_flags INTERFACE)
 # suppress Wunused-parameter in cased of fno-exceptions due to Catch2 bug
 # https://github.com/catchorg/Catch2/issues/3114
 if(CMAKE_CXX_FLAGS MATCHES "-fno-exceptions")
-  set(SUPPRESS_WUNUSED_PARAMETER 1)
+  set(stdexec_unused_parameter_flag -Wno-unused-parameter)
 else()
-  set(SUPPRESS_WUNUSED_PARAMETER 0)
+  set(stdexec_unused_parameter_flag -Werror=unused-parameter)
 endif()
+
+# nvcc parses -Werror=<kind> itself and rejects GCC's warning names, so the
+# host compiler's warning flags must be passed to it with -Xcompiler.
+set(_is_nvcc "$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>")
 
 # Enable warnings
 target_compile_options(
   stdexec_executable_flags
   INTERFACE
-    $<$<STREQUAL:${stdexec_compiler_frontend},GNU>:-Wall;$<IF:${SUPPRESS_WUNUSED_PARAMETER},-Wno-unused-parameter,-Werror=unused-parameter>>
+    $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},GNU>,$<NOT:${_is_nvcc}>>:-Wall;${stdexec_unused_parameter_flag}>
+    $<$<AND:$<STREQUAL:${stdexec_compiler_frontend},GNU>,${_is_nvcc}>:-Xcompiler=-Wall$<COMMA>${stdexec_unused_parameter_flag}>
     $<$<STREQUAL:${stdexec_compiler_frontend},AppleClang>:-Wall>
     $<$<STREQUAL:${stdexec_compiler_frontend},MSVC>:/W4>)
 
@@ -403,7 +400,8 @@ target_compile_options(stdexec_executable_flags
 # Silence warnings
 target_compile_options(
   stdexec_executable_flags
-  INTERFACE $<$<CXX_COMPILER_ID:GNU>:-Wno-non-template-friend>
+  INTERFACE $<$<AND:$<CXX_COMPILER_ID:GNU>,$<NOT:${_is_nvcc}>>:-Wno-non-template-friend>
+            $<$<AND:$<CXX_COMPILER_ID:GNU>,${_is_nvcc}>:-Xcompiler=-Wno-non-template-friend>
             $<$<CXX_COMPILER_ID:NVHPC>:--diag_suppress177,550,111,497,554>
             $<$<CXX_COMPILER_ID:MSVC>:/wd4100
             /wd4101
@@ -531,6 +529,26 @@ if(STDEXEC_ENABLE_CUDA)
 
     set_source_files_properties(${nvexec_headers} PROPERTIES LANGUAGE CUDA)
 
+    # nvc++ compiles every function for both the host and the device, and nvexec
+    # relies on that. With nvcc, constexpr functions (which include the call
+    # operators of lambdas) are host-only unless --expt-relaxed-constexpr is
+    # given, and the closure type of a __host__ __device__ lambda can be a
+    # kernel's template argument only with --extended-lambda.
+    target_compile_options(
+      nvexec INTERFACE $<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:--expt-relaxed-constexpr
+                       --extended-lambda>)
+
+    # FindCUDAToolkit looks for libcudart in the system library directories
+    # before the CUDA compiler's toolkit. When a distribution's CUDA package is
+    # also installed (e.g. Ubuntu's nvidia-cuda-toolkit), CUDA::cudart would
+    # name that package's libcudart rather than the one that goes with the CUDA
+    # compiler. Look in the compiler's toolkit unless told otherwise.
+    if(NOT DEFINED CUDAToolkit_ROOT
+       AND NOT DEFINED ENV{CUDAToolkit_ROOT}
+       AND DEFINED CMAKE_CUDA_COMPILER_TOOLKIT_ROOT)
+      set(CUDAToolkit_ROOT "${CMAKE_CUDA_COMPILER_TOOLKIT_ROOT}")
+    endif()
+
     rapids_find_package(CUDAToolkit REQUIRED BUILD_EXPORT_SET stdexec-exports
                         INSTALL_EXPORT_SET stdexec-exports)
 
@@ -599,12 +617,15 @@ if(STDEXEC_BUILD_PARALLEL_SCHEDULER)
                               /Zc:preprocessor /Zc:externConstexpr>)
   target_link_libraries(parallel_scheduler PUBLIC stdexec)
 
-  add_library(STDEXEC::parallel_scheduler ALIAS parallel_scheduler)
-  add_library(system_context ALIAS parallel_scheduler)
-  add_library(STDEXEC::system_context ALIAS parallel_scheduler)
-
   set(stdexec_export_targets ${stdexec_export_targets} parallel_scheduler)
+else()
+  add_library(parallel_scheduler INTERFACE)
+  target_link_libraries(parallel_scheduler INTERFACE stdexec)
 endif()
+
+add_library(STDEXEC::parallel_scheduler ALIAS parallel_scheduler)
+add_library(system_context ALIAS parallel_scheduler)
+add_library(STDEXEC::system_context ALIAS parallel_scheduler)
 
 option(STDEXEC_ENABLE_IO_URING
        "Enable the use of the io_uring scheduler on Linux" OFF)
@@ -655,14 +676,30 @@ endif()
 if(STDEXEC_IS_TOP_LEVEL)
   # Integrate with LLVM/clang tooling
   include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/clangd_compile_info.cmake)
-  add_executable(_clangd_helper_file include/._clangd_helper_file.cpp)
-  target_link_libraries(
-    _clangd_helper_file
-    PRIVATE STDEXEC::stdexec
-            $<TARGET_NAME_IF_EXISTS:STDEXEC::asioexec>
-            $<TARGET_NAME_IF_EXISTS:STDEXEC::tbbexec>
-            $<TARGET_NAME_IF_EXISTS:STDEXEC::taskflowexec>
-            $<TARGET_NAME_IF_EXISTS:STDEXEC::nvexec>)
+
+  # The helper translation unit only exists to give clangd a compile command for
+  # the headers (see the comment at the top of the file). It is not needed when
+  # stdexec is configured for packaging, and a source tree that went through an
+  # archive step may not even have it: the leading "._" looks like AppleDouble
+  # metadata, which macOS tar and friends can strip.
+  option(STDEXEC_BUILD_CLANGD_HELPER
+         "Build the helper translation unit that gives clangd compile commands"
+         ON)
+  set(stdexec_clangd_helper_file
+      "${CMAKE_CURRENT_SOURCE_DIR}/include/._clangd_helper_file.cpp")
+  if(STDEXEC_BUILD_CLANGD_HELPER AND EXISTS "${stdexec_clangd_helper_file}")
+    add_executable(_clangd_helper_file "${stdexec_clangd_helper_file}")
+    target_link_libraries(
+      _clangd_helper_file
+      PRIVATE STDEXEC::stdexec
+              $<TARGET_NAME_IF_EXISTS:STDEXEC::asioexec>
+              $<TARGET_NAME_IF_EXISTS:STDEXEC::tbbexec>
+              $<TARGET_NAME_IF_EXISTS:STDEXEC::taskflowexec>
+              $<TARGET_NAME_IF_EXISTS:STDEXEC::nvexec>)
+  elseif(STDEXEC_BUILD_CLANGD_HELPER)
+    message(STATUS "stdexec: ${stdexec_clangd_helper_file} is missing, "
+                   "skipping the clangd helper target")
+  endif()
 endif()
 
 # ##############################################################################
@@ -683,10 +720,11 @@ if(STDEXEC_INSTALL)
       FILE_SET headers FILE_SET version_config
       # I cargo-culted this modules-handling stuff from Beman
       FILE_SET CXX_MODULES
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/stdexec/modules"
+      DESTINATION "${CMAKE_INSTALL_DATADIR}/stdexec/modules"
       CXX_MODULES_BMI
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/stdexec/bmi-${CMAKE_CXX_COMPILER_ID}_$<CONFIG>
-        COMPONENT stdexec_Development)
+      DESTINATION
+        ${CMAKE_INSTALL_DATADIR}/stdexec/bmi-${CMAKE_CXX_COMPILER_ID}_$<CONFIG>
+      COMPONENT stdexec_Development)
   else()
     install(
       TARGETS ${stdexec_install_targets}

@@ -33,6 +33,8 @@
 import std;
 #  else
 #    include <atomic>
+#    include <optional>
+#    include <string>
 #    include <system_error>
 #    include <tuple>
 #    include <utility>
@@ -127,6 +129,85 @@ namespace
     CHECK(bytes > 0);
     ex::sync_wait(std::move(t) | ex::write_env(env));
     CHECK(bytes == 0);
+  }
+
+  struct default_allocator_env : ex::env<>
+  {
+    using allocator_type = counting_allocator<std::byte>;
+  };
+
+  auto test_task_default_allocator() -> ex::task<void, default_allocator_env>
+  {
+    co_return;
+  }
+
+  TEST_CASE("task without an allocator argument allocates its frame with a default-constructed "
+            "allocator_type",
+            "[types][task]")
+  {
+    // Called through a volatile pointer so the coroutine is not inlined, which would let the
+    // compiler elide the frame allocation.
+    auto *volatile make_task  = &test_task_default_allocator;
+    g_default_allocator_bytes = 0;
+    auto t                    = make_task();
+    CHECK(g_default_allocator_bytes > 0);
+    ex::sync_wait(std::move(t));
+    CHECK(g_default_allocator_bytes == 0);
+  }
+
+  // A start scheduler that is neither default constructible nor constructible from the
+  // parent's scheduler. It can only be built from the task's allocator (see P4453).
+  struct alloc_only_scheduler : ex::inline_scheduler
+  {
+    explicit alloc_only_scheduler(counting_allocator<std::byte> const &) noexcept
+      : from_allocator(true)
+    {}
+
+    bool from_allocator = false;
+  };
+
+  struct alloc_only_scheduler_env : ex::env<>
+  {
+    using allocator_type       = counting_allocator<std::byte>;
+    using start_scheduler_type = alloc_only_scheduler;
+  };
+
+  TEST_CASE("static assertions for alloc_only_scheduler", "[types][task]")
+  {
+    STATIC_REQUIRE(!std::default_initializable<alloc_only_scheduler>);
+    STATIC_REQUIRE(!std::constructible_from<alloc_only_scheduler, ex::run_loop::scheduler>);
+    STATIC_REQUIRE(ex::__task::__has_compatible_scheduler<ex::env<>,
+                                                          alloc_only_scheduler,
+                                                          counting_allocator<std::byte>>);
+    STATIC_REQUIRE(!ex::__task::__has_compatible_scheduler<ex::env<>,
+                                                           alloc_only_scheduler,
+                                                           std::allocator<std::byte>>);
+  }
+
+  auto test_task_scheduler_from_allocator() -> ex::task<bool, alloc_only_scheduler_env>
+  {
+    auto sch = co_await ex::read_env(ex::get_start_scheduler);
+    STATIC_REQUIRE(std::same_as<decltype(sch), alloc_only_scheduler>);
+    co_return sch.from_allocator;
+  }
+
+  TEST_CASE("task constructs its start scheduler from its allocator when connected",
+            "[types][task]")
+  {
+    auto [from_allocator] = ex::sync_wait(test_task_scheduler_from_allocator()).value();
+    CHECK(from_allocator);
+  }
+
+  auto test_task_awaits_scheduler_from_allocator() -> ex::task<bool>
+  {
+    co_return co_await test_task_scheduler_from_allocator();
+  }
+
+  TEST_CASE("task constructs its start scheduler from its allocator when co_awaited",
+            "[types][task]")
+  {
+    auto [from_allocator] = ex::sync_wait(test_task_awaits_scheduler_from_allocator()).value();
+    CHECK(from_allocator);
   }
 
   auto test_task_awaits_just_sender() -> ex::task<int>
@@ -280,6 +361,41 @@ namespace
   {
     auto result = ex::sync_wait(test_task_returns_with_stopped_as_value());
     CHECK(result.has_value());
+  }
+
+  auto test_task_returns_lvalue_with_stopped() -> ex::task<int>
+  {
+    ex::with_stopped stopped;
+    co_return stopped;
+  }
+
+  TEST_CASE("non-void task can co_return an lvalue with_stopped", "[types][task]")
+  {
+    auto result = ex::sync_wait(test_task_returns_lvalue_with_stopped());
+    CHECK(!result.has_value());
+  }
+
+  // `{}` converts to with_stopped (an empty aggregate), but `co_return {};` must
+  // still value-initialize the task's result rather than stop the task.
+  auto test_task_returns_empty_braces_optional() -> ex::task<std::optional<int>>
+  {
+    co_return {};
+  }
+
+  auto test_task_returns_empty_braces_string() -> ex::task<std::string>
+  {
+    co_return {};
+  }
+
+  TEST_CASE("task can co_return {} to value-initialize its result", "[types][task]")
+  {
+    auto optional_result = ex::sync_wait(test_task_returns_empty_braces_optional());
+    REQUIRE(optional_result.has_value());
+    CHECK(!std::get<0>(*optional_result).has_value());
+
+    auto string_result = ex::sync_wait(test_task_returns_empty_braces_string());
+    REQUIRE(string_result.has_value());
+    CHECK(std::get<0>(*string_result).empty());
   }
 
 #  if !STDEXEC_NO_STDCPP_EXCEPTIONS()
@@ -648,7 +764,8 @@ namespace
   // performing a symmetric transfer, which grows the stack with each nested
   // task completion.
 #  if !STDEXEC_GCC()                                                                               \
-    || (defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__))
+    || (defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)   \
+        && !(defined(__powerpc64__) && !defined(__PCREL__)))
 #    if !defined(STDEXEC_MSVC_CORO_DESTROY_BUG_WORKAROUND)
   auto sync() -> ex::task<int>
   {
@@ -658,7 +775,7 @@ namespace
   auto nested() -> ex::task<int>
   {
     auto sched = co_await ex::read_env(ex::get_scheduler);
-    static_assert(std::same_as<decltype(sched), ex::task_scheduler>);
+    STATIC_REQUIRE(std::same_as<decltype(sched), ex::task_scheduler>);
     co_await ex::schedule(sched);
     co_return 42;
   }
@@ -942,9 +1059,12 @@ namespace
     void set_stopped() noexcept {}
   };
 
-  static_assert(!ex::sender_in<ex::task<void>, ex::env<>>);
-  static_assert(!ex::sender_to<ex::task<void>, sink>);
-  static_assert(ex::sender_in<ex::task<void>, ex::__sync_wait::__env>);
+  TEST_CASE("static assertions for task sender properties", "[types][task]")
+  {
+    STATIC_REQUIRE(!ex::sender_in<ex::task<void>, ex::env<>>);
+    STATIC_REQUIRE(!ex::sender_to<ex::task<void>, sink>);
+    STATIC_REQUIRE(ex::sender_in<ex::task<void>, ex::__sync_wait::__env>);
+  }
 
   auto await_stopped_sender(bool complete_inline) -> ex::task<void>
   {

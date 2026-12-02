@@ -35,6 +35,7 @@ import stdexec;
 #  include "__meta.hpp"
 #  include "__queries.hpp"
 #  include "__spin_loop_pause.hpp"
+#  include "__this_thread.hpp"
 #  include "__type_traits.hpp"
 #  include "__variant.hpp"
 
@@ -42,7 +43,6 @@ import stdexec;
 #    include <exception>
 #    include <functional>  // for std::identity
 #    include <system_error>
-#    include <thread>
 #  endif
 
 #  include "__prologue.hpp"
@@ -50,6 +50,7 @@ import stdexec;
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 STDEXEC_PRAGMA_IGNORE_MSVC(4714)  // marked as __forceinline not inlined
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
 #  if !STDEXEC_NO_STDCPP_COROUTINES()
@@ -58,17 +59,14 @@ namespace STDEXEC
 
   namespace __as_awaitable
   {
-    template <std::size_t _Count>
-    extern __q<__decayed_std_tuple> const __as_single;
-
-    template <>
-    inline constexpr __q<__midentity> __as_single<1>;
-
-    template <>
-    inline constexpr __mconst<void> __as_single<0>;
-
+    // This was once a variable template whose explicit specializations had different
+    // types, but nvcc's cudafe++ (CUDA 13.5) segfaults on that.
     template <class... _Values>
-    using __single_value_t = __minvoke<decltype(__as_single<sizeof...(_Values)>), _Values...>;
+    using __single_value_t =
+      __mcall<__if_c<sizeof...(_Values) == 0,
+                     __mconst<void>,
+                     __if_c<sizeof...(_Values) == 1, __q1<__midentity>, __q<__decayed_std_tuple>>>,
+              _Values...>;
 
     template <class _Sender, class _Promise>
     using __value_t = __decay_t<
@@ -90,9 +88,6 @@ namespace STDEXEC
     template <class _Sender>
     using __adapted_sender_t =
       __remove_rvalue_reference_t<__call_result_t<__adapt_completion_t<_Sender>, _Sender>>;
-
-    struct __void
-    {};
 
     template <class _Value>
     using __value_or_void_t = __if_c<__same_as<_Value, void>, __void, _Value>;
@@ -184,7 +179,7 @@ namespace STDEXEC
       //           before await_suspend did its exchange. T2 is spinning on
       //           load() until it observes {} (written by T1's exchange). No
       //           notify_one is used; the value change itself is the signal.
-      __std::atomic<std::thread::id> __thread_id_{std::this_thread::get_id()};
+      __std::atomic<STDEXEC::__this_thread::__id> __thread_id_{STDEXEC::__this_thread::__get_id()};
     };
 
     template <class _Value>
@@ -279,9 +274,9 @@ namespace STDEXEC
      private:
       void __done() noexcept
       {
-        auto&                 __awaiter     = static_cast<__awaiter_t&>(this->__awaiter_);
-        std::thread::id const __current_id  = std::this_thread::get_id();
-        std::thread::id const __awaiting_id = __awaiter.__thread_id_.load(
+        auto&                              __awaiter = static_cast<__awaiter_t&>(this->__awaiter_);
+        STDEXEC::__this_thread::__id const __current_id  = STDEXEC::__this_thread::__get_id();
+        STDEXEC::__this_thread::__id const __awaiting_id = __awaiter.__thread_id_.load(
           __std::memory_order_relaxed);
         if (__current_id == __awaiting_id)
         {
@@ -289,21 +284,22 @@ namespace STDEXEC
           // that await_suspend sees {} after start() returns and resumes the
           // continuation. This cannot race with await_suspend because
           // await_suspend is still on the same thread.
-          __awaiter.__thread_id_.store(std::thread::id{}, __std::memory_order_relaxed);
+          __awaiter.__thread_id_.store(STDEXEC::__this_thread::__id{}, __std::memory_order_relaxed);
           return;
         }
         // Completing on a different thread. Write our id so await_suspend knows
         // we already ran.
-        std::thread::id const __old_id =
+        STDEXEC::__this_thread::__id const __old_id =
           __awaiter.__thread_id_.exchange(__current_id, __std::memory_order_acquire);
-        if (__old_id != std::thread::id{})
+        if (__old_id != STDEXEC::__this_thread::__id{})
         {
           // await_suspend is between start() returning and its own
           // exchange({}). That exchange is T1's last write to the frame. Spin
           // until we observe it so that we don't call resume() while T1 is
           // still touching the frame. The window is just a few instructions, so
           // a yield-spin is fine.
-          while (__awaiter.__thread_id_.load(__std::memory_order_acquire) != std::thread::id{})
+          while (__awaiter.__thread_id_.load(__std::memory_order_acquire)
+                 != STDEXEC::__this_thread::__id{})
           {
             STDEXEC::__spin_loop_pause();
           }
@@ -354,12 +350,12 @@ namespace STDEXEC
         //    function.
 #    if !defined(STDEXEC_MSVC_CORO_DESTROY_BUG_WORKAROUND)
         bool const __done =  //
-          this->__thread_id_.exchange(std::thread::id{}, __std::memory_order_release)
-          == std::thread::id{};
+          this->__thread_id_.exchange(STDEXEC::__this_thread::__id{}, __std::memory_order_release)
+          == STDEXEC::__this_thread::__id{};
         return __done ? this->__get_continuation() : __std::noop_coroutine();
 #    else
         bool const __done =  //
-          this->__thread_id_.load(__std::memory_order_relaxed) == std::thread::id{};
+          this->__thread_id_.load(__std::memory_order_relaxed) == STDEXEC::__this_thread::__id{};
         return __done ? this->__get_continuation()
                       : __coroutine_signal_completion(this->__thread_id_);
 #    endif
@@ -479,21 +475,18 @@ namespace STDEXEC
     {
       return static_cast<_Tp&&>(__t);
     };
-
-    inline constexpr auto __as_awaitable_impl =  //
-      __first_callable{__with_member,
-                       __with_transform_member,
-                       __with_await,
-                       __with_sender,
-                       __with_incompatible_sender,
-                       __identity};
-
   }  // namespace __as_awaitable
 
-  struct as_awaitable_t : decltype(__as_awaitable::__as_awaitable_impl)
+  struct as_awaitable_t
+    : decltype(__first_callable{__as_awaitable::__with_member,
+                                __as_awaitable::__with_transform_member,
+                                __as_awaitable::__with_await,
+                                __as_awaitable::__with_sender,
+                                __as_awaitable::__with_incompatible_sender,
+                                __as_awaitable::__identity})
   {};
 
-  inline constexpr as_awaitable_t as_awaitable{};
+  STDEXEC_GLOBAL_CONSTANT as_awaitable_t as_awaitable{};
 #  endif
 }  // namespace STDEXEC
 

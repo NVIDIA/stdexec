@@ -30,6 +30,8 @@
 
 #include "../exec/asio/executor_with_default.hpp"  // IWYU pragma: export
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace asioexec
 {
   template <typename Executor, typename CompletionToken>
@@ -38,3 +40,5 @@ namespace asioexec
                  "exec::asio::executor_with_default "
                  "instead.")]] = exec::asio::executor_with_default<Executor, CompletionToken>;
 }  // namespace asioexec
+
+#include "../stdexec/__detail/__epilogue.hpp"

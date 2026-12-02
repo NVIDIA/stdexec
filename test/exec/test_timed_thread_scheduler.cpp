@@ -17,7 +17,7 @@
 
 #include <exec/timed_thread_scheduler.hpp>
 
-#include "test_common/catch2.hpp"
+#include "test_common/catch2.hpp"  // IWYU pragma: keep
 #include "test_common/receivers.hpp"
 
 #include <exec/async_scope.hpp>
@@ -25,7 +25,11 @@
 
 #include <chrono>
 #include <concepts>
+#include <future>
 #include <optional>
+#if __has_include(<stop_token>)
+#  include <stop_token>
+#endif
 #include <thread>
 #include <utility>
 
@@ -86,6 +90,7 @@ namespace
     };
 
     template <class Receiver>
+    [[nodiscard]]
     auto connect(Receiver receiver) const -> operation<Receiver>
     {
       return {static_cast<Receiver &&>(receiver)};
@@ -136,6 +141,7 @@ namespace
     };
 
     template <class Receiver>
+    [[nodiscard]]
     auto connect(Receiver receiver) const -> operation<Receiver>
     {
       return {static_cast<Receiver &&>(receiver)};
@@ -409,5 +415,74 @@ namespace
     auto duration = t1 - t0;
     CHECK(duration > std::chrono::milliseconds(100));
   }
+
+#  if defined(__cpp_lib_jthread) && __cpp_lib_jthread >= 201911L
+  // GCC 12 wrongly warns that connect's copy of the receiver's std::stop_token (in the
+  // environment it passes to transform_sender) can free the shared stop state before the
+  // receiver is moved. The receiver's own reference keeps the state alive.
+  STDEXEC_PRAGMA_PUSH()
+  STDEXEC_PRAGMA_IGNORE_GNU("-Wuse-after-free")
+
+  enum class completion
+  {
+    value,
+    stopped
+  };
+
+  struct std_stop_token_receiver
+  {
+    using receiver_concept = STDEXEC::receiver_tag;
+
+    void set_value() && noexcept
+    {
+      done_->set_value(completion::value);
+    }
+
+    void set_stopped() && noexcept
+    {
+      done_->set_value(completion::stopped);
+    }
+
+    [[nodiscard]]
+    auto get_env() const noexcept
+    {
+      return STDEXEC::prop{STDEXEC::get_stop_token, token_};
+    }
+
+    std::promise<completion> *done_;
+    std::stop_token           token_;
+  };
+
+  TEST_CASE("timed_thread_scheduler - schedule_after with a std::stop_token receiver",
+            "[timed_thread_scheduler][schedule_at]")
+  {
+    exec::timed_thread_context   context;
+    exec::timed_thread_scheduler scheduler = context.get_scheduler();
+    std::stop_source             source;
+    std::promise<completion>     done;
+    auto op = STDEXEC::connect(exec::schedule_after(scheduler, std::chrono::milliseconds(10)),
+                               std_stop_token_receiver{&done, source.get_token()});
+    STDEXEC::start(op);
+    CHECK(done.get_future().get() == completion::value);
+  }
+
+  TEST_CASE("timed_thread_scheduler - schedule_after stops through a std::stop_token",
+            "[timed_thread_scheduler][schedule_at]")
+  {
+    exec::timed_thread_context   context;
+    exec::timed_thread_scheduler scheduler = context.get_scheduler();
+    std::stop_source             source;
+    std::promise<completion>     done;
+    auto                         future = done.get_future();
+    auto op = STDEXEC::connect(exec::schedule_after(scheduler, std::chrono::hours(1)),
+                               std_stop_token_receiver{&done, source.get_token()});
+    STDEXEC::start(op);
+    source.request_stop();
+    REQUIRE(future.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    CHECK(future.get() == completion::stopped);
+  }
+
+  STDEXEC_PRAGMA_POP()
+#  endif
 }  // namespace
 #endif

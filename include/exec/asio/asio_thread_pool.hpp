@@ -19,9 +19,11 @@
 
 #include <exec/asio/asio_config.hpp>
 
-#include "noexcept_boost_throw.hpp"
+#include "noexcept_boost_throw.hpp"  // IWYU pragma: keep
 
 #include "../thread_pool_base.hpp"
+
+#include "../../stdexec/__detail/__prologue.hpp"
 
 namespace experimental::execution::asio
 {
@@ -40,6 +42,7 @@ namespace experimental::execution::asio
 
     ~asio_thread_pool() = default;
 
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
     [[nodiscard]]
     auto available_parallelism() const -> std::uint32_t
     {
@@ -55,9 +58,7 @@ namespace experimental::execution::asio
 
    private:
     friend struct ::exec::thread_pool_base<asio_thread_pool>;
-
-    template <class PoolType, class Receiver>
-    friend struct exec::_pool_::opstate;
+    friend struct ::exec::thread_pool_access;
 
     [[nodiscard]]
     static constexpr auto forward_progress_guarantee() -> STDEXEC::forward_progress_guarantee
@@ -65,7 +66,7 @@ namespace experimental::execution::asio
       return STDEXEC::forward_progress_guarantee::parallel;
     }
 
-    void enqueue(exec::_pool_::task_base* task, std::uint32_t tid = 0) noexcept
+    void enqueue(exec::_pool::_task_base* task, std::uint32_t tid = 0) noexcept
     {
       asio_impl::post(pool_, [task, tid] { task->execute_(task, /*tid=*/tid); });
     }
@@ -78,3 +79,5 @@ namespace experimental::execution::asio
 }  // namespace experimental::execution::asio
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

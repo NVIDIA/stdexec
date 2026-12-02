@@ -16,10 +16,15 @@
 
 set(exec_test_sources
     ../test_main.cpp
+    test_schedule_all_inline_lifetime.cpp
+    test_spawn_future_reentrant_cancel.cpp
+    test_spawn_future_move_assignment.cpp
     test_bwos_lifo_queue.cpp
+    test_atomic_intrusive_queue.cpp
     test_any_sender.cpp
     test_task.cpp
     test_timed_thread_scheduler.cpp
+    test_timed_scheduler_fallback.cpp
     test_thread_pool_base.cpp
     test_variant_sender.cpp
     test_type_async_scope.cpp
@@ -40,6 +45,7 @@ set(exec_test_sources
     test_at_coroutine_exit.cpp
     test_materialize.cpp
     test_started_by.cpp
+    test_reschedule.cpp
     $<$<BOOL:${STDEXEC_ENABLE_IO_URING}>:test_io_uring_context.cpp>
     $<$<BOOL:${STDEXEC_ENABLE_WINDOWS_THREAD_POOL}>:test_windows_thread_pool_context.cpp>
     test_trampoline_scheduler.cpp
@@ -55,11 +61,13 @@ set(exec_test_sources
     test_split.cpp
     test_ensure_started.cpp
     test_start_detached.cpp
+    test_stoppable_base.cpp
     sequence/test_any_sequence_of.cpp
     sequence/test_empty_sequence.cpp
     sequence/test_ignore_all_values.cpp
     sequence/test_iterate.cpp
     sequence/test_write_env_sequence.cpp
+    sequence/test_starts_on_sequence.cpp
     sequence/test_transform_each.cpp
     sequence/test_merge.cpp
     sequence/test_sequence_any_sender.cpp
@@ -103,28 +111,10 @@ if(STDEXEC_ENABLE_TBB)
 endif()
 
 # Test which parses a source file for an expected error message
-icm_add_build_failure_test(
-  NAME
-  test_repeat_until_fail
-  TARGET
-  test_repeat_until_fail
-  SOURCES
-  PARSE
-  test_repeat_until_fail.cpp
-  LIBRARIES
-  stdexec
-  FOLDER
-  test)
+stdexec_add_build_failure_test(
+  NAME test_repeat_until_fail SOURCE test_repeat_until_fail.cpp
+  LIBRARIES stdexec)
 
-icm_add_build_failure_test(
-  NAME
-  test_repeat_n_fail
-  TARGET
-  test_repeat_n_fail
-  SOURCES
-  PARSE
-  test_repeat_n_fail.cpp
-  LIBRARIES
-  stdexec
-  FOLDER
-  test)
+stdexec_add_build_failure_test(
+  NAME test_repeat_n_fail SOURCE test_repeat_n_fail.cpp
+  LIBRARIES stdexec)

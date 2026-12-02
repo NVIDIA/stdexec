@@ -27,20 +27,19 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 #  include "__atomic.hpp"
-#  include "__basic_sender.hpp"
 #  include "__concepts.hpp"
 #  include "__env.hpp"
 #  include "__sender_concepts.hpp"
-#  include "__sender_introspection.hpp"
+#  include "__sender_facade.hpp"
 #  include "__stop_token.hpp"
 
 #  if !STDEXEC_USE_MODULES()
-#    include <functional>
 #    include <utility>
 #  endif
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -72,16 +71,16 @@ namespace STDEXEC
       constexpr auto operator()(_Sender&& __sndr, _Token&& __token) const
         noexcept(__nothrow_decay_copyable<_Sender> && __nothrow_decay_copyable<_Token>)
       {
-        return __sexpr{__stop_when_t(),
-                       static_cast<_Token&&>(__token),
-                       static_cast<_Sender&&>(__sndr)};
+        return __facade::__sender{__stop_when_t(),
+                                  static_cast<_Token&&>(__token),
+                                  static_cast<_Sender&&>(__sndr)};
       }
     };
 
     template <class _Token1, class _Token2>
     struct __fused_token
     {
-      friend constexpr bool operator==(__fused_token const &, __fused_token const &) = default;
+      friend bool operator==(__fused_token const &, __fused_token const &) = default;
 
       [[nodiscard]]
       bool stop_requested() const noexcept
@@ -103,8 +102,8 @@ namespace STDEXEC
         explicit callback_type(_FusedToken&& __ftkn, _Cb&& __fn)
           noexcept(__nothrow_constructible_from<_Fn, _Cb>)
           : __fn_(static_cast<_Cb&&>(__fn))
-          , __cb1_(static_cast<_FusedToken&&>(__ftkn).__tkn1_, __cb_t(*this))
-          , __cb2_(static_cast<_FusedToken&&>(__ftkn).__tkn2_, __cb_t(*this))
+          , __cb1_(static_cast<_FusedToken&&>(__ftkn).__tkn1_, __cb_t{this})
+          , __cb2_(static_cast<_FusedToken&&>(__ftkn).__tkn2_, __cb_t{this})
         {}
 
         void operator()() noexcept
@@ -116,9 +115,18 @@ namespace STDEXEC
         }
 
        private:
-        using __cb_t  = std::reference_wrapper<callback_type>;
-        using __cb1_t = _Token1::template callback_type<__cb_t>;
-        using __cb2_t = _Token2::template callback_type<__cb_t>;
+        struct __cb_t
+        {
+          void operator()() const noexcept
+          {
+            (*__self_)();
+          }
+
+          callback_type* __self_;
+        };
+
+        using __cb1_t = stop_callback_for_t<_Token1, __cb_t>;
+        using __cb2_t = stop_callback_for_t<_Token2, __cb_t>;
 
         // __called_ must be initialized before the callbacks: a callback
         // registered with an already-stopped token runs its function as part
@@ -174,33 +182,39 @@ namespace STDEXEC
       }
     };
 
-    struct __stop_when_impl : __sexpr_defaults
+    // __stop_when(sndr, token): the child sees the receiver's environment with a stop token
+    // that is stopped when token or the receiver's stop token is. The facade derives the
+    // completions and attributes, which are the child's in that environment.
+    struct __algo : __facade::__defaults
     {
-      static constexpr auto __get_env = [](__ignore, auto const & __state) noexcept
+      template <class _Sender, class _Env>
+      using __token_t = __call_result_t<__fuse_token_fn, __data_of<_Sender>, stop_token_of_t<_Env>>;
+
+      template <class _Sender, class _Env>
+      STDEXEC_ATTRIBUTE(always_inline)
+      static constexpr auto __env_for(__facade::__child<0>,
+                                      _Sender const & __sndr,
+                                      _Env&&          __env) noexcept
+      {
+        auto __token = __fuse_token_fn()(__facade::__get_data(__sndr), get_stop_token(__env));
+        return __mk_env2_fn()(std::move(__token), static_cast<_Env&&>(__env));
+      }
+
+      template <class _State>
+      STDEXEC_ATTRIBUTE(always_inline)
+      static constexpr auto __get_env(__facade::__child<0>, _State const & __state) noexcept
       {
         return __mk_env2_fn()(__state.__token_, STDEXEC::get_env(__state.__rcvr_));
-      };
+      }
 
-      static constexpr auto __get_state =
-        []<class _Sender, class _Receiver>(_Sender&& __self, _Receiver __rcvr) noexcept
+      template <class _Sender, class _Receiver>
+      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr) noexcept
+        -> __state<__token_t<_Sender, env_of_t<_Receiver>>, _Receiver>
       {
-        auto& [__tag, __token, __child] = __self;
-        auto __new_token = __fuse_token_fn()(STDEXEC::__forward_like<_Sender>(__token),
-                                             get_stop_token(STDEXEC::get_env(__rcvr)));
-        return __state{std::move(__new_token), std::move(__rcvr)};
-      };
-
-      template <class _Sender, class... _Env>
-      static consteval auto __get_completion_signatures()
-      {
-        static_assert(__sender_for<_Sender, __stop_when_t>);
-        using __token_t = __decay_t<__data_of<_Sender>>;
-        return get_completion_signatures<
-          __child_of<_Sender>,
-          __call_result_t<__mk_env2_fn,
-                          __call_result_t<__fuse_token_fn, __token_t, stop_token_of_t<_Env>>,
-                          _Env>...>();
-      };
+        auto __token = __fuse_token_fn()(__facade::__get_data(static_cast<_Sender&&>(__sndr)),
+                                         get_stop_token(STDEXEC::get_env(__rcvr)));
+        return __state{std::move(__token), std::move(__rcvr)};
+      }
     };
   }  // namespace __stop_when_
 
@@ -211,10 +225,10 @@ namespace STDEXEC
   //!        requests from both the given stop token and the receiver's token
   //! @hideinitializer
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __stop_when_t __stop_when{};
+  STDEXEC_GLOBAL_CONSTANT __stop_when_t __stop_when{};
 
   template <>
-  struct __sexpr_impl<__stop_when_t> : __stop_when_::__stop_when_impl
+  struct __facade::__algorithm<__stop_when_t> : __stop_when_::__algo
   {};
 }  // namespace STDEXEC
 

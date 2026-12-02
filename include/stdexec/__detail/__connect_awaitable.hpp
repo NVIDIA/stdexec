@@ -41,6 +41,7 @@ import stdexec;
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wsubobject-linkage")
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
 #  if !STDEXEC_NO_STDCPP_COROUTINES()
@@ -107,7 +108,7 @@ namespace STDEXEC
       using __opstate_t = __opstate<_Awaiter, _Receiver>;
       friend __opstate_t;
 
-      static void __resume(void* __frame) noexcept
+      static void STDEXEC_CORO_FRAME_CALLCONV __resume(void* __frame) noexcept
       {
         auto* __op = static_cast<__opstate_t*>(__frame);
         __op->__on_resume();
@@ -546,7 +547,7 @@ namespace STDEXEC
 
 #  endif
 
-  inline constexpr __connect_awaitable_t __connect_awaitable{};
+  STDEXEC_GLOBAL_CONSTANT __connect_awaitable_t __connect_awaitable{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

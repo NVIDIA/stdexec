@@ -32,6 +32,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -54,7 +55,7 @@ namespace STDEXEC
     }
   };
 
-  inline constexpr get_await_completion_adaptor_t get_await_completion_adaptor{};
+  STDEXEC_GLOBAL_CONSTANT get_await_completion_adaptor_t get_await_completion_adaptor{};
 
   // The attributes of a sender adaptor that does not introduce asynchrony.
   template <class _Sender>
@@ -67,12 +68,12 @@ namespace STDEXEC
       return __get_completion_behavior<_Tag, _Sender, _Env...>();
     }
 
-    template <class _Env2 = env_of_t<_Sender>, __forwarding_query _Query, class... _Args>
-      requires __queryable_with<_Env2, _Query, _Args...>
+    template <class _Attrs = env_of_t<_Sender>, __forwarding_query _Query, class... _Args>
+      requires __queryable_with<_Attrs, _Query, _Args...>
     [[nodiscard]]
     constexpr auto query(_Query, _Args &&...__args) const
-      noexcept(__nothrow_queryable_with<_Env2, _Query, _Args...>)
-        -> __query_result_t<_Env2, _Query, _Args...>
+      noexcept(__nothrow_queryable_with<_Attrs, _Query, _Args...>)
+        -> __query_result_t<_Attrs, _Query, _Args...>
     {
       return get_env(__sndr_).query(_Query(), static_cast<_Args &&>(__args)...);
     }
@@ -113,6 +114,6 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   };
 
-  inline constexpr get_allocator_t get_allocator{};
+  STDEXEC_GLOBAL_CONSTANT get_allocator_t get_allocator{};
 STDEXEC_P2300_NAMESPACE_END()
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

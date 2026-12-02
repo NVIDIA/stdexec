@@ -25,6 +25,8 @@ import stdexec;
 #  include "../stdexec/__detail/__sender_concepts.hpp"
 #  include "../stdexec/__detail/__transform_completion_signatures.hpp"
 
+#  include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -255,4 +257,6 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#  include "../stdexec/__detail/__epilogue.hpp"
 #endif

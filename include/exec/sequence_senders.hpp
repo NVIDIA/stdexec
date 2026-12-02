@@ -31,15 +31,20 @@ import stdexec;
 #  include "../stdexec/__detail/__env.hpp"
 #  include "../stdexec/__detail/__just.hpp"
 #  include "../stdexec/__detail/__meta.hpp"
+#  include "../stdexec/__detail/__normalize_completion_signature.hpp"
 #  include "../stdexec/__detail/__receivers.hpp"
+#  include "../stdexec/__detail/__sender_facade.hpp"
 #  include "../stdexec/__detail/__senders.hpp"
 #  include "../stdexec/__detail/__stop_token.hpp"
+#  include "../stdexec/__detail/__subscribe.hpp"
 #  include "../stdexec/__detail/__transform_sender.hpp"
 #  include "../stdexec/__detail/__type_traits.hpp"
 #  include "../stdexec/__detail/__utility.hpp"
 #  include "../stdexec/stop_token.hpp"
 
 #  include "completion_signatures.hpp"
+
+#  include "../stdexec/__detail/__prologue.hpp"
 
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
@@ -106,7 +111,7 @@ namespace experimental::execution
   {};
 
   STDEXEC_MODULE_EXPORT
-  struct sequence_sender_tag : STDEXEC::sender_tag
+  struct sequence_sender_tag : STDEXEC::__sequence_sender_tag
   {};
 
   using sequence_tag
@@ -122,7 +127,7 @@ namespace experimental::execution
     && STDEXEC::__mapply<
       STDEXEC::__mbind_front_q<STDEXEC::__mset_contains_t,
                                STDEXEC::__mset<STDEXEC::set_value_t(), STDEXEC::set_stopped_t()>>,
-      STDEXEC::completion_signatures_of_t<_Sender, _Env>>::value;
+      STDEXEC::__completion_signatures_of_t<_Sender, _Env>>::value;
 
   namespace __sequence_sndr
   {
@@ -173,8 +178,9 @@ namespace experimental::execution
     template <class _Receiver>
     struct __stopped_means_break
     {
-      using receiver_concept = STDEXEC::receiver_tag;
-      using __token_t        = stop_token_of_t<env_of_t<_Receiver>>;
+      using receiver_concept   = STDEXEC::receiver_tag;
+      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
+      using __token_t          = stop_token_of_t<env_of_t<_Receiver>>;
 
       constexpr void set_value() noexcept
       {
@@ -212,120 +218,10 @@ namespace experimental::execution
   }  // namespace __sequence_sndr
 
   template <class _Sequence>
-  concept __enable_sequence_sender =
-    requires { typename _Sequence::sender_concept; }  //
-    && STDEXEC::__std::derived_from<typename _Sequence::sender_concept, sequence_sender_tag>;
+  concept __enable_sequence_sender = STDEXEC::__sequence_sender_tagged<_Sequence>;
 
   template <class _Sequence>
   inline constexpr bool enable_sequence_sender = __enable_sequence_sender<_Sequence>;
-
-  // A sequence-adaptor traits customization point. The set of sender adaptors
-  // is open, so the sequence machinery cannot know about them individually.
-  // Instead, an adaptor that is transparent to sequence semantics — one that
-  // forwards `set_next` and all completions through to a single child sender,
-  // possibly adjusting the environment that child sees — declares that here,
-  // and `get_item_types` and `subscribe` handle such senders generically. See
-  // issue #2053.
-  template <class _Tag>
-  struct __sequence_adaptor_traits
-  {
-    // Adaptors default to opaque: a wrapper around a sequence sender is not
-    // itself a sequence sender.
-    static constexpr bool __transparent = false;
-  };
-
-  // The default child-environment transformation for transparent adaptors:
-  // the child is queried in the same environment as the adaptor itself.
-  struct __identity_child_env_fn
-  {
-    template <class _Env, class _Data>
-    auto operator()(_Env __env, _Data const &) const noexcept -> _Env
-    {
-      return __env;
-    }
-  };
-
-  // `write_env` only augments the environment seen by its children; it
-  // neither adds nor removes sequence items, and it computes completion
-  // signatures from its child's signatures in the joined environment. Mark it
-  // transparent with the matching environment transformation. See issue
-  // #2053.
-  template <>
-  struct __sequence_adaptor_traits<STDEXEC::__write_env_t>
-  {
-    static constexpr bool __transparent = true;
-
-    template <class _Env, class _Data>
-    struct __child_env_fn
-    {
-      static_assert(STDEXEC::__nothrow_move_constructible<_Data>);
-
-      template <class _DataFwd>
-      auto operator()(_Env __env, _DataFwd&& __data) const
-        noexcept(STDEXEC::__nothrow_constructible_from<_Data, _DataFwd&&>)
-          -> STDEXEC::__join_env_t<_Data, _Env>
-      {
-        return STDEXEC::__env::__join(_Data(static_cast<_DataFwd&&>(__data)),
-                                      static_cast<_Env&&>(__env));
-      }
-    };
-  };
-
-  // True when _Sequence is a sender expression whose adaptor traits (see
-  // `__sequence_adaptor_traits` above) mark it as transparent to sequence
-  // sender semantics.
-  template <class _Sequence>
-  concept __transparent_sequence_adaptor =
-    STDEXEC::__minvocable_q<STDEXEC::tag_of_t, STDEXEC::__decay_t<_Sequence>>
-    && __sequence_adaptor_traits<STDEXEC::tag_of_t<STDEXEC::__decay_t<_Sequence>>>::__transparent;
-
-  // The custom child-environment transformation an adaptor's traits define
-  // (`__sequence_adaptor_traits<_Tag>::__child_env_fn<_Env, _Data>`), if any.
-  // Named through an alias because gcc 12 mishandles a `typename T::template
-  // X<...>` type-requirement written directly inside a requires-expression:
-  // it silently reports such a requirement as unsatisfied for a dependent T
-  // (and rejects a non-dependent one outright), which would silently fall
-  // every transparent adaptor back to the identity transformation.
-  template <class _Tag, class _Env, class _Data>
-  using __custom_child_env_fn_t =
-    __sequence_adaptor_traits<_Tag>::template __child_env_fn<_Env, _Data>;
-
-  // The function object that transforms the environment of a transparent
-  // sequence adaptor: the adaptor's traits may define a nested
-  // `__child_env_fn<_Env, _Data>` function object type; otherwise, the
-  // transformation is the identity.
-  template <class _Tag, class _Env, class _Data>
-  consteval auto __adaptor_child_env_fn()
-  {
-    if constexpr (requires { typename __custom_child_env_fn_t<_Tag, _Env, _Data>; })
-    {
-      return __custom_child_env_fn_t<_Tag, _Env, _Data>{};
-    }
-    else
-    {
-      return __identity_child_env_fn{};
-    }
-  }
-
-  template <class _Tag, class _Env, class _Data>
-  using __adaptor_child_env_fn_t = decltype(__adaptor_child_env_fn<_Tag, _Env, _Data>());
-
-  // The environment in which the child of a transparent sequence adaptor is
-  // queried, given the adaptor's tag, the environment _Env in which the
-  // adaptor itself is queried, and the adaptor's data.
-  template <class _Tag, class _Env, class _Data>
-  using __adaptor_child_env_t =
-    STDEXEC::__call_result_t<__adaptor_child_env_fn_t<_Tag, _Env, _Data>, _Env, _Data const &>;
-
-  // Sender expressions whose adaptor traits mark them transparent (see
-  // `__sequence_adaptor_traits` above) count as sequence senders: they
-  // forward `set_next` and all completions through to a single child sender.
-  // Without this, wrapping a sequence sender in a transparent adaptor (e.g.
-  // `write_env`) would hide the sequence semantics from downstream
-  // sequence-aware algorithms. See issue #2053.
-  template <class _Tag, class _Data, class... _Child>
-    requires __transparent_sequence_adaptor<STDEXEC::__sexpr<_Tag, _Data, _Child...>>
-  inline constexpr bool enable_sequence_sender<STDEXEC::__sexpr<_Tag, _Data, _Child...>> = true;
 
   STDEXEC_MODULE_EXPORT
   template <class... _Senders>
@@ -394,6 +290,26 @@ namespace experimental::execution
     concept __with_consteval_static_member =
       __minvocable_q<__consteval_static_member_result_t, _Sequence, _Env...>;
 
+    // A sequence sender whose items are the items of another sender, in some
+    // environment, names that sender and environment with a nested
+    // __item_types_from_t<_Sequence, _Env...> = __mlist<_Sender, _SenderEnv...>.
+    template <class _Sequence, class... _Env>
+    using __item_types_from_t =
+      STDEXEC::__decay_t<_Sequence>::template __item_types_from_t<_Sequence, _Env...>;
+
+    template <class _Sequence, class... _Env>
+    concept __with_item_types_from = enable_sequence_sender<STDEXEC::__decay_t<_Sequence>>
+                                  && __minvocable_q<__item_types_from_t, _Sequence, _Env...>;
+
+    template <class _Sender, class... _Env>
+    consteval auto __get_item_types_helper();
+
+    template <class _Sender, class... _Env>
+    consteval auto __get_item_types_from(__mlist<_Sender, _Env...>*)
+    {
+      return __get_item_types_helper<_Sender, _Env...>();
+    }
+
     template <class _Sequence, class... _Env>
     [[nodiscard]]
     consteval auto __get_item_types_helper()
@@ -424,25 +340,10 @@ namespace experimental::execution
       {
         return STDEXEC_REMOVE_REFERENCE(_Sequence)::template get_item_types<_Sequence>();
       }
-      else if constexpr (__transparent_sequence_adaptor<_Sequence>)
+      else if constexpr (__with_item_types_from<_Sequence, _Env...>)
       {
-        // A transparent sequence adaptor (see `__sequence_adaptor_traits`
-        // above) is unwrapped one layer at a time: its item types are the
-        // item types of its child, computed in the transformed environment
-        // the adaptor presents to its child.
-        using __tag_t  = STDEXEC::tag_of_t<STDEXEC::__decay_t<_Sequence>>;
-        using __data_t = STDEXEC::__decay_t<STDEXEC::__data_of<_Sequence>>;
-        if constexpr (sizeof...(_Env) == 0)
-        {
-          return __get_item_types_helper<
-            STDEXEC::__child_of<_Sequence>,
-            __adaptor_child_env_t<__tag_t, STDEXEC::env<>, __data_t>>();
-        }
-        else
-        {
-          return __get_item_types_helper<STDEXEC::__child_of<_Sequence>,
-                                         __adaptor_child_env_t<__tag_t, _Env, __data_t>...>();
-        }
+        return __get_item_types_from(
+          static_cast<__item_types_from_t<_Sequence, _Env...>*>(nullptr));
       }
       else if constexpr (sender_in<_Sequence, _Env...>
                          && !enable_sequence_sender<STDEXEC::__decay_t<_Sequence>>)
@@ -472,7 +373,8 @@ namespace experimental::execution
       template <class _Sequence, class _Env>
       constexpr auto operator()(_Sequence&&, _Env const &) const noexcept
       {
-        using __new_sequence_t = transform_sender_result_t<_Sequence, _Env>;
+        using __new_sequence_t =
+          STDEXEC::__remove_rvalue_reference_t<transform_sender_result_t<_Sequence, _Env>>;
         static_assert(!STDEXEC::__merror<__new_sequence_t>);
         return __sequence_sndr::__get_item_types_helper<__new_sequence_t, _Env>();
       }
@@ -492,7 +394,8 @@ namespace experimental::execution
   [[nodiscard]]
   consteval auto get_item_types()
   {
-    using __new_sequence_t = STDEXEC::transform_sender_result_t<_Sequence, _Env>;
+    using __new_sequence_t =
+      STDEXEC::__remove_rvalue_reference_t<STDEXEC::transform_sender_result_t<_Sequence, _Env>>;
     static_assert(!STDEXEC::__merror<__new_sequence_t>);
     return __sequence_sndr::__get_item_types_helper<__new_sequence_t, _Env>();
   }
@@ -620,7 +523,7 @@ namespace experimental::execution
   using __debug::__debug_sequence_sender;
 
   template <class _Sequence, class... _Env>
-  static constexpr auto __diagnose_sequence_sender_concept_failure();
+  constexpr auto __diagnose_sequence_sender_concept_failure();
 
 #  if STDEXEC_ENABLE_EXTRA_TYPE_CHECKING()
   // Sequence-aware version of the extra-type-checking hooks. For types that
@@ -640,7 +543,7 @@ namespace experimental::execution
     }
     else
     {
-      STDEXEC::__debug_sender(static_cast<_Sender&&>(__sndr), __env...);
+      STDEXEC::__debug_sender(static_cast<_Sender&&>(__sndr), static_cast<_Env&&>(__env)...);
     }
     return __completions_t{};
   }
@@ -664,7 +567,7 @@ namespace experimental::execution
   }
 
   template <class _Sequence, class... _Env>
-    requires sequence_sender<_Sequence, _Env...>
+    requires sequence_sender_in<_Sequence, _Env...>
   using item_types_of_t = decltype(exec::__checked_item_types(STDEXEC::__declval<_Sequence>(),
                                                               STDEXEC::__declval<_Env>()...));
 #  else
@@ -815,11 +718,7 @@ namespace experimental::execution
   consteval auto __sequence_completion_signatures_of()
   {
     auto __item_types = get_item_types<_Sequence, _Env...>();
-    if constexpr (STDEXEC::__merror<decltype(__item_types)>)
-    {
-      return exec::__invalid_item_types(__item_types);
-    }
-    else
+    STDEXEC_IF_OK(__item_types)
     {
       return exec::concat_completion_signatures(
         exec::__sequence_completion_signatures<_Sequence, _Env...>(),
@@ -877,69 +776,6 @@ namespace experimental::execution
       && sequence_receiver_of<_Receiver, item_types<STDEXEC::__decay_t<_Sender>>>
       && sender_to<next_sender_of_t<_Receiver, _Sender>, __stopped_means_break<_Receiver>>;
 
-    template <class _Sequence, class _Receiver>
-    using __subscribe_member_result_t = decltype(__declval<_Sequence>().subscribe(
-      __declval<_Receiver>()));
-
-    template <class _Sequence, class _Receiver>
-    concept __subscribable_with_member =
-      __minvocable_q<__subscribe_member_result_t, _Sequence, _Receiver>;
-
-    template <class _Sequence, class _Receiver>
-    using __subscribe_static_member_result_t = decltype(STDEXEC_REMOVE_REFERENCE(
-      _Sequence)::__static_subscribe(__declval<_Sequence>(), __declval<_Receiver>()));
-
-    // Receiver wrapper used to subscribe to the child of a transparent
-    // sequence adaptor (see `__sequence_adaptor_traits` above): it forwards
-    // all completions and `set_next` calls to the wrapped receiver, but
-    // presents the adaptor's transformed environment joined with (and
-    // shadowing) the wrapped receiver's environment. This mirrors the
-    // environment the adaptor's own operation state would present to its
-    // child when connecting.
-    template <class _Receiver, class _Env>
-    struct __adaptor_rcvr
-    {
-      using receiver_concept = STDEXEC::receiver_tag;
-
-      template <class _Item>
-      auto set_next(_Item&& __item) & noexcept(__nothrow_callable<set_next_t, _Receiver&, _Item>)
-        -> next_sender_of_t<_Receiver, _Item>
-      {
-        return exec::set_next(__rcvr_, static_cast<_Item&&>(__item));
-      }
-
-      void set_value() noexcept
-      {
-        STDEXEC::set_value(static_cast<_Receiver&&>(__rcvr_));
-      }
-
-      template <class _Error>
-      void set_error(_Error&& __error) noexcept
-      {
-        STDEXEC::set_error(static_cast<_Receiver&&>(__rcvr_), static_cast<_Error&&>(__error));
-      }
-
-      void set_stopped() noexcept
-        requires __callable<set_stopped_t, _Receiver>
-      {
-        STDEXEC::set_stopped(static_cast<_Receiver&&>(__rcvr_));
-      }
-
-      auto get_env() const noexcept -> _Env const &
-      {
-        return __env_;
-      }
-
-      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      _Receiver __rcvr_;
-      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      _Env      __env_;
-    };
-
-    template <class _Sequence, class _Receiver>
-    concept __subscribable_with_static_member =
-      __minvocable_q<__subscribe_static_member_result_t, _Sequence, _Receiver>;
-
     struct subscribe_t
     {
      private:
@@ -951,15 +787,19 @@ namespace experimental::execution
         {
           // Instantiate the sequence completion signatures and item_types to
           // check that the actual completions and item_types match the
-          // expected completions and values. (N.B. don't use
+          // expected completions and values, at the outermost subscribe only
+          // (see STDEXEC::__child_receiver). (N.B. don't use
           // completion_signatures_of_t here: sequence senders are not regular
           // senders, and with STDEXEC_ENABLE_EXTRA_TYPE_CHECKING=ON that
           // alias would instantiate __debug_sender, which tries to connect()
           // the sequence sender.)
-          using __checked_signatures [[maybe_unused]] =
-            __sequence_completion_signatures_of_t<_Sequence, env_of_t<_Receiver>>;
-          using __checked_item_types
-            [[maybe_unused]] = item_types_of_t<_Sequence, env_of_t<_Receiver>>;
+          if constexpr (!__child_receiver<_Receiver>)
+          {
+            using __checked_signatures [[maybe_unused]] =
+              __sequence_completion_signatures_of_t<_Sequence, env_of_t<_Receiver>>;
+            using __checked_item_types
+              [[maybe_unused]] = item_types_of_t<_Sequence, env_of_t<_Receiver>>;
+          }
         }
         else
         {
@@ -1004,44 +844,12 @@ namespace experimental::execution
                                   __stopped_means_break<_Receiver>>;
           return __declfn<__result_t, __nothrow_subscribe && __nothrow_tfx_seq>();
         }
-        else if constexpr (__transparent_sequence_adaptor<__tfx_seq_t>)
+        else if constexpr (STDEXEC::__subscribable<__tfx_seq_t, _Receiver>)
         {
-          // A transparent sequence adaptor (see `__sequence_adaptor_traits`
-          // above) is unwrapped one layer at a time: subscribe to its child
-          // with a receiver that presents the adaptor's transformed
-          // environment (joined with, and shadowing, the receiver's own
-          // environment). See issue #2053.
-          using __tag_t       = STDEXEC::tag_of_t<STDEXEC::__decay_t<__tfx_seq_t>>;
-          using __data_t      = __decay_t<__data_of<__tfx_seq_t>>;
-          using __child_t     = __child_of<__tfx_seq_t>;
-          using __child_env_t = __adaptor_child_env_t<__tag_t, env_of_t<_Receiver>, __data_t>;
-          using __rcvr_t      = __adaptor_rcvr<_Receiver, __child_env_t>;
-          using __result_t    = STDEXEC::__call_result_t<subscribe_t, __child_t, __rcvr_t>;
+          using __result_t = STDEXEC::__subscribe_result_t<__tfx_seq_t, _Receiver>;
           __check_operation_state<__result_t>();
-          using __xform_t    = __adaptor_child_env_fn_t<__tag_t, env_of_t<_Receiver>, __data_t>;
-          using __data_fwd_t = decltype(STDEXEC::__forward_like<__tfx_seq_t>(
-            __declval<__data_t&>()));
-          constexpr bool __nothrow_subscribe = __nothrow_callable<subscribe_t, __child_t, __rcvr_t>;
-          constexpr bool __nothrow_child_env =
-            __nothrow_callable<__xform_t, env_of_t<_Receiver>, __data_fwd_t>;
-          return __declfn<__result_t,
-                          __nothrow_subscribe && __nothrow_child_env && __nothrow_tfx_seq>();
-        }
-        else if constexpr (__subscribable_with_static_member<__tfx_seq_t, _Receiver>)
-        {
-          using __result_t = decltype(STDEXEC_REMOVE_REFERENCE(
-            __tfx_seq_t)::__static_subscribe(__declval<__tfx_seq_t>(), __declval<_Receiver>()));
-          __check_operation_state<__result_t>();
-          constexpr bool __nothrow_subscribe = noexcept(STDEXEC_REMOVE_REFERENCE(
-            __tfx_seq_t)::__static_subscribe(__declval<__tfx_seq_t>(), __declval<_Receiver>()));
-          return __declfn<__result_t, __nothrow_subscribe && __nothrow_tfx_seq>();
-        }
-        else if constexpr (__subscribable_with_member<__tfx_seq_t, _Receiver>)
-        {
-          using __result_t = decltype(__declval<__tfx_seq_t>().subscribe(__declval<_Receiver>()));
-          __check_operation_state<__result_t>();
-          constexpr bool __nothrow_subscribe = noexcept(
-            __declval<__tfx_seq_t>().subscribe(__declval<_Receiver>()));
+          constexpr bool __nothrow_subscribe =
+            __nothrow_callable<decltype(STDEXEC::__subscribe), __tfx_seq_t, _Receiver>;
           return __declfn<__result_t, __nothrow_subscribe && __nothrow_tfx_seq>();
         }
         else if constexpr (__is_debug_env<env_of_t<_Receiver>>)
@@ -1081,33 +889,10 @@ namespace experimental::execution
                                   __stopped_means_break<_Receiver>{
                                     static_cast<_Receiver&&>(__rcvr)});
         }
-        else if constexpr (__transparent_sequence_adaptor<__tfx_seq_t>)
+        else if constexpr (STDEXEC::__subscribable<__tfx_seq_t, _Receiver>)
         {
-          // Transparent sequence adaptors (see `__sequence_adaptor_traits`
-          // above) are unwrapped one layer at a time; see the matching branch
-          // in __get_declfn above and issue #2053.
-          auto& [__tag, __data, __child] = __tfx_seq;
-          (void) __tag;
-          using __tag_t       = STDEXEC::tag_of_t<STDEXEC::__decay_t<__tfx_seq_t>>;
-          using __data_t      = __decay_t<decltype(__data)>;
-          using __child_env_t = __adaptor_child_env_t<__tag_t, env_of_t<_Receiver>, __data_t>;
-          using __xform_t     = __adaptor_child_env_fn_t<__tag_t, env_of_t<_Receiver>, __data_t>;
-          // Recurse into the CPO with the unwrapped child; each layer of
-          // adaptor nesting is unwrapped one at a time.
-          return (*this)(STDEXEC::__forward_like<__tfx_seq_t>(__child),
-                         __adaptor_rcvr<_Receiver, __child_env_t>{
-                           static_cast<_Receiver&&>(__rcvr),
-                           __xform_t{}(static_cast<decltype(__env)&&>(__env),
-                                       STDEXEC::__forward_like<__tfx_seq_t>(__data))});
-        }
-        else if constexpr (__subscribable_with_static_member<__tfx_seq_t, _Receiver>)
-        {  // NOLINT(bugprone-branch-clone)
-          return __tfx_seq.__static_subscribe(static_cast<__tfx_seq_t&&>(__tfx_seq),
-                                              static_cast<_Receiver&&>(__rcvr));
-        }
-        else if constexpr (__subscribable_with_member<__tfx_seq_t, _Receiver>)
-        {
-          return static_cast<__tfx_seq_t&&>(__tfx_seq).subscribe(static_cast<_Receiver&&>(__rcvr));
+          return STDEXEC::__subscribe(static_cast<__tfx_seq_t&&>(__tfx_seq),
+                                      static_cast<_Receiver&&>(__rcvr));
         }
         else if constexpr (enable_sequence_sender<STDEXEC::__decay_t<__tfx_seq_t>>)
         {
@@ -1226,7 +1011,7 @@ namespace experimental::execution
   // Used to report a meaningful error message when the sender_in<Sndr, Env>
   // concept check fails.
   template <class _Sequence, class... _Env>
-  static constexpr auto __diagnose_sequence_sender_concept_failure()
+  constexpr auto __diagnose_sequence_sender_concept_failure()
   {
     if constexpr (!enable_sequence_sender<STDEXEC::__decay_t<_Sequence>>
                   && !has_sequence_item_types<STDEXEC::__decay_t<_Sequence>, _Env...>)
@@ -1315,12 +1100,12 @@ namespace experimental::execution
     };
 
     template <class _CvSequence, class _Env, class _Items, class _Sigs>
-    using __sequence_receiver_t = STDEXEC::__mapply<
-      STDEXEC::__mtransform<
-        STDEXEC::__mcompose<STDEXEC::__q1<std::remove_pointer_t>,
-                            STDEXEC::__q1<STDEXEC::__cmplsigs::__normalize_sig_t>>,
-        STDEXEC::__mbind_front_q<__sequence_receiver, _CvSequence, _Env, _Items>>,
-      _Sigs>;
+    using __sequence_receiver_t =
+      STDEXEC::__mapply<STDEXEC::__mtransform<
+                          STDEXEC::__mcompose<STDEXEC::__q1<std::remove_pointer_t>,
+                                              STDEXEC::__q1<STDEXEC::__cmplsigs::__normalize_t>>,
+                          STDEXEC::__mbind_front_q<__sequence_receiver, _CvSequence, _Env, _Items>>,
+                        _Sigs>;
 
     template <class _CvSequence, class _Env>
     constexpr void __debug_sequence_sender(_CvSequence&& __sequence, _Env const &)
@@ -1361,4 +1146,6 @@ namespace experimental::execution
 namespace exec = experimental::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#  include "../stdexec/__detail/__epilogue.hpp"
 #endif

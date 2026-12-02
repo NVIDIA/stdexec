@@ -9,7 +9,9 @@ namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_then_test
 {
 
   TEST_CASE("nvexec then returns a sender", "[cuda][stream][adaptors][then]")
@@ -29,7 +31,7 @@ namespace
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::then(
-                 [=]
+                 [=] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -50,7 +52,7 @@ namespace
 
     auto snd = ex::just(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::then(
-                 [=](int val)
+                 [=] __host__ __device__(int val)
                  {
                    if (is_on_gpu())
                    {
@@ -74,7 +76,7 @@ namespace
 
     auto snd = ex::just(42, 4.2) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::then(
-                 [=](int i, double d)
+                 [=] __host__ __device__(int i, double d)
                  {
                    if (is_on_gpu())
                    {
@@ -95,7 +97,7 @@ namespace
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::then(
-                 [=]() -> int
+                 [=] __host__ __device__() -> int
                  {
                    if (is_on_gpu())
                    {
@@ -118,7 +120,7 @@ namespace
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
              | ex::then(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -126,7 +128,7 @@ namespace
                    }
                  })
              | a_sender(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
@@ -148,7 +150,7 @@ namespace
 
       auto snd = ex::schedule(stream_ctx.get_scheduler())
                | a_sender(
-                   [flags]
+                   [flags] __host__ __device__()
                    {
                      if (is_on_gpu())
                      {
@@ -156,7 +158,7 @@ namespace
                      }
                    })
                | ex::then(
-                   [flags]
+                   [flags] __host__ __device__()
                    {
                      if (is_on_gpu())
                      {
@@ -175,9 +177,9 @@ namespace
       auto                   flags = flags_storage.get();
 
       auto snd = ex::schedule(stream_ctx.get_scheduler())
-               | a_sender([]() -> bool { return is_on_gpu(); })
+               | a_sender([] __host__ __device__() -> bool { return is_on_gpu(); })
                | ex::then(
-                   [flags](bool a_sender_was_on_gpu)
+                   [flags] __host__ __device__(bool a_sender_was_on_gpu)
                    {
                      if (a_sender_was_on_gpu && is_on_gpu())
                      {
@@ -200,7 +202,7 @@ namespace
 
       auto snd = ex::schedule(stream_ctx.get_scheduler()) | a_sender()
                | ex::then(
-                   [flags]
+                   [flags] __host__ __device__()
                    {
                      if (is_on_gpu())
                      {
@@ -219,9 +221,9 @@ namespace
       auto                   flags = flags_storage.get();
 
       auto snd = ex::schedule(stream_ctx.get_scheduler())
-               | ex::then([]() -> bool { return is_on_gpu(); }) | a_sender()
+               | ex::then([] __host__ __device__() -> bool { return is_on_gpu(); }) | a_sender()
                | ex::then(
-                   [flags](bool a_sender_was_on_gpu)
+                   [flags] __host__ __device__(bool a_sender_was_on_gpu)
                    {
                      if (a_sender_was_on_gpu && is_on_gpu())
                      {
@@ -241,9 +243,9 @@ namespace
     auto                   flags = flags_storage.get();
 
     auto snd = ex::schedule(stream_ctx.get_scheduler())
-             | ex::then([]() -> move_only_t { return move_only_t{42}; })
+             | ex::then([] __host__ __device__() -> move_only_t { return move_only_t{42}; })
              | ex::then(
-                 [flags](move_only_t &&val)
+                 [flags] __host__ __device__(move_only_t &&val)
                  {
                    if (val.contains(42))
                    {
@@ -364,11 +366,46 @@ namespace
 
     {
       auto snd = ex::schedule(stream_ctx.get_scheduler())
-               | ex::then([handle]() -> tracer_t { return tracer_t{handle}; })
-               | ex::then([](tracer_t &&) {});
+               | ex::then([handle] __host__ __device__() -> tracer_t { return tracer_t{handle}; })
+               | ex::then([] __host__ __device__(tracer_t &&) {});
       STDEXEC::sync_wait(std::move(snd));
     }
 
     REQUIRE(handle.alive() == 0);
   }
-}  // namespace
+
+  TEST_CASE("nvexec then can return a reference", "[cuda][stream][adaptors][then]")
+  {
+    nvexec::stream_context stream_ctx{};
+
+    int *data{};
+    STDEXEC_TRY_CUDA_API(cudaMallocManaged(&data, sizeof(int)));
+    *data = 0;
+
+    auto snd = ex::schedule(stream_ctx.get_scheduler())
+             | ex::then([data] __host__ __device__() -> int & { return *data; })
+             | ex::then([] __host__ __device__(int &ref) { ref = 7; });
+    STDEXEC::sync_wait(std::move(snd));
+
+    int const result = *data;
+    STDEXEC_ASSERT_CUDA_API(cudaFree(data));
+    REQUIRE(result == 7);
+  }
+
+  TEST_CASE("nvexec then can return a const reference", "[cuda][stream][adaptors][then]")
+  {
+    nvexec::stream_context stream_ctx{};
+
+    int *data{};
+    STDEXEC_TRY_CUDA_API(cudaMallocManaged(&data, sizeof(int)));
+    *data = 5;
+
+    auto snd = ex::schedule(stream_ctx.get_scheduler())
+             | ex::then([data] __host__ __device__() -> int const & { return *data; })
+             | ex::then([] __host__ __device__(int const &ref) { return ref * 2; });
+    auto [result] = STDEXEC::sync_wait(std::move(snd)).value();
+
+    STDEXEC_ASSERT_CUDA_API(cudaFree(data));
+    REQUIRE(result == 10);
+  }
+}  // namespace nvexec_then_test

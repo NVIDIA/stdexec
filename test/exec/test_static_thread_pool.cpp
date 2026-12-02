@@ -20,16 +20,19 @@
 #include <exec/static_thread_pool.hpp>
 #include <stdexec/execution.hpp>
 #include <test_common/catch2.hpp>  // IWYU pragma: keep
+#include <test_common/type_helpers.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <exception>
 #include <latch>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -78,6 +81,7 @@ namespace
       return 2;
     }
 
+    [[nodiscard]]
     auto bind_to_node(int node) const noexcept -> int
     {
       current_numa_node = node;
@@ -121,6 +125,7 @@ namespace
       error_ = error;
     }
 
+    [[nodiscard]]
     auto get_env() const noexcept -> ex::env<>
     {
       return {};
@@ -163,6 +168,30 @@ TEST_CASE("static_thread_pool::get_scheduler_on_thread Test start on a specific 
   REQUIRE(thread_ids.size() == num_of_threads);
 }
 
+TEST_CASE("static_thread_pool's schedule operation completes on the pool, however it completes",
+          "[types][static_thread_pool]")
+{
+  exec::static_thread_pool pool{1};
+  ex::run_loop             loop;
+  ex::inplace_stop_source  stop;
+  auto                     stop_prop  = ex::prop{ex::get_stop_token, stop.get_token()};
+  auto                     sched_prop = ex::prop{ex::get_start_scheduler, loop.get_scheduler()};
+  auto                     env        = ex::env{stop_prop, sched_prop};
+
+  // With a stop token that can be stopped, the schedule operation can complete with a value
+  // or stopped, and the function can throw, all on the pool. inline_scheduler's schedule
+  // operation completes where it starts, so the whole operation completes on the pool, however
+  // it completes.
+  auto sndr = ex::schedule(pool.get_scheduler()) | ex::then([] {})
+            | ex::continues_on(ex::inline_scheduler{});
+  CHECK(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sndr), env)
+        == pool.get_scheduler());
+  CHECK(ex::get_completion_scheduler<ex::set_error_t>(ex::get_env(sndr), env)
+        == pool.get_scheduler());
+  CHECK(ex::get_completion_scheduler<ex::set_stopped_t>(ex::get_env(sndr), env)
+        == pool.get_scheduler());
+}
+
 TEST_CASE("bulk on static_thread_pool executes on multiple threads", "[types][static_thread_pool]")
 {
   constexpr size_t const   num_of_threads = 5;
@@ -178,11 +207,62 @@ TEST_CASE("bulk on static_thread_pool executes on multiple threads", "[types][st
                                            {
                                              std::this_thread::sleep_for(
                                                std::chrono::milliseconds(100));
-                                             std::lock_guard lock(mtx);
+                                             std::scoped_lock lock(mtx);
                                              thread_ids.insert(std::this_thread::get_id());
                                            }));
   ex::sync_wait(std::move(sender));
   REQUIRE(thread_ids.size() == num_of_threads);
+}
+
+TEST_CASE("bulk on static_thread_pool accepts potentially throwing copies",
+          "[types][static_thread_pool]")
+{
+  exec::static_thread_pool pool{2};
+
+  SECTION("successful copy")
+  {
+    std::vector<int> values(4, 0);
+    auto             sender = ex::schedule(pool.get_scheduler())
+                | ex::then([&]() noexcept -> std::vector<int>& { return values; })
+                | ex::bulk(ex::par,
+                           4,
+                           [](int i, std::vector<int>& data) noexcept { data[i] = i + 1; });
+
+    STATIC_REQUIRE(set_equivalent<ex::completion_signatures_of_t<decltype(sender), ex::env<>>,
+                                  ex::completion_signatures<ex::set_value_t(std::vector<int>),
+                                                            ex::set_error_t(std::exception_ptr)>>);
+
+    auto result = ex::sync_wait(std::move(sender));
+    REQUIRE(result);
+    CHECK(std::get<0>(*result) == std::vector<int>{1, 2, 3, 4});
+  }
+
+#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+  SECTION("copy failure")
+  {
+    struct throwing_value
+    {
+      throwing_value() = default;
+
+      throwing_value(throwing_value const &)
+      {
+        throw std::runtime_error{"copy failed"};
+      }
+    };
+
+    throwing_value   value;
+    std::atomic<int> calls{0};
+    auto const       shape  = GENERATE(0, 4);
+    auto             sender = ex::schedule(pool.get_scheduler())
+                | ex::then([&]() noexcept -> throwing_value& { return value; })
+                | ex::bulk(ex::par,
+                           shape,
+                           [&](int, throwing_value&) noexcept { calls.fetch_add(1); });
+
+    CHECK_THROWS_AS(ex::sync_wait(std::move(sender)), std::runtime_error);
+    CHECK(calls.load() == 0);
+  }
+#endif
 }
 
 TEST_CASE("schedule_all on static_thread_pool handles empty ranges", "[types][static_thread_pool]")
@@ -270,7 +350,7 @@ TEST_CASE("bulk on static_thread_pool executes on multiple threads, take 2",
                          [&](size_t) -> void
                          {
                            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                           std::lock_guard lock(mtx);
+                           std::scoped_lock lock(mtx);
                            thread_ids.insert(std::this_thread::get_id());
                          });
   ex::sync_wait(std::move(sender));
@@ -379,4 +459,54 @@ TEST_CASE("static_thread_pool drains remote work from producer schedulers",
           "[types][static_thread_pool][stress]")
 {
   run_remote_poll_stress(true);
+}
+
+// https://github.com/NVIDIA/stdexec/issues/1305: with blocks of one task, the
+// workers of a static_thread_pool can steal every task that a worker schedules
+// as soon as it schedules it, and a sleeping worker wakes up to do so.
+TEST_CASE("a task on static_thread_pool can wait for a task that it schedules on the pool",
+          "[types][static_thread_pool]")
+{
+  exec::static_thread_pool pool{2, exec::bwos_params{.blockSize = 1}};
+  auto                     sched = pool.get_scheduler();
+  for (int i = 0; i < 100; ++i)
+  {
+    auto [value] = ex::sync_wait(
+                     ex::starts_on(sched,
+                                   ex::just()
+                                     | ex::then(
+                                       [&]
+                                       {
+                                         auto [inner] =
+                                           ex::sync_wait(ex::starts_on(sched, ex::just(i))).value();
+                                         return inner;
+                                       })))
+                     .value();
+    CHECK(value == i);
+  }
+}
+
+TEST_CASE("tasks that a task on static_thread_pool schedules run in parallel with it",
+          "[types][static_thread_pool]")
+{
+  constexpr int            num_threads = 4;
+  exec::static_thread_pool pool{num_threads, exec::bwos_params{.blockSize = 1}};
+  auto                     sched = pool.get_scheduler();
+  for (int i = 0; i < 100; ++i)
+  {
+    // Shared, because a child can still be in arrive_and_wait() when the parent
+    // returns from it.
+    auto all_running = std::make_shared<std::latch>(num_threads);
+    auto parent      = [&]
+    {
+      for (int child = 1; child < num_threads; ++child)
+      {
+        exec::start_detached(
+          ex::starts_on(sched,
+                        ex::just() | ex::then([all_running] { all_running->arrive_and_wait(); })));
+      }
+      all_running->arrive_and_wait();
+    };
+    CHECK(ex::sync_wait(ex::starts_on(sched, ex::just() | ex::then(parent))));
+  }
 }

@@ -40,10 +40,7 @@ namespace ex = STDEXEC;
 namespace
 {
   template <class Sch>
-  concept has_scheduler_concept = requires {
-    typename Sch::scheduler_concept;
-    requires std::derived_from<typename Sch::scheduler_concept, ex::scheduler_tag>;
-  };
+  concept has_scheduler_concept = ex::__has_scheduler_concept<Sch>;
 
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
   class inline_test_thread_pool : public exec::thread_pool_base<inline_test_thread_pool>
@@ -61,7 +58,7 @@ namespace
       return ex::forward_progress_guarantee::parallel;
     }
 
-    void enqueue(exec::_pool_::task_base* task, std::uint32_t tid = 0) noexcept
+    void enqueue(exec::_pool::_task_base* task, std::uint32_t tid = 0) noexcept
     {
       ++enqueued_;
       task->execute_(task, tid);
@@ -84,7 +81,6 @@ namespace
 #endif
     STATIC_REQUIRE(has_scheduler_concept<exec::timed_thread_scheduler>);
     STATIC_REQUIRE(has_scheduler_concept<exec::trampoline_scheduler>);
-    STATIC_REQUIRE(has_scheduler_concept<exec::__resched::__scheduler>);
   }
 
   TEST_CASE("schedulers satisfy the stdexec scheduler concept",

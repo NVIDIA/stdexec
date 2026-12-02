@@ -31,6 +31,8 @@ import stdexec;
 #  include <utility>
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Woverloaded-virtual")
 
@@ -83,6 +85,7 @@ namespace experimental::execution
   struct EXPECTED_QUERY_RESULT_TYPE;
   struct ACTUAL_QUERY_RESULT_TYPE;
   struct THE_RECEIVERS_QUERY_IS_NOT_NOEXCEPT_BUT_THE_TYPE_ERASED_QUERY_IS;
+  struct THE_RESULT_OF_THE_RECEIVERS_QUERY_CONVERTS_TO_THE_RESULT_OF_THE_NOEXCEPT_TYPE_ERASED_QUERY_BY_THROWING;
 
   namespace _any
   {
@@ -103,12 +106,28 @@ namespace experimental::execution
         ACTUAL_QUERY_RESULT_TYPE(__call_result_t<Query, Env, Args...>)>{};
 
     template <class Result, class Query, class... Args, class Env>
-      requires(!__nothrow_queryable_with<Env, Query, Args...>)
+      requires(!__nothrow_callable<Query, Env const &, Args...>)
     inline constexpr auto _check_query_impl_v<Result(Query, Args...), true, Env> =
       _ERROR_<_WHAT_(CANNOT_TYPE_ERASE_THE_GIVEN_RECEIVER),
               _WHY_(THE_RECEIVERS_QUERY_IS_NOT_NOEXCEPT_BUT_THE_TYPE_ERASED_QUERY_IS),
               _WITH_QUERY_(Query),
               _WITH_ENVIRONMENT_(Env)>{};
+
+    // A noexcept type-erased query converts the receiver's answer to its own
+    // result type inside a noexcept function, so the conversion mustn't throw
+    // either. The constraints keep this specialization from overlapping the
+    // two above, which report their own errors.
+    template <class Result, class Query, class... Args, class Env>
+      requires __nothrow_callable<Query, Env const &, Args...>
+              && __std::convertible_to<__call_result_t<Query, Env, Args...>, Result>
+              && (!std::is_nothrow_convertible_v<__call_result_t<Query, Env, Args...>, Result>)
+    inline constexpr auto _check_query_impl_v<Result(Query, Args...), true, Env> = _ERROR_<
+      _WHAT_(CANNOT_TYPE_ERASE_THE_GIVEN_RECEIVER),
+      _WHY_(
+        THE_RESULT_OF_THE_RECEIVERS_QUERY_CONVERTS_TO_THE_RESULT_OF_THE_NOEXCEPT_TYPE_ERASED_QUERY_BY_THROWING),
+      _WITH_QUERY_(Query),
+      EXPECTED_QUERY_RESULT_TYPE(Result),
+      ACTUAL_QUERY_RESULT_TYPE(__call_result_t<Query, Env, Args...>)>{};
 
     template <class QueryFn, class... Env>
     using _no_query_error_t = _ERROR_<_WHAT_(CANNOT_TYPE_ERASE_THE_GIVEN_RECEIVER),
@@ -116,20 +135,38 @@ namespace experimental::execution
                                       _WITH_QUERY_(QueryFn),
                                       _WITH_ENVIRONMENT_(Env...)>;
 
+    // A type-erased query is a requirement on the receiver's environment: the
+    // environment must answer the query, with a result that converts to the
+    // query's result type, and without throwing if the query is noexcept.
     template <class QueryFn, class... Env>
-    inline constexpr auto _check_query_v = std::conditional_t<sizeof...(Env) == 0,
-                                                              __mexception<dependent_sender_error>,
-                                                              _no_query_error_t<QueryFn, Env...>>{};
+    inline constexpr auto _check_required_query_v =
+      std::conditional_t<sizeof...(Env) == 0,
+                         __mexception<dependent_sender_error>,
+                         _no_query_error_t<QueryFn, Env...>>{};
 
+    // The type-erased query answers by calling the query object on the
+    // receiver's environment, so check that call rather than whether the
+    // environment has a query member of its own: some queries, such as
+    // get_domain, have an answer for an environment that doesn't.
     template <class Result, class Query, class... Args, class... Env>
-      requires(__queryable_with<Env, Query, Args...> || ...)
-    inline constexpr auto _check_query_v<Result(Query, Args...), Env...> =
+      requires(__callable<Query, Env const &, Args...> || ...)
+    inline constexpr auto _check_required_query_v<Result(Query, Args...), Env...> =
       _check_query_impl_v<Result(Query, Args...), false, Env...>;
 
     template <class Result, class Query, class... Args, class... Env>
-      requires(__queryable_with<Env, Query, Args...> || ...)
-    inline constexpr auto _check_query_v<Result(Query, Args...) noexcept, Env...> =
+      requires(__callable<Query, Env const &, Args...> || ...)
+    inline constexpr auto _check_required_query_v<Result(Query, Args...) noexcept, Env...> =
       _check_query_impl_v<Result(Query, Args...), true, Env...>;
+
+    template <class QueryFn, class... Env>
+    using _check_required_query_t = __decay_t<decltype(_check_required_query_v<QueryFn, Env...>)>;
+
+    // any_sender relaxes the requirement for the stop-token queries: when the
+    // receiver's stop token doesn't convert, its operation state bridges stop
+    // requests through an inplace_stop_source or answers with a token that is
+    // never stopped.
+    template <class QueryFn, class... Env>
+    inline constexpr auto _check_query_v = _check_required_query_v<QueryFn, Env...>;
 
     template <class... Env>
     inline constexpr auto _check_query_v<never_stop_token(get_stop_token_t) noexcept, Env...> =
@@ -843,3 +880,5 @@ namespace experimental::execution
 namespace exec = experimental::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

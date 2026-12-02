@@ -17,6 +17,8 @@
 
 #include "../stdexec/__detail/__sequence.hpp"
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   using sequence_t = STDEXEC::__sequence_t;
@@ -24,3 +26,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"

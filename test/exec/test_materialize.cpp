@@ -1,5 +1,7 @@
 #include <exec/materialize.hpp>
+#include <exec/sender_for.hpp>
 
+#include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
 #include <test_common/type_helpers.hpp>
 
@@ -36,6 +38,7 @@ namespace
     };
 
     template <class Receiver>
+    [[nodiscard]]
     auto connect(Receiver receiver) const noexcept -> operation<Receiver>
     {
       return {error_, static_cast<Receiver&&>(receiver)};
@@ -123,7 +126,7 @@ namespace
       set_equivalent<completion_signatures_of_t<decltype(sndr)>,
                      completion_signatures<set_value_t(set_error_t, noncopyable_error&)>>);
 
-    auto op = connect(std::move(sndr), error_receiver{&error, &called});
+    auto op = ex::connect(std::move(sndr), error_receiver{&error, &called});
     start(op);
     CHECK(called);
   }
@@ -133,5 +136,51 @@ namespace
     auto just_42 = dematerialize(materialize(just(42)));
     auto [i]     = *sync_wait(just_42);
     CHECK(i == 42);
+  }
+  TEST_CASE("dematerialize rejects completions that are not materialized",
+            "[adaptors][materialize]")
+  {
+    // a value completion with no values, or whose first value is not a completion tag
+    static_assert(!sender_in<decltype(dematerialize(just())), env<>>);
+    static_assert(!sender_in<decltype(dematerialize(just(42))), env<>>);
+    // an error completion takes exactly one argument; a stopped completion, none
+    static_assert(!sender_in<decltype(dematerialize(just(set_error, 1, 2))), env<>>);
+    static_assert(!sender_in<decltype(dematerialize(just(set_stopped, 1))), env<>>);
+    static_assert(sender_in<decltype(dematerialize(just(set_error, 1))), env<>>);
+  }
+
+  struct plain_domain
+  {};
+
+  TEST_CASE("materialize completes where its child does", "[adaptors][materialize]")
+  {
+    // every completion of materialize is a value completion, so the child's other channels
+    // say nothing about where it completes
+    using scheduler = basic_inline_scheduler<plain_domain>;
+    auto sndr       = materialize(just_error(42) | continues_on(scheduler()));
+    auto attrs      = get_env(sndr);
+
+    static_assert(
+      std::same_as<decltype(get_completion_domain<set_value_t>(attrs, env<>{})), plain_domain>);
+    static_assert(!__callable<get_completion_scheduler_t<set_error_t>, decltype(attrs), env<>>);
+    static_assert(!__callable<get_completion_scheduler_t<set_stopped_t>, decltype(attrs), env<>>);
+    CHECK(get_completion_scheduler<set_value_t>(attrs, env<>{}) == scheduler());
+  }
+
+  struct materialize_domain
+  {
+    template <sender_for<materialize_t> Sender, class Env>
+    auto transform_sender(set_value_t, Sender&&, Env&&) const
+    {
+      return just(std::string{"hello world"});
+    }
+  };
+
+  TEST_CASE("materialize and dematerialize can be customized by a domain",
+            "[adaptors][materialize]")
+  {
+    auto sndr = starts_on(basic_inline_scheduler<materialize_domain>(), materialize(just(42)));
+    auto [s]  = *sync_wait(std::move(sndr));
+    CHECK(s == "hello world");
   }
 }  // namespace

@@ -1,17 +1,21 @@
-#include <exec/env.hpp>
 #include <stdexec/execution.hpp>
+
+#include <exec/env.hpp>
+
+#include <nvexec/stream_context.cuh>
+
 #include <test_common/catch2.hpp>
 
 #include "common.cuh"
-#include "nvexec/stream_context.cuh"
 
 namespace ex = STDEXEC;
 
 using nvexec::is_on_gpu;
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_let_error_test
 {
-
   TEST_CASE("nvexec let_error returns a sender", "[cuda][stream][adaptors][let_error]")
   {
     nvexec::stream_context stream_ctx{};
@@ -31,17 +35,16 @@ namespace
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::let_error(
-                 [=](int err)
+                 [=] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
                      flags.set();
                    }
 
-                   return ex::just()
-                        | exec::write_attrs(ex::prop{ex::get_domain, nvexec::stream_domain()});
+                   return ex::just();
                  });
-    STDEXEC::sync_wait(std::move(snd));
+    ex::sync_wait(std::move(snd));
 
     REQUIRE(flags_storage.all_set_once());
   }
@@ -56,25 +59,24 @@ namespace
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
              | ex::let_error(
-                 [flags](int err)
+                 [flags] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
                      flags.set(0);
                    }
 
-                   return ex::just()
-                        | exec::write_attrs(ex::prop{ex::get_domain, nvexec::stream_domain()});
+                   return ex::just();
                  })
              | a_sender(
-                 [flags]
+                 [flags] __host__ __device__()
                  {
                    if (is_on_gpu())
                    {
                      flags.set(1);
                    }
                  });
-    STDEXEC::sync_wait(std::move(snd));
+    ex::sync_wait(std::move(snd));
 
     REQUIRE(flags_storage.all_set_once());
   }
@@ -87,9 +89,9 @@ namespace
     auto                     flags = flags_storage.get();
 
     auto snd = ex::just_error(42) | ex::continues_on(stream_ctx.get_scheduler())
-             | a_sender([]() noexcept {})
+             | a_sender([] __host__ __device__() noexcept {})
              | ex::let_error(
-                 [=](int err)
+                 [=] __host__ __device__(int err)
                  {
                    if (is_on_gpu() && err == 42)
                    {
@@ -97,9 +99,10 @@ namespace
                    }
 
                    return ex::schedule(sch);
-                 });
-    STDEXEC::sync_wait(std::move(snd));
+                 })
+             | ::_proclaim_completes_on(sch);
+    ex::sync_wait(std::move(snd));
 
     REQUIRE(flags_storage.all_set_once());
   }
-}  // namespace
+}  // namespace nvexec_let_error_test

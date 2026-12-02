@@ -35,6 +35,8 @@
 #  include "at_coroutine_exit.hpp"
 #endif
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wundefined-inline")
 
@@ -243,7 +245,7 @@ namespace experimental::execution
     struct __default_awaiter_context<_ParentPromise>
     {
       using __stop_token_t    = stop_token_of_t<env_of_t<_ParentPromise>>;
-      using __stop_callback_t = __stop_token_t::template callback_type<__forward_stop_request<>>;
+      using __stop_callback_t = stop_callback_for_t<__stop_token_t, __forward_stop_request<>>;
 
       template <__scheduler_affinity _Affinity>
       constexpr explicit __default_awaiter_context(__default_task_context_impl<_Affinity>& __self,
@@ -346,12 +348,9 @@ namespace experimental::execution
     template <>
     struct __promise_base<void>
     {
-      struct __void
-      {};
-
       constexpr void return_void()
       {
-        __data_.template emplace<0>(__void{});
+        __data_.template emplace<0>(STDEXEC::__void{});
       }
 
       __variant<__void, std::exception_ptr> __data_{__no_init};
@@ -678,11 +677,6 @@ namespace experimental::execution
           __coro_.promise().__context_.emplace(__parent.promise());
           __context_.emplace(*__coro_.promise().__context_, __parent.promise());
           __coro_.promise().set_continuation(__parent);
-          if constexpr (requires { __coro_.promise().stop_requested() ? 0 : 1; })
-          {
-            if (__coro_.promise().stop_requested())
-              return STDEXEC::__coroutine_unhandled_stopped(__parent);
-          }
           return __coro_;
         }
 
@@ -734,6 +728,7 @@ namespace experimental::execution
 
 namespace exec = experimental::execution;
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   template <class _Ty, class _Context>
@@ -741,3 +736,5 @@ namespace STDEXEC
 }  // namespace STDEXEC
 
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

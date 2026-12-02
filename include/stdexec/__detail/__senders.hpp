@@ -26,12 +26,14 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
-#  include "__completion_signatures.hpp"  // IWYU pragma: export
-#  include "__connect.hpp"                // IWYU pragma: export
-#  include "__sender_concepts.hpp"        // IWYU pragma: export
+#  include "__completion_signatures.hpp"         // IWYU pragma: export
+#  include "__connect.hpp"                       // IWYU pragma: export
+#  include "__gather_completion_signatures.hpp"  //
+#  include "__sender_concepts.hpp"               // IWYU pragma: export
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -56,27 +58,45 @@ namespace STDEXEC
   template <class _Sig>
   using __signature_tag_t = decltype(__detail::__signature_tag_v<_Sig>);
 
-  STDEXEC_MODULE_EXPORT template <class _Sender, class _SetSig, class... _Env>
+  STDEXEC_MODULE_EXPORT
+  template <class _Sender, class _SetSig, class... _Env>
   concept sender_of =
     sender_in<_Sender, _Env...>
-    && __same_as<__mlist<_SetSig>,
-                 __gather_completions_t<__signature_tag_t<_SetSig>,
-                                        __completion_signatures_of_t<_Sender, _Env...>,
-                                        __mcompose<__qq<__mlist>, __qf<__signature_tag_t<_SetSig>>>,
-                                        __mconcat<__qq<__mlist>>>>;
+    && __same_as<
+      __mlist<_SetSig>,
+      __gather_completion_signatures_t<__signature_tag_t<_SetSig>,
+                                       __completion_signatures_of_t<_Sender, _Env...>,
+                                       __mcompose<__qq<__mlist>, __qf<__signature_tag_t<_SetSig>>>,
+                                       __mconcat<__qq<__mlist>>>>;
 
   template <class _Sender, class... _Env>
   concept __nofail_sender = __never_sends<set_error_t, _Sender, _Env...>;
 
   //////////////////////////////////////////////////////////////////////////////
   // early sender type-checking
+  //! Checks that a sender is well-formed: that it type-checks on its own
+  //! (`sender_in<_Sender>`) or that its completions depend on its environment
+  //! (`dependent_sender<_Sender>`). A sender that is not well-formed is
+  //! reported with a `static_assert` that names the reason. gcc truncates
+  //! unsatisfied-constraint explanations at its default concepts diagnostics
+  //! depth, so the `static_assert` is fired from the concept's own definition
+  //! instead of leaving the reason at the end of a nested explanation.
+  //!
+  //! Using this as a deduced return type constraint, `-> __well_formed_sender auto`,
+  //! checks the sender where it is built, without moving it.
+  template <class _Sender>
+  constexpr auto __is_well_formed() noexcept -> bool
+  {
+    if constexpr (!sender_in<_Sender> && !dependent_sender<_Sender>)
+    {
+      STDEXEC::__diagnose_sender_concept_failure<_Sender>();
+    }
+    return true;
+  }
+
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender>
-  concept __well_formed_sender = sender_in<_Sender> || dependent_sender<_Sender>;
-
-  template <__well_formed_sender _Sender>
-  constexpr void __ensure_well_formed_sender() noexcept
-  {}
+  concept __well_formed_sender = STDEXEC::__is_well_formed<_Sender>();
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

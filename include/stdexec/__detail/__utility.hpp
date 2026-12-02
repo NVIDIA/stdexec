@@ -39,6 +39,7 @@ import stdexec;
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wduplicate-decl-specifier")
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   inline constexpr std::size_t __npos = ~0UL;
@@ -56,12 +57,12 @@ namespace STDEXEC
   {};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr struct __no_init_t
+  STDEXEC_GLOBAL_CONSTANT struct __no_init_t
   {
   } __no_init{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr struct __in_place_from_t
+  STDEXEC_GLOBAL_CONSTANT struct __in_place_from_t
   {
     explicit __in_place_from_t() = default;
   } __in_place_from{};
@@ -96,7 +97,7 @@ namespace STDEXEC
   template <class _Fun, class _Default, class... _As>
   using __call_result_or_t = __minvoke_or_q<__call_result_t, _Default, _Fun, _As...>;
 
-// BUGBUG TODO file this bug with nvc++
+// BUGBUG TODO file this bug with nvc++ (nvcc has it too)
 #  if STDEXEC_EDG()
   STDEXEC_MODULE_EXPORT_META
   template <auto const & _Fun, class... _As>
@@ -212,13 +213,14 @@ namespace STDEXEC
 
   STDEXEC_PRAGMA_PUSH()
   STDEXEC_PRAGMA_IGNORE_GNU("-Wold-style-cast")
+  // NOLINTBEGIN(modernize-avoid-c-style-cast)
 
   // A derived-to-base cast that works even when the base is not accessible from
   // derived.
   template <class _Tp, class _Up>
   STDEXEC_ATTRIBUTE(host, device)
   constexpr auto __c_upcast(_Up&& u) noexcept -> __copy_cvref_t<_Up&&, _Tp>
-    requires __decays_to<_Tp, _Tp>
+    requires __decayed<_Tp>
   {
     static_assert(STDEXEC_IS_BASE_OF(_Tp, __decay_t<_Up>));
     return (__copy_cvref_t<_Up&&, _Tp>) static_cast<_Up&&>(u);
@@ -229,12 +231,13 @@ namespace STDEXEC
   template <class _Tp, class _Up>
   STDEXEC_ATTRIBUTE(host, device)
   constexpr auto __c_downcast(_Up&& u) noexcept -> __copy_cvref_t<_Up&&, _Tp>
-    requires __decays_to<_Tp, _Tp>
+    requires __decayed<_Tp>
   {
     static_assert(STDEXEC_IS_BASE_OF(__decay_t<_Up>, _Tp));
     return (__copy_cvref_t<_Up&&, _Tp>) static_cast<_Up&&>(u);
   }
 
+  // NOLINTEND(modernize-avoid-c-style-cast)
   STDEXEC_PRAGMA_POP()
 
   template <class _Ty>

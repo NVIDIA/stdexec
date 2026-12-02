@@ -48,20 +48,26 @@
 #if STDEXEC_USE_MODULES()
 import std;
 #else
-#  include <cassert>
 #  include <cstdlib>
 #  include <type_traits>  // IWYU pragma: keep
 #  include <utility>      // IWYU pragma: keep for std::unreachable
 #endif
 
-// When used with no arguments, these macros expand to 1 if the current compiler
-// corresponds to the macro name; 0, otherwise. When used with arguments, they
-// expand to the arguments if if the current compiler corresponds to the macro
-// name; nothing, otherwise.
+#include <cassert>
+
+// nvcc is a compiler driver. Its host and device passes preprocess the code with the
+// host compiler, parse it with nvcc's EDG-based front end, and then compile the host
+// code with the host compiler. So the code needs the workarounds for both EDG and the
+// host compiler: under nvcc, STDEXEC_EDG() is 1 and the macros below also describe the
+// host compiler (GCC, Clang, ...). __EDG__ and __EDG_VERSION__ are not defined, so
+// STDEXEC_EDG_VERSION is not either.
 #if defined(__NVCC__)
 #  define STDEXEC_NVCC()       1
 #  define STDEXEC_NVCC_VERSION (__CUDACC_VER_MAJOR__ * 100 + __CUDACC_VER_MINOR__)
-#elif defined(__EDG__)
+#  define STDEXEC_EDG()        1
+#endif
+
+#if defined(__EDG__)
 #  define STDEXEC_EDG()       1
 #  define STDEXEC_EDG_VERSION __EDG_VERSION__
 #  if defined(__NVCOMPILER)
@@ -125,6 +131,29 @@ import std;
 #  define STDEXEC_INTELLISENSE() 0
 #endif
 
+// With -fmodules, GCC crashes in duplicate_decls when a namespace-scope variable
+// is first declared without `inline` and later redeclared with it, e.g.:
+//
+//   extern const int x;
+//   inline constexpr int x = 42; // internal compiler error: Segmentation fault
+//
+// Forward declarations of inline variables must therefore be `extern inline`.
+#if STDEXEC_GCC() && defined(__cpp_modules)
+#  define STDEXEC_GCC_MODULES_INLINE_REDECL_BUG() 1
+#else
+#  define STDEXEC_GCC_MODULES_INLINE_REDECL_BUG() 0
+#endif
+
+// Keyword used in forward declarations of inline variables (`extern STDEXEC_FWD_DECL_INLINE T const x;`).
+// Only GCC with modules needs `inline` here. Elsewhere, `inline` on a forward declaration makes
+// clang reject headers that odr-use these variables without their definitions visible
+// (e.g. __deprecations.hpp), so the plain `extern` form is used there.
+#if STDEXEC_GCC_MODULES_INLINE_REDECL_BUG()
+#  define STDEXEC_FWD_DECL_INLINE inline
+#else
+#  define STDEXEC_FWD_DECL_INLINE
+#endif
+
 // Not all supported compilers have implemented the resolution of CWG 2428 yet.
 // https://cplusplus.github.io/CWG/issues/2428.html
 #if (STDEXEC_CLANG_VERSION >= 1900) || (STDEXEC_GCC_VERSION >= 1300)                               \
@@ -163,7 +192,7 @@ import std;
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
-#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION()
+#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION() && !STDEXEC_NVCC()
 #  define STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __host__ __device__
 #else
 #  define STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
@@ -224,6 +253,7 @@ import std;
 #endif
 
 STDEXEC_NAMESPACE_STD_BEGIN
+  // NOLINTNEXTLINE(bugprone-std-namespace-modification)
   namespace execution
   {
     namespace parallel_scheduler_replacement
@@ -236,6 +266,7 @@ STDEXEC_NAMESPACE_STD_BEGIN
     }  // namespace system_context_replaceability
   }  // namespace execution
 
+  // NOLINTNEXTLINE(bugprone-std-namespace-modification)
   namespace this_thread
   {}
 STDEXEC_NAMESPACE_STD_END
@@ -291,6 +322,7 @@ STDEXEC_NAMESPACE_STD_END
 #    include <coroutine>  // IWYU pragma: keep
 #  endif
 #  define STDEXEC_NO_STDCPP_COROUTINES() 0
+// NOLINTNEXTLINE(bugprone-std-namespace-modification)
 namespace STDEXEC::__std
 {
   // NOLINTBEGIN(misc-unused-alias-decls)
@@ -345,11 +377,14 @@ namespace STDEXEC::__std
 #define STDEXEC_ATTRIBUTE_CASE_DEFAULT(...)              [[__VA_ARGS__]]
 
 // [[no_unique_address]]
-#if (STDEXEC_NVHPC() && STDEXEC_NVHPC_VERSION < 2305)                                              \
-  || (STDEXEC_MSVC() && STDEXEC_MSVC_VERSION < 1943)                                               \
+// MSVCBUG https://developercommunity.visualstudio.com/t/Incorrect-codegen-when-using-msvc::no_/10452874
+// [[msvc::no_unique_address]] still miscompiles on current MSVC, overrunning stack objects
+// and corrupting data (see https://github.com/NVIDIA/stdexec/issues/2099), so it is disabled
+// for all MSVC versions until a fixed compiler can be gated on.
+#if (STDEXEC_NVHPC() && STDEXEC_NVHPC_VERSION < 2305) || STDEXEC_MSVC()                            \
   || (STDEXEC_CLANG_CL() && STDEXEC_CLANG_VERSION < 1801)
 #  define STDEXEC_ATTRIBUTE_CASE_NO_UNIQUE_ADDRESS
-#elif STDEXEC_CLANG_CL() || STDEXEC_MSVC()
+#elif STDEXEC_CLANG_CL()
 #  define STDEXEC_ATTRIBUTE_CASE_NO_UNIQUE_ADDRESS       [[msvc::no_unique_address]]
 #else
 #  define STDEXEC_ATTRIBUTE_CASE_NO_UNIQUE_ADDRESS       [[no_unique_address]]
@@ -422,9 +457,30 @@ namespace STDEXEC::__std
 
 ////////////////////////////////////////////////////////////////////////////////
 // warning push/pop portability macros
+#if STDEXEC_CLANG() || STDEXEC_GCC()
+#  define STDEXEC_PRAGMA_PUSH_GNU_()                                                               \
+    STDEXEC_PRAGMA(GCC diagnostic push)                                                            \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wpragmas")                                                         \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-pragmas")                                                 \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-warning-option")                                          \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-attributes")                                              \
+    STDEXEC_PRAGMA_IGNORE_GNU("-Wattributes")
+#  define STDEXEC_PRAGMA_POP_GNU_()      STDEXEC_PRAGMA(GCC diagnostic pop)
+#  define STDEXEC_PRAGMA_IGNORE_GNU(...) STDEXEC_PRAGMA(GCC diagnostic ignored __VA_ARGS__)
+#else
+#  define STDEXEC_PRAGMA_PUSH_GNU_()
+#  define STDEXEC_PRAGMA_POP_GNU_()
+#endif
+
 #if STDEXEC_NVCC()
-#  define STDEXEC_PRAGMA_PUSH()          STDEXEC_PRAGMA(nv_diagnostic push)
-#  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA(nv_diagnostic pop)
+// nvcc's front end and its host compiler each warn about the code, so tell both. (nvcc
+// passes the GCC pragmas on to the host compiler.)
+#  define STDEXEC_PRAGMA_PUSH()                                                                    \
+    STDEXEC_PRAGMA(nv_diagnostic push)                                                             \
+    STDEXEC_PRAGMA_IGNORE_EDG(invalid_error_number)                                                \
+    STDEXEC_PRAGMA_IGNORE_EDG(invalid_error_tag)                                                   \
+    STDEXEC_PRAGMA_PUSH_GNU_()
+#  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA_POP_GNU_() STDEXEC_PRAGMA(nv_diagnostic pop)
 #  define STDEXEC_PRAGMA_IGNORE_EDG(...) STDEXEC_PRAGMA(nv_diag_suppress __VA_ARGS__)
 #elif STDEXEC_EDG()
 #  define STDEXEC_PRAGMA_PUSH()                                                                    \
@@ -434,15 +490,8 @@ namespace STDEXEC::__std
 #  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA(diagnostic pop)
 #  define STDEXEC_PRAGMA_IGNORE_EDG(...) STDEXEC_PRAGMA(diag_suppress __VA_ARGS__)
 #elif STDEXEC_CLANG() || STDEXEC_GCC()
-#  define STDEXEC_PRAGMA_PUSH()                                                                    \
-    STDEXEC_PRAGMA(GCC diagnostic push)                                                            \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wpragmas")                                                         \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-pragmas")                                                 \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-warning-option")                                          \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wunknown-attributes")                                              \
-    STDEXEC_PRAGMA_IGNORE_GNU("-Wattributes")
-#  define STDEXEC_PRAGMA_POP()           STDEXEC_PRAGMA(GCC diagnostic pop)
-#  define STDEXEC_PRAGMA_IGNORE_GNU(...) STDEXEC_PRAGMA(GCC diagnostic ignored __VA_ARGS__)
+#  define STDEXEC_PRAGMA_PUSH() STDEXEC_PRAGMA_PUSH_GNU_()
+#  define STDEXEC_PRAGMA_POP()  STDEXEC_PRAGMA_POP_GNU_()
 #elif STDEXEC_MSVC()
 #  define STDEXEC_PRAGMA_PUSH()           STDEXEC_PRAGMA(warning(push))
 #  define STDEXEC_PRAGMA_POP()            STDEXEC_PRAGMA(warning(pop))
@@ -572,6 +621,7 @@ namespace STDEXEC
 
 #  define STDEXEC_REMOVE_REFERENCE(...) STDEXEC::__unref_t<__VA_ARGS__>
 #elif STDEXEC_HAS_BUILTIN(__remove_reference_t)
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   template <class _Ty>
@@ -583,6 +633,7 @@ namespace STDEXEC
 #  define STDEXEC_REMOVE_REFERENCE(...) ::std::remove_reference_t<__VA_ARGS__>
 #endif
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   template <class _Ap, class _Bp>
@@ -613,6 +664,11 @@ namespace STDEXEC
 // BUG (gcc#98995): copy elision fails when initializing a [[no_unique_address]]
 // field from a function returning an object of class type by value. See:
 // https://gcc.gnu.org/bugzilla/show_bug.cgi?id=98995
+#  define STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
+#elif STDEXEC_APPLE_CLANG()
+// AppleClang (21, at least) miscompiles optimized builds as Clang 15-18 does: a
+// [[no_unique_address]] member initialized from a function call clobbers the member it
+// overlaps.
 #  define STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
 #elif STDEXEC_CLANG() && (__clang_major__ >= 15 && __clang_major__ < 19)
 // See https://github.com/llvm/llvm-project/issues/93563
@@ -738,25 +794,27 @@ namespace STDEXEC
 #  define STDEXEC_NO_STDCPP_EXCEPTIONS() (__EXCEPTIONS == 0)
 #endif
 
-// BUGBUG fix support for constexpr exceptions
-#define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 1
-
-// #if defined(__cpp_constexpr_exceptions) && __cpp_constexpr_exceptions >= 202411L
-// #  if !STDEXEC_NO_STDCPP_EXCEPTIONS()
-// // https://wg21.link/p3068
-// #    define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 0
-// #  else
-// #    define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 1
-// #  endif
-// #else
-// #  define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 1
-// #endif
-
-// We need to treat host and device separately
-#if STDEXEC_CUDA_COMPILATION() && defined(__CUDA_ARCH__) && !STDEXEC_NVHPC()
-#  define STDEXEC_GLOBAL_CONSTANT STDEXEC_ATTRIBUTE(device) constexpr
+#if defined(__cpp_constexpr_exceptions) && __cpp_constexpr_exceptions >= 202411L
+#  if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+// https://wg21.link/p3068
+#    define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 0
+#  else
+#    define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 1
+#  endif
 #else
-#  define STDEXEC_GLOBAL_CONSTANT inline constexpr
+#  define STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS() 1
+#endif
+
+// We need to treat host and device separately. With nvcc, a namespace-scope object
+// that device code uses at run time (e.g., a CPO like `get_env`) must be a __device__
+// variable in the device compilation. Forward declarations of such objects are written
+// `extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT T const x;`.
+#if STDEXEC_CUDA_COMPILATION() && defined(__CUDA_ARCH__) && !STDEXEC_NVHPC()
+#  define STDEXEC_GLOBAL_CONSTANT          STDEXEC_ATTRIBUTE(device) constexpr
+#  define STDEXEC_FWD_DECL_GLOBAL_CONSTANT STDEXEC_ATTRIBUTE(device)
+#else
+#  define STDEXEC_GLOBAL_CONSTANT          inline constexpr
+#  define STDEXEC_FWD_DECL_GLOBAL_CONSTANT STDEXEC_FWD_DECL_INLINE
 #endif
 
 #if STDEXEC_CUDA_COMPILATION() || __has_include(<cuda_runtime_api.h>)
@@ -821,11 +879,12 @@ namespace STDEXEC
 // clang-format on
 
 #if !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   // Used by the STDEXEC_CATCH macro to provide a stub initialization of the
   // exception object.
-  inline constexpr struct __catch_any_lvalue_t
+  STDEXEC_GLOBAL_CONSTANT struct __catch_any_lvalue_t
   {
     template <class _Tp>
     STDEXEC_ATTRIBUTE(host, device)
@@ -864,6 +923,7 @@ namespace STDEXEC
   } while (false)
 #endif
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   struct __assertion_failure
@@ -872,6 +932,7 @@ namespace STDEXEC
   STDEXEC_ATTRIBUTE(noreturn, host, device)
   inline void __throw_assertion_failure()
   {
+    // NOLINTNEXTLINE(bugprone-std-exception-baseclass)
     STDEXEC_THROW(__assertion_failure{});
   }
 }  // namespace STDEXEC
@@ -882,7 +943,7 @@ namespace STDEXEC
 ///
 /// @code
 /// template <__std::same_as<self_t> Self, class Receiver>
-/// STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this Self&& self, Receiver rcvr) {
+/// auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this Self&& self, Receiver rcvr) {
 ///   return ...;
 /// }
 /// STDEXEC_EXPLICIT_THIS_END(connect)
@@ -907,16 +968,12 @@ namespace STDEXEC
                                   _NAME))
 
 #  define STDEXEC_EXPLICIT_THIS_EAT_this
-#  define STDEXEC_EXPLICIT_THIS_MANGLE_auto auto STDEXEC_EXPLICIT_THIS_MANGLE STDEXEC_PP_LPAREN()
-#  define STDEXEC_EXPLICIT_THIS_MANGLE_void void STDEXEC_EXPLICIT_THIS_MANGLE STDEXEC_PP_LPAREN()
-#  define STDEXEC_EXPLICIT_THIS_MANGLE_bool bool STDEXEC_EXPLICIT_THIS_MANGLE STDEXEC_PP_LPAREN()
 
 #  define STDEXEC_EXPLICIT_THIS_ARGS(...)                                                       \
-    STDEXEC_PP_CAT(STDEXEC_EXPLICIT_THIS_EAT_, __VA_ARGS__) STDEXEC_PP_RPAREN()
+    (STDEXEC_PP_CAT(STDEXEC_EXPLICIT_THIS_EAT_, __VA_ARGS__))
 
 #  define STDEXEC_EXPLICIT_THIS_BEGIN(...)                                                      \
-    static STDEXEC_PP_EXPAND(STDEXEC_PP_CAT(STDEXEC_EXPLICIT_THIS_MANGLE_, __VA_ARGS__)         \
-                             STDEXEC_PP_RPAREN()) STDEXEC_PP_LPAREN() STDEXEC_EXPLICIT_THIS_ARGS
+    static STDEXEC_EXPLICIT_THIS_MANGLE(__VA_ARGS__) STDEXEC_EXPLICIT_THIS_ARGS
 
 #  define STDEXEC_EXPLICIT_THIS_END(_NAME)                                                      \
     template <class... _Ts>                                                                     \
@@ -943,7 +1000,8 @@ namespace STDEXEC
 #endif  // STDEXEC_NO_STDCPP_EXPLICIT_THIS_PARAMETER()
 
 ////////////////////////////////////////////////////////////////////////////////
-#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION() && !defined(STDEXEC_CLANG_TIDY_INVOKED)
+#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION() && !STDEXEC_NVCC()                               \
+  && !defined(STDEXEC_CLANG_TIDY_INVOKED)
 #  define STDEXEC_HAS_HOST_DEVICE_OVERLOADS() 1
 #else
 #  define STDEXEC_HAS_HOST_DEVICE_OVERLOADS() 0
@@ -1003,6 +1061,7 @@ namespace STDEXEC
 #define STDEXEC_MODULE_EXPORT_AUTHORING STDEXEC_MODULE_EXPORT
 
 #if !STDEXEC_USE_MODULES()
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   namespace parallel_scheduler_replacement

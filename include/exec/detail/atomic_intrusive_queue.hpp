@@ -20,6 +20,8 @@
 
 #include "../../stdexec/__detail/__atomic.hpp"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   template <auto _NextPtr>
@@ -65,6 +67,11 @@ namespace experimental::execution
 
     void prepend(STDEXEC::__intrusive_queue<_NextPtr> queue) noexcept
     {
+      if (queue.empty())
+      {
+        return;
+      }
+
       __node_pointer __new_head = queue.front();
       __node_pointer __tail     = queue.back();
       __node_pointer __old_head = __head_.load(STDEXEC::__std::memory_order_relaxed);
@@ -105,3 +112,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

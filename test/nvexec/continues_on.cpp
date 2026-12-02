@@ -6,8 +6,12 @@
 
 #include <memory_resource>
 #include <new>
+#include <optional>
+#include <tuple>
 
-namespace
+// Not an anonymous namespace: TEST_CASE adds one, and nvcc can't compile kernels
+// that use a type from an anonymous namespace nested in another.
+namespace nvexec_continues_on_test
 {
   class pinned_memory_resource_t : public std::pmr::memory_resource
   {
@@ -234,4 +238,180 @@ namespace
     REQUIRE_THROWS(STDEXEC::sync_wait(std::move(sndr)));
     REQUIRE(destructions.all_set_once());
   }
-}  // namespace
+
+  template <bool DestroySourceFirst>
+  auto continue_on_other_context() -> int
+  {
+    std::optional<nvexec::stream_context> first{std::in_place};
+    std::optional<nvexec::stream_context> second{std::in_place};
+    nvexec::stream_context&               src = DestroySourceFirst ? *first : *second;
+    nvexec::stream_context&               dst = DestroySourceFirst ? *second : *first;
+
+    auto sndr = STDEXEC::schedule(src.get_scheduler())
+              | STDEXEC::then([] __host__ __device__() -> int
+                              { return nvexec::is_on_gpu() ? 1 : 0; })
+              | STDEXEC::continues_on(dst.get_scheduler())
+              | STDEXEC::then([] __host__ __device__(int val) -> int
+                              { return nvexec::is_on_gpu() && val == 1 ? 2 : 0; });
+
+    auto [result] = STDEXEC::sync_wait(std::move(sndr)).value();
+
+    first.reset();
+    second.reset();
+    return result;
+  }
+
+  TEST_CASE("continues_on between two stream contexts", "[cuda][stream][adaptors][continues_on]")
+  {
+    SECTION("source context destroyed first")
+    {
+      REQUIRE(continue_on_other_context<true>() == 2);
+    }
+
+    SECTION("destination context destroyed first")
+    {
+      REQUIRE(continue_on_other_context<false>() == 2);
+    }
+  }
+
+  TEST_CASE("continues_on between two stream contexts without values",
+            "[cuda][stream][adaptors][continues_on]")
+  {
+    bool on_gpu = false;
+    {
+      nvexec::stream_context src;
+      nvexec::stream_context dst;
+
+      auto sndr = STDEXEC::schedule(src.get_scheduler())
+                | STDEXEC::continues_on(dst.get_scheduler())
+                | STDEXEC::then([] __host__ __device__() -> bool { return nvexec::is_on_gpu(); });
+
+      on_gpu = std::get<0>(STDEXEC::sync_wait(std::move(sndr)).value());
+    }
+    REQUIRE(on_gpu);
+  }
+
+  // Records the stream each step ran on, readable from host and device.
+  struct stream_record
+  {
+    cudaStream_t* streams{};
+
+    stream_record()
+    {
+      STDEXEC_TRY_CUDA_API(cudaMallocManaged(&streams, 2 * sizeof(cudaStream_t)));
+      streams[0] = nullptr;
+      streams[1] = nullptr;
+    }
+
+    stream_record(stream_record const &)                    = delete;
+    auto operator=(stream_record const &) -> stream_record& = delete;
+
+    ~stream_record()
+    {
+      STDEXEC_ASSERT_CUDA_API(cudaFree(streams));
+    }
+  };
+
+  template <class FirstSched, class SecondSched>
+  void record_streams_across(FirstSched first, SecondSched second, cudaStream_t* streams)
+  {
+    auto sndr = STDEXEC::starts_on(first, nvexec::get_stream())
+              | STDEXEC::then([streams] __host__ __device__(cudaStream_t stream)
+                              { streams[0] = stream; })
+              | STDEXEC::continues_on(second)
+              | STDEXEC::let_value([] __host__ __device__() { return nvexec::get_stream(); })
+              // proclaim that value completions will happen on the specified scheduler:
+              | exec::write_attrs(
+                  STDEXEC::prop{STDEXEC::get_completion_scheduler<STDEXEC::set_value_t>, second})
+              | STDEXEC::then([streams] __host__ __device__(cudaStream_t stream)
+                              { streams[1] = stream; });
+
+    STDEXEC::sync_wait(std::move(sndr));
+  }
+
+  TEST_CASE("continues_on between two stream contexts switches streams",
+            "[cuda][stream][adaptors][continues_on]")
+  {
+    nvexec::stream_context ctx_0;
+    nvexec::stream_context ctx_1;
+    stream_record          record;
+
+    record_streams_across(ctx_0.get_scheduler(), ctx_1.get_scheduler(), record.streams);
+
+    REQUIRE(record.streams[0] != nullptr);
+    REQUIRE(record.streams[1] != nullptr);
+    CHECK(record.streams[0] != record.streams[1]);
+  }
+
+  TEST_CASE("continues_on within one stream context keeps the stream",
+            "[cuda][stream][adaptors][continues_on]")
+  {
+    nvexec::stream_context ctx;
+    stream_record          record;
+
+    record_streams_across(ctx.get_scheduler(), ctx.get_scheduler(), record.streams);
+
+    REQUIRE(record.streams[0] != nullptr);
+    CHECK(record.streams[0] == record.streams[1]);
+  }
+
+  TEST_CASE("continues_on to another priority switches streams",
+            "[cuda][stream][adaptors][continues_on]")
+  {
+    int least{};
+    int greatest{};
+    STDEXEC_TRY_CUDA_API(cudaDeviceGetStreamPriorityRange(&least, &greatest));
+    if (least == greatest)
+    {
+      SKIP("the device has a single stream priority");
+    }
+
+    nvexec::stream_context ctx;
+    stream_record          record;
+
+    record_streams_across(ctx.get_scheduler(nvexec::stream_priority::low),
+                          ctx.get_scheduler(nvexec::stream_priority::high),
+                          record.streams);
+
+    REQUIRE(record.streams[0] != nullptr);
+    REQUIRE(record.streams[1] != nullptr);
+    CHECK(record.streams[0] != record.streams[1]);
+
+    int first{};
+    int second{};
+    STDEXEC_TRY_CUDA_API(cudaStreamGetPriority(record.streams[0], &first));
+    STDEXEC_TRY_CUDA_API(cudaStreamGetPriority(record.streams[1], &second));
+    CHECK(first == least);
+    CHECK(second == greatest);
+  }
+
+  TEST_CASE("continues_on between two stream contexts waits for the earlier work",
+            "[cuda][stream][adaptors][continues_on]")
+  {
+    nvexec::stream_context ctx_0;
+    nvexec::stream_context ctx_1;
+
+    int* data{};
+    STDEXEC_TRY_CUDA_API(cudaMallocManaged(&data, sizeof(int)));
+    *data = 0;
+
+    // The first step is slow, so the second one would read 0 if it did not wait.
+    auto sndr = STDEXEC::schedule(ctx_0.get_scheduler())
+              | STDEXEC::then(
+                  [data] __host__ __device__()
+                  {
+                    int volatile spin = 0;
+                    for (int i = 0; i < (1 << 24); ++i)
+                    {
+                      spin = spin + 1;
+                    }
+                    *data = 42;
+                  })
+              | STDEXEC::continues_on(ctx_1.get_scheduler())
+              | STDEXEC::then([data] __host__ __device__() { return *data; });
+
+    auto [result] = STDEXEC::sync_wait(std::move(sndr)).value();
+    STDEXEC_ASSERT_CUDA_API(cudaFree(data));
+    CHECK(result == 42);
+  }
+}  // namespace nvexec_continues_on_test

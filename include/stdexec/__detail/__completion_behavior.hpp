@@ -37,6 +37,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -133,11 +134,17 @@ namespace STDEXEC
     struct __common_t
     {
       template <__behavior... _CSs>
-        requires(sizeof...(_CSs) > 0)
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
       constexpr auto operator()(__constant_t<_CSs>... __cbs) const noexcept
       {
-        return (__cbs | ...);
+        if constexpr (sizeof...(_CSs) == 0)
+        {
+          return __completion_behavior::__unknown;
+        }
+        else
+        {
+          return (__cbs | ...);
+        }
       }
     };
 
@@ -215,6 +222,7 @@ namespace STDEXEC
   concept __completes_inline = (__completion_behavior_of_v<_Tag, _Attrs, _Env...>.value
                                 == __completion_behavior::__inline_completion);
 
+  STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Tag, class _Attrs, class... _Env>
   concept __completes_where_it_starts = __completion_behavior::__is_affine(
     __completion_behavior_of_v<_Tag, _Attrs, _Env...>);

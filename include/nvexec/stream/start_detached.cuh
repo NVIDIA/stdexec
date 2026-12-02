@@ -27,6 +27,8 @@
 
 #include "common.cuh"
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution::_strm
 {
   namespace _start_detached
@@ -144,7 +146,7 @@ namespace nv::execution::_strm
       STDEXEC_ATTRIBUTE(no_unique_address)
       Env env_;
       STDEXEC_ATTRIBUTE(no_unique_address)
-      submit_result<CvSender, receiver<CvSender, Env>> op_data_;
+      __submit_result<CvSender, receiver<CvSender, Env>> op_data_;
     };
 
     template <class CvSender, class Env>
@@ -169,8 +171,7 @@ namespace nv::execution::_strm
       {
         // If submit(sndr, rcvr) returns void, then no state needs to be kept alive
         // for the operation. We can just call submit and return.
-        STDEXEC::__submit::__submit(static_cast<CvSender&&>(sndr),
-                                    _start_detached::submit_receiver{});
+        STDEXEC::__submit(static_cast<CvSender&&>(sndr), _start_detached::submit_receiver{});
       }
       else
 #endif
@@ -207,3 +208,5 @@ namespace nv::execution::_strm
 }  // namespace nv::execution::_strm
 
 namespace nvexec = nv::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

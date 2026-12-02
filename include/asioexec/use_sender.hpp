@@ -30,6 +30,8 @@
 
 #include "../exec/asio/use_sender.hpp"  // IWYU pragma: export
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace asioexec
 {
   using use_sender_t [[deprecated("asioexec::use_sender_t is deprecated. Please use "
@@ -41,3 +43,5 @@ namespace asioexec
                                                         "instead.")]]
   = exec::asio::use_sender;
 }  // namespace asioexec
+
+#include "../stdexec/__detail/__epilogue.hpp"

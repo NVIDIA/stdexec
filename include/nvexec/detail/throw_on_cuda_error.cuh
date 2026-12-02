@@ -25,6 +25,8 @@
 
 #include <cuda_runtime_api.h>
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace nv::execution::detail
 {
   struct _msg_storage
@@ -107,3 +109,5 @@ namespace nv::execution::detail
 }  // namespace nv::execution::detail
 
 namespace nvexec = nv::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

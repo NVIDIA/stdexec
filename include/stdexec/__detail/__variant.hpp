@@ -25,6 +25,7 @@ import stdexec;
 
 #  include "__meta.hpp"
 #  include "__scope.hpp"
+#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
 #  include "__utility.hpp"
 
@@ -46,6 +47,7 @@ import stdexec;
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
 #  if STDEXEC_NVHPC()
@@ -75,7 +77,7 @@ namespace STDEXEC
   };
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  inline constexpr __visit_t __visit{};
+  STDEXEC_GLOBAL_CONSTANT __visit_t __visit{};
 
   namespace __var
   {
@@ -99,7 +101,7 @@ namespace STDEXEC
 
     template <size_t _Ny, class _Result, class _Fn, class _Self, class... _Us>
     STDEXEC_ATTRIBUTE(host, device)
-    static constexpr auto __visit_alt(_Fn &&__fn, _Self &&__self, _Us &&...__us) -> _Result
+    constexpr auto __visit_alt(_Fn &&__fn, _Self &&__self, _Us &&...__us) -> _Result
     {
       return static_cast<_Fn &&>(__fn)(static_cast<_Us &&>(__us)...,
                                        __var::__get<_Ny>(static_cast<_Self &&>(__self)));
@@ -316,8 +318,8 @@ namespace STDEXEC
       template <class _Fn, class... _As>
       struct __emplace_from_fn
       {
-        _Fn                 &__fn_;
-        std::tuple<_As &...> __as_;
+        _Fn              &__fn_;
+        __tuple<_As &...> __as_;
 
         static constexpr bool __is_nothrow = __nothrow_callable<_Fn, _As...>;
 
@@ -325,7 +327,7 @@ namespace STDEXEC
         constexpr auto
         __call(std::index_sequence<_Size...>) const noexcept(__is_nothrow) -> decltype(auto)
         {
-          return static_cast<_Fn &&>(__fn_)(static_cast<_As &&>(std::get<_Size>(__as_))...);
+          return static_cast<_Fn &&>(__fn_)(static_cast<_As &&>(STDEXEC::__get<_Size>(__as_))...);
         }
 
         constexpr auto operator()() const noexcept(__is_nothrow) -> decltype(auto)

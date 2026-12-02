@@ -16,14 +16,16 @@
 #pragma once
 
 #include "../stdexec/__detail/__intrusive_queue.hpp"
-#include "../stdexec/__detail/__optional.hpp"
 #include "../stdexec/execution.hpp"
 #include "../stdexec/stop_token.hpp"
 #include "completion_signatures.hpp"
 #include "env.hpp"
+#include "stoppable_base.hpp"
 
 #include "../stdexec/__detail/__atomic.hpp"
 #include <mutex>
+
+#include "../stdexec/__detail/__prologue.hpp"
 
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_MSVC(4702)  // unreachable code
@@ -124,7 +126,7 @@ namespace experimental::execution
       template <__decays_to<__when_empty_sender> _Self, receiver _Receiver>
         requires sender_to<__copy_cvref_t<_Self, _Constrained>, _Receiver>
       [[nodiscard]]
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this _Self&& __self, _Receiver __rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _Receiver __rcvr)
         -> __when_empty_opstate_t<_Self, _Receiver>
       {
         return __when_empty_opstate_t<_Self, _Receiver>{__self.__scope_,
@@ -250,7 +252,7 @@ namespace experimental::execution
       template <__decays_to<__nest_sender> _Self, receiver _Receiver>
         requires sender_to<__copy_cvref_t<_Self, _Constrained>, __nest_receiver<_Receiver>>
       [[nodiscard]]
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this _Self&& __self, _Receiver __rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _Receiver __rcvr)
         -> __nest_opstate<_Constrained, _Receiver>
       {
         return __nest_opstate<_Constrained, _Receiver>{__self.__scope_,
@@ -279,16 +281,6 @@ namespace experimental::execution
       __future,
       __no_future,
       __deleted
-    };
-
-    struct __forward_stopped
-    {
-      inplace_stop_source* __stop_source_;
-
-      void operator()() noexcept
-      {
-        __stop_source_->request_stop();
-      }
     };
 
     struct __subscription : __immovable
@@ -366,19 +358,25 @@ namespace experimental::execution
       void (*__delete_)(_Ty*);
     };
 
+    // Forwards stop requests on the scope's token to __stop_source_.
     template <class _Completions, class _Env>
     struct __future_state_base
+      : private inplace_stoppable_base<__future_state_base<_Completions, _Env>>
     {
       constexpr __future_state_base(_Env __env, __impl const * __scope)
-        : __forward_scope_{std::in_place,
-                           __scope->__stop_source_.get_token(),
-                           __forward_stopped{&__stop_source_}}
-        , __env_(make_env(static_cast<_Env&&>(__env),
+        : __env_(make_env(static_cast<_Env&&>(__env),
                           STDEXEC::prop{get_stop_token, __scope->__stop_source_.get_token()}))
-      {}
+      {
+        // Not in the initializer list: if the scope has already been stopped,
+        // this calls on_stop_requested(), which needs __stop_source_.
+        this->register_stoppable(__scope->__stop_source_.get_token());
+      }
 
       ~__future_state_base()
       {
+        // The base is destroyed after __stop_source_, so stop forwarding first.
+        this->deregister_stoppable();
+
         [[maybe_unused]]
         std::unique_lock __guard{__mutex_};
         if (__step_ == __future_step::__created)
@@ -404,14 +402,25 @@ namespace experimental::execution
         STDEXEC_ASSERT(actual == __from);
       }
 
-      inplace_stop_source                                           __stop_source_;
-      STDEXEC::__optional<inplace_stop_callback<__forward_stopped>> __forward_scope_;
-      std::mutex                                                    __mutex_;
-      __future_step __step_ = __future_step::__created;
+      void __stop_forwarding_scope_() noexcept
+      {
+        this->deregister_stoppable();
+      }
+
+      void on_stop_requested() noexcept
+      {
+        __stop_source_.request_stop();
+      }
+
+      inplace_stop_source __stop_source_;
+      std::mutex          __mutex_;
+      __future_step       __step_ = __future_step::__created;
       std::unique_ptr<__future_state_base, __dynamic_delete<__future_state_base>> __no_future_;
       __completions_as_variant_t<_Completions>                                    __data_;
       __intrusive_queue<&__subscription::__next_>                                 __subscribers_;
       __env_t<_Env>                                                               __env_;
+
+      friend inplace_stoppable_base<__future_state_base>;
     };
 
     template <class _Completions, class _Env>
@@ -423,7 +432,7 @@ namespace experimental::execution
       {
         auto& __state             = *__state_;
         auto  __local_subscribers = std::move(__state.__subscribers_);
-        __state.__forward_scope_.reset();
+        __state.__stop_forwarding_scope_();
         if (__state.__no_future_.get() != nullptr)
         {
           // nobody is waiting for the results
@@ -523,24 +532,33 @@ namespace experimental::execution
       }
 
       STDEXEC_ATTRIBUTE(no_unique_address)
-      submit_result<_Sender, __future_receiver_t<_Sender, _Env>> __op_{};
+      __submit_result<_Sender, __future_receiver_t<_Sender, _Env>> __op_{};
     };
 
     // __future_opstate is defined after __future_state because it accesses the
     // latter's members, and its member functions are only instantiated where
     // __future::connect is instantiated, which is below.
     template <class _Sender, class _Env, class _Receiver>
-    struct __future_opstate : __subscription
+    struct __future_opstate
+      : __subscription
+      , private stoppable_base_for_t<stop_token_of_t<env_of_t<_Receiver>>,
+                                     __future_opstate<_Sender, _Env, _Receiver>>
     {
      private:
-      using __forward_consumer_t =
-        stop_callback_for_t<stop_token_of_t<env_of_t<_Receiver>>, __forward_stopped>;
+      using __stop_base_t =
+        stoppable_base_for_t<stop_token_of_t<env_of_t<_Receiver>>, __future_opstate>;
+      friend __stop_base_t;
+
+      void on_stop_requested() noexcept
+      {
+        __state_->__stop_source_.request_stop();
+      }
 
       constexpr void __complete_() noexcept
       {
         STDEXEC_TRY
         {
-          __forward_consumer_.reset();
+          this->deregister_stoppable();
           auto __state = std::move(__state_);
           STDEXEC_ASSERT(__state != nullptr);
           std::unique_lock __guard{__state->__mutex_};
@@ -589,8 +607,6 @@ namespace experimental::execution
 
       STDEXEC_ATTRIBUTE(no_unique_address) _Receiver __rcvr_;
       std::unique_ptr<__future_state<_Sender, _Env>> __state_;
-      STDEXEC_ATTRIBUTE(no_unique_address)
-      STDEXEC::__optional<__forward_consumer_t> __forward_consumer_;
 
      public:
       template <class _Receiver2>
@@ -601,13 +617,14 @@ namespace experimental::execution
                          { static_cast<__future_opstate*>(__self)->__complete_(); }}
         , __rcvr_(static_cast<_Receiver2&&>(__rcvr))
         , __state_(std::move(__state))
-        , __forward_consumer_(std::in_place,
-                              get_stop_token(get_env(__rcvr_)),
-                              __forward_stopped{&__state_->__stop_source_})
-      {}
+      {
+        this->register_stoppable(get_stop_token(get_env(__rcvr_)));
+      }
 
       constexpr ~__future_opstate() noexcept
       {
+        // on_stop_requested() uses __state_, which is moved below.
+        this->deregister_stoppable();
         if (__state_ != nullptr)
         {
           auto             __raw_state = __state_.get();
@@ -659,8 +676,18 @@ namespace experimental::execution
      public:
       using sender_concept = STDEXEC::sender_tag;
 
-      __future(__future&&)                    = default;
-      auto operator=(__future&&) -> __future& = default;
+      __future(__future&&) = default;
+      auto operator=(__future&& __other) noexcept -> __future&
+      {
+        if (this != &__other)
+        {
+          // Apply the existing destructor's pending-state ownership transfer
+          // to the old future instead of deleting its unique_ptr directly.
+          __future __old{std::move(*this)};
+          __state_ = std::move(__other.__state_);
+        }
+        return *this;
+      }
 
       ~__future() noexcept
       {
@@ -682,7 +709,7 @@ namespace experimental::execution
       }
 
       template <__decays_to<__future> _Self, receiver _Receiver>
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this _Self&& __self, _Receiver __rcvr)
+      auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _Receiver __rcvr)
         -> __future_opstate_t<_Receiver>
       {
         return __future_opstate_t<_Receiver>{static_cast<_Receiver&&>(__rcvr),
@@ -805,7 +832,7 @@ namespace experimental::execution
       }
 
       STDEXEC_ATTRIBUTE(no_unique_address)
-      submit_result<_Sender, __spawn_receiver<_Env>> __data_;
+      __submit_result<_Sender, __spawn_receiver<_Env>> __data_;
     };
 
     ////////////////////////////////////////////////////////////////////////////
@@ -893,3 +920,5 @@ namespace experimental::execution
 namespace exec = experimental::execution;
 
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

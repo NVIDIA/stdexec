@@ -36,6 +36,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   // [exec.queries.queryable]
@@ -65,13 +66,15 @@ namespace STDEXEC
   using __query_result_t = decltype(__declval<_Env const &>().query(__declval<_Qy const &>(),
                                                                     __declval<_Args>()...));
 
-  inline constexpr __none_such __no_default{};
+  STDEXEC_GLOBAL_CONSTANT __none_such __no_default{};
 
   template <class _Query, class _Env, class... _Args>
   concept __has_validation = requires { _Query::template __validate<_Env, _Args...>(); };
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  template <class _Query, auto _Default = __no_default, class _Transform = __q1<__midentity>>
+  template <class _Query,
+            auto _Default    = __no_default,
+            class _Transform = __q1<__midentity>>
   struct __query  // NOLINT(bugprone-crtp-constructor-accessibility)
     : __query<_Query, __no_default, _Transform>
   {
@@ -163,7 +166,7 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   };
 
-  inline constexpr forwarding_query_t forwarding_query{};
+  STDEXEC_GLOBAL_CONSTANT forwarding_query_t forwarding_query{};
 STDEXEC_P2300_NAMESPACE_END()
 
 #  include "__epilogue.hpp"

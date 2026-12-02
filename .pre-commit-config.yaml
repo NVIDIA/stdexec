@@ -1,0 +1,19 @@
+# Formats the code with clang-format. Besides running locally
+# (`pre-commit run --all-files`), this is what pre-commit.ci runs on pull
+# requests. When it fails, comment or label a pull request "pre-commit.ci
+# autofix" and the bot pushes a commit that applies the formatting.
+ci:
+  autofix_commit_msg: |
+    [pre-commit.ci] auto code formatting
+  # Fix only when asked, with the comment or label above.
+  autofix_prs: false
+  autoupdate_commit_msg: "[pre-commit.ci] pre-commit autoupdate"
+  autoupdate_schedule: quarterly
+
+repos:
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    # Keep in step with the clang-format in the image of .github/workflows/style.yml.
+    rev: v21.1.5
+    hooks:
+      - id: clang-format
+        types_or: [c, c++, cuda]

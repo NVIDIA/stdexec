@@ -26,6 +26,9 @@ import std;
 #  include <chrono>
 #  include <memory>
 #  include <optional>
+#  if __has_include(<stop_token>)
+#    include <stop_token>
+#  endif
 #  include <thread>
 #  include <type_traits>
 #endif
@@ -44,6 +47,20 @@ namespace
                                   on_stop_request>);
   }
 
+  struct pointer_on_stop_request
+  {
+    int* ptr;
+
+    void operator()() && noexcept {}
+  };
+
+  TEST_CASE("inplace_stop_callback adds at most four pointers to its callback", "[stop_token]")
+  {
+    // The list links share storage with the state used while the callback runs.
+    STATIC_REQUIRE(sizeof(::STDEXEC::inplace_stop_callback<pointer_on_stop_request>)
+                   <= sizeof(pointer_on_stop_request) + 4 * sizeof(void*));
+  }
+
   TEST_CASE("(un)stoppable_token correctly categorizes various standard stop token types",
             "[concepts]")
   {
@@ -60,6 +77,45 @@ namespace
     STATIC_REQUIRE(std::is_same_v<::STDEXEC::stop_callback_for_t<std::stop_token, on_stop_request>,
                                   std::stop_callback<on_stop_request>>);
 #endif
+  }
+
+  struct runtime_stop_possible_token
+  {
+    template <class Fun>
+    struct callback_type
+    {
+      template <class Init>
+      explicit callback_type(runtime_stop_possible_token const &, Init&&) noexcept
+      {}
+    };
+
+    static auto stop_possible() noexcept -> bool
+    {
+      return false;
+    }
+
+    auto stop_requested() const noexcept -> bool
+    {
+      return false;
+    }
+
+    auto operator==(runtime_stop_possible_token const &) const noexcept -> bool = default;
+  };
+
+  struct constexpr_stop_possible_token : runtime_stop_possible_token
+  {
+    static constexpr auto stop_possible() noexcept -> bool
+    {
+      return true;
+    }
+  };
+
+  TEST_CASE("unstoppable_token requires a constant-false static stop_possible", "[concepts]")
+  {
+    STATIC_REQUIRE(::STDEXEC::stoppable_token<runtime_stop_possible_token>);
+    STATIC_REQUIRE(!::STDEXEC::unstoppable_token<runtime_stop_possible_token>);
+    STATIC_REQUIRE(::STDEXEC::stoppable_token<constexpr_stop_possible_token>);
+    STATIC_REQUIRE(!::STDEXEC::unstoppable_token<constexpr_stop_possible_token>);
   }
 
   TEST_CASE("inplace_stop_callback supports class template argument deduction", "[stop_token]")
@@ -100,6 +156,30 @@ namespace
     CHECK(state == nullptr);
   }
 
+  struct destroy_other_on_stop
+  {
+    std::optional<::STDEXEC::inplace_stop_callback<on_stop_request>>* other;
+
+    void operator()() noexcept
+    {
+      other->reset();
+    }
+  };
+
+  TEST_CASE("a stop callback can destroy a stop callback that already ran", "[stop_token]")
+  {
+    ::STDEXEC::inplace_stop_source                                         source;
+    std::optional<::STDEXEC::inplace_stop_callback<destroy_other_on_stop>> destroyer;
+    std::optional<::STDEXEC::inplace_stop_callback<on_stop_request>>       other;
+    // Callbacks run in reverse order of registration, so other has already run
+    // when destroyer destroys it.
+    destroyer.emplace(source.get_token(), destroy_other_on_stop{&other});
+    other.emplace(source.get_token(), on_stop_request{});
+
+    CHECK(source.request_stop());
+    CHECK(!other.has_value());
+  }
+
   struct slow_state;
 
   struct remove_and_sleep
@@ -132,13 +212,55 @@ namespace
   {
     std::atomic<bool> removed{false};
     auto              state = std::make_unique<slow_state>();
-    state->callback.emplace(state->source.get_token(), remove_and_sleep{state.get(), &removed});
+    state->callback.emplace(state->source.get_token(),
+                            remove_and_sleep{.state = state.get(), .removed = &removed});
 
     std::thread thread([source = &state->source] { source->request_stop(); });
     while (!removed.load())
       std::this_thread::yield();
 
     state.reset();  // request_stop() is still running on the other thread
+    thread.join();
+  }
+
+  struct wait_then_finish
+  {
+    std::atomic<bool>* started;
+    std::atomic<bool>* destroying;
+    bool*              finished;
+
+    void operator()() noexcept
+    {
+      started->store(true);
+      while (!destroying->load())
+        std::this_thread::yield();
+
+      // Give the main thread time to start waiting in ~inplace_stop_callback().
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      *finished = true;
+    }
+  };
+
+  TEST_CASE("inplace_stop_callback destructor waits for the callback to finish on another thread",
+            "[stop_token]")
+  {
+    std::atomic<bool>                                                 started{false};
+    std::atomic<bool>                                                 destroying{false};
+    bool                                                              finished = false;
+    ::STDEXEC::inplace_stop_source                                    source;
+    std::optional<::STDEXEC::inplace_stop_callback<wait_then_finish>> callback;
+    callback.emplace(source.get_token(),
+                     wait_then_finish{.started    = &started,
+                                      .destroying = &destroying,
+                                      .finished   = &finished});
+
+    std::thread thread([&source] { source.request_stop(); });
+    while (!started.load())
+      std::this_thread::yield();
+
+    destroying.store(true);
+    callback.reset();  // the callback is still running on the other thread
+    CHECK(finished);
     thread.join();
   }
 }  // namespace

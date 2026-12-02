@@ -26,7 +26,6 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
-#  include "__basic_sender.hpp"
 #  include "__completion_signatures_of.hpp"
 #  include "__continues_on.hpp"
 #  include "__diagnostics.hpp"
@@ -35,151 +34,297 @@ import stdexec;
 #  include "__meta.hpp"
 #  include "__schedulers.hpp"
 #  include "__sender_adaptor_closure.hpp"
+#  include "__sender_facade.hpp"
 #  include "__sender_introspection.hpp"
-#  include "__sender_ref.hpp"
 #  include "__starts_on.hpp"
 #  include "__utility.hpp"
+
+#  if !STDEXEC_USE_MODULES()
+#    include <cstddef>
+#    include <utility>  // for std::tuple_size and std::tuple_element
+#  endif
 
 #  include "__prologue.hpp"
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
   // [exec.on]
   struct _CANNOT_RESTORE_EXECUTION_CONTEXT_AFTER_ON_;
+  struct _ON_NEEDS_A_SENDER_OR_A_SENDER_ADAPTOR_CLOSURE_;
 
   namespace __on
   {
-    // If __is_root_env<_Env> is true, then this sender has no parent, so there
-    // is no need to restore the execution context. We can use the inline
-    // scheduler as the scheduler if __env does not have one.
-    template <class _Child, class _Env>
-    using __end_sched_t =
-      __if_c<__is_root_env<_Env>,
-             inline_scheduler,
-             __not_a_scheduler<_WHAT_(_CANNOT_RESTORE_EXECUTION_CONTEXT_AFTER_ON_),
-                               _WHY_(_THE_CURRENT_EXECUTION_ENVIRONMENT_DOESNT_HAVE_A_SCHEDULER_),
-                               _WHERE_(_IN_ALGORITHM_, on_t),
-                               _WITH_SENDER_<_Child>,
-                               _WITH_ENVIRONMENT_(_Env)>>;
+    // The error for `sndr | on(sch)`: `on` has no form that takes only a
+    // scheduler.
+    template <class _Scheduler>
+    using __scheduler_only_error_t =
+      __mexception<_WHAT_(_INVALID_EXPRESSION_),
+                   _WHERE_(_IN_ALGORITHM_, on_t),
+                   _WHY_(_ON_NEEDS_A_SENDER_OR_A_SENDER_ADAPTOR_CLOSURE_),
+                   _WITH_SCHEDULER_(_Scheduler)>;
 
-    // This transform_sender overload handles the case where `on` was called
-    // like `on(sch, sndr)`. In this case, we find the old scheduler by looking
-    // in the receiver's environment.
-    template <class _Scheduler, class _Child, class _Env>
-      requires scheduler<_Scheduler>
-    STDEXEC_ATTRIBUTE(always_inline)
-    constexpr auto __transform_sender(_Scheduler&& __new_sched,
-                                      _Child&&     __child,
-                                      _Env const & __env)
+    // Is the sender on(sndr, sch, clsur), rather than on(sch, sndr)? on(sch, sndr) keeps no
+    // data (see __sndr). (This matches the sender's template arguments, so that it does not
+    // need the sender to be complete.)
+    template <class _Sender>
+    inline constexpr bool __has_closure_v = false;
+
+    template <class _Tag, class _Data, class _Child>
+    inline constexpr bool __has_closure_v<__facade::__sender<_Tag, _Data, _Child>> =
+      !__same_as<_Data, __>;
+
+    // The sender that `on` runs on another scheduler: sndr, in both forms. (on(sch, sndr)
+    // keeps it in starts_on(sch, sndr).)
+    template <class _Sender>
+    struct __user_child
     {
-      auto __default_sched = __end_sched_t<_Child, _Env>();
-      auto __old_sched     = __with_default(get_start_scheduler, __default_sched)(__env);
+      using __t = __facade::__nth_child_of_t<_Sender, 0>;
+    };
 
-      return continues_on(starts_on(static_cast<_Scheduler&&>(__new_sched),
-                                    static_cast<_Child&&>(__child)),
-                          std::move(__old_sched));
+    template <class _Sender>
+      requires(!__has_closure_v<__decay_t<_Sender>>)
+    struct __user_child<_Sender>
+    {
+      using __t = __facade::__nth_child_of_t<__facade::__nth_child_of_t<_Sender, 0>, 0>;
+    };
+
+    template <class _Sender>
+    using __user_child_t = __user_child<_Sender>::__t;
+
+    // In a root environment, there is no need to restore the execution context, so if the
+    // environment does not say where to return to, `on` completes inline.
+    template <class _Env>
+    using __end_sched_t = __if_c<__is_root_env<_Env>, inline_scheduler, __not_a_scheduler<>>;
+
+    // The scheduler that `on` returns to: for on(sch, sndr), the start scheduler; for
+    // on(sndr, sch, clsur), the scheduler on which sndr completes.
+    template <class _Sender, class _Env>
+    STDEXEC_ATTRIBUTE(host, device)
+    constexpr auto __return_sched(_Sender const & __sndr, _Env const & __env) noexcept
+    {
+      if constexpr (__has_closure_v<_Sender>)
+      {
+        auto __get_sched = __with_default(get_completion_scheduler<set_value_t>,
+                                          __end_sched_t<_Env>());
+        return __get_sched(STDEXEC::get_env(__facade::__get_child<0>(__sndr)), __env);
+      }
+      else
+      {
+        return __with_default(get_start_scheduler, __end_sched_t<_Env>())(__env);
+      }
     }
 
-    // This transform_sender overload handles the case where `on` was called
-    // like `sndr | on(sch, clsur)` or `on(sndr, sch, clsur)`. In this case,
-    // __child is a predecessor sender, so the scheduler we want to restore is
-    // the completion scheduler of __child.
-    template <class _Data, class _Child, class _Env>
-      requires(!scheduler<_Data>)
-    STDEXEC_ATTRIBUTE(always_inline)
-    constexpr auto __transform_sender(_Data&& __data, _Child&& __child, _Env const & __env)
-    {
-      auto& [__new_sched, __clsur] = __data;
-      auto __default_sched         = __end_sched_t<_Child, _Env>();
-      auto __get_sched = __with_default(get_completion_scheduler<set_value_t>, __default_sched);
-      auto __old_sched = __get_sched(get_env(__child), __env);
+    template <class _Sender, class _Env>
+    using __return_sched_t = decltype(__on::__return_sched(__declval<_Sender const &>(),
+                                                           __declval<_Env const &>()));
 
+    template <class _Sender, class _Env>
+    inline constexpr bool __can_return_v =
+      __not_same_as<__return_sched_t<__decay_t<_Sender>, _Env>, __not_a_scheduler<>>;
+
+    // The sender that `on` is lowered to when the environment does not say where to return to
+    template <class _Sender, class _Env>
+    using __cannot_return_t = __not_a_sender<
+      _WHAT_(_CANNOT_RESTORE_EXECUTION_CONTEXT_AFTER_ON_),
+      _WHY_(__if_c<__has_closure_v<__decay_t<_Sender>>,
+                   _THE_PREDECESSOR_SENDER_DOES_NOT_KNOW_THE_SCHEDULER_ON_WHICH_IT_WILL_COMPLETE_,
+                   _THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_>),
+      _WHERE_(_IN_ALGORITHM_, on_t),
+      _WITH_SENDER_<__decay_t<__user_child_t<_Sender>>>,
+      _WITH_ENVIRONMENT_(_Env)>;
+
+    // on(sch, sndr) keeps the sender that it runs, starts_on(sch, sndr), so that `on` does
+    // not make it again when it is lowered, or when its attributes are asked for. Its
+    // structured bindings are those of the standard's on(sch, sndr): the tag, sch, and sndr,
+    // which are the parts of starts_on(sch, sndr) after its tag.
+    // (It has the template parameters of the facade sender that it is, so that it is taken
+    // apart the same way.)
+    template <class _Tag, class _Data, class _StartsOn>
+    struct __sndr : __facade::__sender<_Tag, _Data, _StartsOn>
+    {
+      template <std::size_t _Idx, class _Self>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __part(_Self&& __self) noexcept -> decltype(auto)
+      {
+        if constexpr (_Idx == 0)
+          return _Tag();
+        else
+          return STDEXEC::__get<_Idx>(__facade::__get_child<0>(static_cast<_Self&&>(__self)));
+      }
+
+      template <std::size_t _Idx>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      constexpr auto get() & noexcept -> decltype(auto)
+      {
+        return __sndr::__part<_Idx>(*this);
+      }
+
+      template <std::size_t _Idx>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      constexpr auto get() const & noexcept -> decltype(auto)
+      {
+        return __sndr::__part<_Idx>(*this);
+      }
+
+      template <std::size_t _Idx>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      constexpr auto get() && noexcept -> decltype(auto)
+      {
+        return __sndr::__part<_Idx>(static_cast<__sndr&&>(*this));
+      }
+    };
+
+    // `on` is lowered (see on_t::transform_sender) to the senders it is made of:
+    //   on(sch, sndr) to continues_on(starts_on(sch, sndr), orig_sch), and
+    //   on(sndr, sch, clsur) to continues_on(clsur(continues_on(sndr, sch)), orig_sch),
+    // where orig_sch is the scheduler that it returns to (see __return_sched).
+    template <class _StartsOn, class _Scheduler>
+    STDEXEC_ATTRIBUTE(host, device)
+    constexpr auto __lower(_StartsOn&& __starts_on, _Scheduler __orig_sch)
+    {
+      return continues_on(static_cast<_StartsOn&&>(__starts_on),
+                          static_cast<_Scheduler&&>(__orig_sch));
+    }
+
+    template <class _Data, class _Child, class _Scheduler>
+    STDEXEC_ATTRIBUTE(host, device)
+    constexpr auto __lower(_Data&& __data, _Child&& __child, _Scheduler __orig_sch)
+    {
+      auto& [__sch, __clsur] = __data;
       return continues_on(STDEXEC::__forward_like<_Data>(__clsur)(
                             continues_on(static_cast<_Child&&>(__child),
-                                         STDEXEC::__forward_like<_Data>(__new_sched))),
-                          std::move(__old_sched));
+                                         STDEXEC::__forward_like<_Data>(__sch))),
+                          static_cast<_Scheduler&&>(__orig_sch));
     }
 
+    // A stand-in for the sender that an `on` sender keeps, with that sender's completions
+    // and attributes, so that the sender that `on` is lowered to can be made, and asked for
+    // its attributes, without copying it (see __attrs). It is never connected. But the
+    // facade computes the types of the operations of the senders made from it, so it says
+    // what it would connect to.
     template <class _Child>
-    struct __attrs_base
+    struct __proxy
     {
-      template <__forwarding_query _Query, class... _Args>
-        requires(!__completion_query<_Query>)
-             && __queryable_with<env_of_t<_Child>, _Query, _Args...>
-      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto query(_Query __query, _Args&&... __args) const
-        noexcept(__nothrow_queryable_with<env_of_t<_Child>, _Query, _Args...>)
-          -> __query_result_t<env_of_t<_Child>, _Query, _Args...>
+      using sender_concept = sender_tag;
+
+      template <class _Self, class... _Env>
+      static consteval auto get_completion_signatures()
       {
-        return __query(STDEXEC::get_env(__child_), static_cast<_Args&&>(__args)...);
+        return STDEXEC::get_completion_signatures<_Child, _Env...>();
+      }
+
+      template <class _Receiver>
+      [[noreturn]] STDEXEC_ATTRIBUTE(host, device) auto connect(_Receiver) && noexcept
+        -> connect_result_t<_Child, _Receiver>
+      {
+        STDEXEC_TERMINATE();
+      }
+
+      [[nodiscard]]
+      STDEXEC_ATTRIBUTE(always_inline, host, device) constexpr auto get_env() const noexcept
+        -> env_of_t<_Child>
+      {
+        return STDEXEC::get_env(__child_);
       }
 
       _Child const & __child_;
     };
 
-    template <class _Child, class _Scheduler, class... _Closure>
-    struct __attrs;
+    template <class _Child>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __proxy(_Child const &) -> __proxy<_Child>;
 
-    template <class _Child, class _Scheduler, class _Closure>
-    struct __attrs<_Child, _Scheduler, _Closure> : __attrs_base<_Child>
+    // An `on` sender lowered in an environment, with a proxy for the sender that it keeps
+    template <class _Sender, class _Env>
+    STDEXEC_ATTRIBUTE(host, device)
+    constexpr auto __lower_proxy(_Sender const & __sndr, _Env const & __env)
     {
-      using __trnsfr_sndr_t  = __result_of<continues_on, __sender_proxy<_Child const>, _Scheduler>;
-      using __clsur_result_t = __call_result_t<_Closure const &, __trnsfr_sndr_t>;
-      template <class _Attrs, class _Env>
-      using __old_sched_t = __query_result_t<_Attrs, get_completion_scheduler_t<set_value_t>, _Env>;
-      template <class _Attrs, class _Env>
-      using __attrs_t = __trnsfr::__attrs<__old_sched_t<_Attrs, _Env>, __clsur_result_t>;
-      using __attrs_base<_Child>::query;
+      if constexpr (__has_closure_v<_Sender>)
+        return __on::__lower(__facade::__get_data(__sndr),
+                             __proxy{__facade::__get_child<0>(__sndr)},
+                             __on::__return_sched(__sndr, __env));
+      else
+        return __on::__lower(__proxy{__facade::__get_child<0>(__sndr)},
+                             __on::__return_sched(__sndr, __env));
+    }
 
-      explicit constexpr __attrs(_Child const &   __child,
-                                 _Scheduler       __sched,
-                                 _Closure const & __clsur)
-        : __attrs_base<_Child>{__child}
-        , __clsur_result_(__clsur(continues_on(__sender_proxy{__child}, std::move(__sched))))
-      {}
+    template <class _Sender, class _Env>
+    using __lowered_proxy_t = decltype(__on::__lower_proxy(__declval<_Sender const &>(),
+                                                           __declval<_Env const &>()));
 
-      template <class _Attrs = env_of_t<_Child>, class _Query, class _Env>
-        requires __completion_query<_Query>  //
-              && __queryable_with<_Attrs, get_completion_scheduler_t<set_value_t>, _Env>
-              && __queryable_with<__attrs_t<_Attrs, _Env>, _Query, _Env>
-      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto query(_Query, _Env&& __env) const noexcept
-        -> __query_result_t<__attrs_t<_Attrs, _Env>, _Query, _Env>
+    // The attributes of an `on` sender: the completion attributes, in an environment in
+    // which it can return, of the sender that it is lowered to there (made with a proxy, see
+    // __proxy), and the other forwarding queries of the sender that it runs on another
+    // scheduler
+    template <class _Sender>
+    struct __attrs
+    {
+      // (The result type is deduced. Compilers that substitute into the return type before
+      // checking the constraints, as Clang does through version 19, would otherwise lower
+      // the sender in an environment in which it cannot return.)
+      template <class _Query, class _Env>
+        requires __completion_query<_Query> && __can_return_v<_Sender, _Env>
+              && __queryable_with<env_of_t<__lowered_proxy_t<_Sender, _Env>>, _Query, _Env const &>
+      [[nodiscard]]
+      STDEXEC_ATTRIBUTE(host, device) constexpr auto query(_Query,
+                                                           _Env const & __env) const noexcept
+        -> decltype(auto)
       {
-        auto&& __child_attrs = STDEXEC::get_env(this->__child_);
-        auto   __old_sch     = get_completion_scheduler<set_value_t>(__child_attrs, __env);
-        auto   __attrs = __attrs_t<_Attrs, _Env>(__old_sch, STDEXEC::get_env(__clsur_result_));
-        return __attrs.query(_Query(), static_cast<_Env&&>(__env));
+        auto __lowered = __on::__lower_proxy(__sndr_, __env);
+        return STDEXEC::get_env(__lowered).query(_Query(), __env);
       }
 
-      __clsur_result_t __clsur_result_;
+      template <__forwarding_query _Query, class... _Args>
+        requires(!__completion_query<_Query>)
+             && __queryable_with<env_of_t<__user_child_t<_Sender>>, _Query, _Args...>
+      [[nodiscard]]
+      STDEXEC_ATTRIBUTE(always_inline, host, device) constexpr auto query(_Query,
+                                                                          _Args&&... __args) const
+        noexcept(__nothrow_queryable_with<env_of_t<__user_child_t<_Sender>>, _Query, _Args...>)
+          -> decltype(auto)
+      {
+        return STDEXEC::get_env(__user_child()).query(_Query(), static_cast<_Args&&>(__args)...);
+      }
+
+      _Sender const & __sndr_;
+
+     private:
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      constexpr auto __user_child() const noexcept -> decltype(auto)
+      {
+        if constexpr (__has_closure_v<_Sender>)
+          return __facade::__get_child<0>(__sndr_);
+        else
+          return __facade::__get_child<0>(__facade::__get_child<0>(__sndr_));
+      }
     };
 
-    template <class _Child, class _Scheduler>
-    struct __attrs<_Child, _Scheduler> : __attrs_base<_Child>
+    // `on` is lowered, so it has the completions and the attributes of the sender that it is
+    // lowered to. Both depend on the environment, which says where it returns to.
+    struct __algo : __facade::__defaults
     {
-      using __child_t       = __result_of<starts_on, _Scheduler, _Child>;
-      using __child_attrs_t = __starts_on::__attrs<_Scheduler, _Child>;
-      template <class _Env>
-      using __attrs_t = __trnsfr::__attrs<__result_of<get_start_scheduler, _Env>, __child_t>;
-      using __attrs_base<_Child>::query;
+      template <class _Sender>
+      static constexpr bool __depends_on_env = true;
 
-      template <__completion_query _Query, __queryable_with<get_start_scheduler_t> _Env>
-        requires __queryable_with<__attrs_t<_Env>, _Query, _Env>
-      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto query(_Query, _Env&& __env) const noexcept
-        -> __query_result_t<__attrs_t<_Env>, _Query, _Env>
+      template <class _Sender>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __get_attrs(_Sender const & __sndr) noexcept
       {
-        auto&& __child_attrs = STDEXEC::get_env(this->__child_);
-        auto   __old_sch     = get_start_scheduler(__env);
-        auto   __attrs       = __attrs_t<_Env>(__old_sch, __child_attrs_t(__sched_, __child_attrs));
-        return __attrs.query(_Query(), static_cast<_Env&&>(__env));
+        return __attrs<_Sender>{__sndr};
       }
 
-      _Scheduler __sched_;
+      template <class _Sender, class _Env>
+      static consteval auto __get_completion_signatures()
+      {
+        // (on_t is incomplete here, so its transform_sender is named through the sender's
+        // tag.)
+        using __sndr_t =
+          __detail::__transform_sender_result_t<tag_of_t<_Sender>, set_value_t, _Sender, _Env>;
+        return STDEXEC::get_completion_signatures<__sndr_t, _Env>();
+      }
     };
   }  // namespace __on
 
@@ -301,7 +446,14 @@ namespace STDEXEC
     constexpr auto
     operator()(_Scheduler&& __sched, _Sender&& __sndr) const -> __well_formed_sender auto
     {
-      return __sexpr{on_t(), static_cast<_Scheduler&&>(__sched), static_cast<_Sender&&>(__sndr)};
+      // (on(sch, sndr) keeps the sender that it runs. See __on::__sndr.)
+      using __starts_on_t = __call_result_t<starts_on_t, _Scheduler, _Sender>;
+      return __on::__sndr<on_t, __, __starts_on_t>{
+        __facade::__sender{on_t(),
+                           __(),
+                           starts_on(static_cast<_Scheduler&&>(__sched),
+                           static_cast<_Sender&&>(__sndr))}
+      };
     }
 
     //! @brief Form 2: run @c __sndr in place, hop to @c __sched, apply
@@ -325,7 +477,7 @@ namespace STDEXEC
     constexpr auto operator()(_Sender&& __sndr, _Scheduler&& __sched, _Closure&& __clsur) const
       -> __well_formed_sender auto
     {
-      return __sexpr{
+      return __facade::__sender{
         on_t(),
         __tuple{static_cast<_Scheduler&&>(__sched), static_cast<_Closure&&>(__clsur)},
         static_cast<_Sender&&>(__sndr)
@@ -350,19 +502,44 @@ namespace STDEXEC
       return __closure(*this, static_cast<_Scheduler&&>(__sched), static_cast<_Closure&&>(__clsur));
     }
 
+    // For issuing a meaningful diagnostic for the erroneous `sndr | on(sch)`.
+    // The constraint is never satisfied, so this overload is never selected.
+    template <scheduler _Scheduler>
+      requires __ok<__on::__scheduler_only_error_t<_Scheduler>>
+    auto operator()(_Scheduler&&) const;
+
+    // Lowers on(sch, sndr) to continues_on(starts_on(sch, sndr), orig_sch), and
+    // on(sndr, sch, clsur) to continues_on(clsur(continues_on(sndr, sch)), orig_sch), where
+    // orig_sch is the scheduler that `on` returns to, which the environment says (see
+    // __on::__return_sched).
     template <__decay_copyable _Sender, class _Env>
     STDEXEC_ATTRIBUTE(always_inline)
-    static auto transform_sender(set_value_t, _Sender&& __sndr, _Env&& __env)
+    static constexpr auto transform_sender(set_value_t, _Sender&& __sndr, _Env const & __env)
     {
       static_assert(__sender_for<_Sender, on_t>);
-      auto& [__tag, __data, __child] = __sndr;
-      return __on::__transform_sender(STDEXEC::__forward_like<_Sender>(__data),
-                                      STDEXEC::__forward_like<_Sender>(__child),
-                                      static_cast<_Env&&>(__env));
+      // (on(sch, sndr) is a type derived from a facade sender. See __on::__sndr.)
+      using __sndr_t      = __facade::__facade_sender_t<_Sender>;
+      auto const & __self = static_cast<__sndr_t const &>(__sndr);
+      if constexpr (!__on::__can_return_v<__sndr_t, _Env>)
+      {
+        return __on::__cannot_return_t<__sndr_t, _Env>();
+      }
+      else if constexpr (!__on::__has_closure_v<__sndr_t>)
+      {
+        return __on::__lower(__facade::__get_child<0>(static_cast<_Sender&&>(__sndr)),
+                             __on::__return_sched(__self, __env));
+      }
+      else
+      {
+        auto& [__tag, __data, __child] = __sndr;
+        return __on::__lower(STDEXEC::__forward_like<_Sender>(__data),
+                             STDEXEC::__forward_like<_Sender>(__child),
+                             __on::__return_sched(__self, __env));
+      }
     }
 
     template <class _Sender, class _Env>
-    static auto transform_sender(set_value_t, _Sender&&, _Env&&)
+    static constexpr auto transform_sender(set_value_t, _Sender&&, _Env const &)
     {
       return __not_a_sender<_WHAT_(_SENDER_TYPE_IS_NOT_DECAY_COPYABLE_), _WITH_SENDER_<_Sender>>{};
     }
@@ -375,40 +552,26 @@ namespace STDEXEC
   //! @c continues_on, and usage examples.
   //!
   //! @hideinitializer
-  inline constexpr on_t on{};
+  STDEXEC_GLOBAL_CONSTANT on_t on{};
 
   template <>
-  struct __sexpr_impl<on_t> : __sexpr_defaults
-  {
-    static constexpr auto __get_attrs =  //
-      []<class _Data, class _Child>(__ignore, _Data const & __data, _Child const & __child) noexcept
-    {
-      if constexpr (scheduler<_Data>)
-      {
-        // This is the case where `on` was called like `on(sch, sndr)`, which is
-        // equivalent to `continues_on(starts_on(sndr, sch), old_sch)`.
-        using __attrs_t = __on::__attrs<_Child, _Data>;
-        return __attrs_t{__child, __data};
-      }
-      else
-      {
-        // This is the case where `on` was called like `sndr | on(sch, clsur)`
-        // or `on(sndr, sch, clsur)`, which is equivalent to
-        // `continues_on(clsur(continues_on(sndr, sch)), old_sch)`.
-        auto const& [__sched, __clsur] = __data;
-        using __attrs_t = __on::__attrs<_Child, decltype(__sched), decltype(__clsur)>;
-        return __attrs_t{__child, __sched, __clsur};
-      }
-    };
-
-    template <class _Sender, class _Env>
-    static constexpr auto __get_completion_signatures()
-    {
-      using __sndr_t = __detail::__transform_sender_result_t<on_t, set_value_t, _Sender, _Env>;
-      return STDEXEC::get_completion_signatures<__sndr_t, _Env>();
-    }
-  };
+  struct __facade::__algorithm<on_t> : __on::__algo
+  {};
 }  // namespace STDEXEC
+
+// The structured bindings of on(sch, sndr): the tag, sch, and sndr (see __on::__sndr)
+template <class _Tag, class _Data, class _StartsOn>
+struct std::tuple_size<STDEXEC::__on::__sndr<_Tag, _Data, _StartsOn>>
+  : std::integral_constant<std::size_t, 3>
+{};
+
+template <std::size_t _Idx, class _Tag, class _Data, class _StartsOn>
+struct std::tuple_element<_Idx, STDEXEC::__on::__sndr<_Tag, _Data, _StartsOn>>
+{
+  using __sndr_t = STDEXEC::__on::__sndr<_Tag, _Data, _StartsOn>;
+  using type =
+    STDEXEC::__decay_t<decltype(__sndr_t::template __part<_Idx>(STDEXEC::__declval<__sndr_t&>()))>;
+};
 
 #  include "__epilogue.hpp"
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

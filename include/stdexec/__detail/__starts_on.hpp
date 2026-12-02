@@ -26,69 +26,240 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
-#  include "__completion_signatures_of.hpp"
 #  include "__concepts.hpp"
-#  include "__diagnostics.hpp"
-#  include "__domain.hpp"
 #  include "__env.hpp"
-#  include "__just.hpp"
 #  include "__schedulers.hpp"
+#  include "__sender_facade.hpp"
+#  include "__sender_introspection.hpp"
 #  include "__senders.hpp"
-#  include "__sequence.hpp"
 #  include "__utility.hpp"
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   namespace __starts_on
   {
-    template <class _Scheduler, class _Child>
-    struct __attrs
+    // The key of starts_on's schedule operation
+    struct __sched_op
+    {};
+
+    struct __algo;
+
+    // The type of the child's operation: the one that the state attaches, or, if the state is
+    // for a walk (its receiver is an archetype), a placeholder, since the walk needs only the
+    // state's type. Naming the operation there would instantiate the operations below it,
+    // connected to archetypes. (A class keyed by a bool only, so that the debug information,
+    // which names the class when it names the operation's type, does not repeat the sender's
+    // and the receiver's types.)
+    template <bool _Walking>
+    struct __child_op_of
     {
-     private:
-      template <class... _Env>
-      static constexpr auto __mk_env2(_Scheduler __sch, _Env&&... __env)
-      {
-        return __env::__join(STDEXEC::__mk_sch_env(__sch, __env...), static_cast<_Env&&>(__env)...);
-      }
+      template <class _Sender, class _State, class _Child, class _Rcvr, class... _Subscribing>
+      using __f =
+        __facade::__child_op_t<__algo, _Sender, 0, _State, _Child, _Rcvr, _Subscribing...>;
+    };
 
-      template <class... _Env>
-      using __env2_t = decltype(__mk_env2(__declval<_Scheduler>(), __declval<_Env>()...));
+    template <>
+    struct __child_op_of<true>
+    {
+      template <class _Sender, class _State, class _Child, class _Rcvr, class... _Subscribing>
+      using __f = __facade::__walk_op;
+    };
 
-      _Scheduler       __sched_;
-      env_of_t<_Child> __attr_;
+    // The state of a starts_on. If the starts_on is subscribed (_Subscribing is
+    // __facade::__subscribing_t), so is its child, when that is a sequence sender (see
+    // __facade::__attaches_child).
+    template <class _Sender, class _Receiver, class... _Subscribing>
+    struct __state
+    {
+      using __env_t        = env_of_t<_Receiver>;
+      using __scheduler_t  = __decay_t<__data_of<_Sender>>;
+      using __child_t      = __facade::__nth_child_of_t<_Sender, 0>;
+      using __env2_t       = decltype(STDEXEC::__mk_sch_env(__declval<__scheduler_t>(),
+                                                      __declval<__decay_t<__env_t> const &>()));
+      using __sched_sndr_t = schedule_result_t<__scheduler_t const &>;
+      using __sched_rcvr_t =
+        __facade::__receiver_t<__algo, __sched_op, __state, _Sender, _Receiver>;
+      using __child_rcvr_t =
+        __facade::__receiver_t<__algo, __facade::__child<0>, __state, _Sender, _Receiver>;
+      using __child_op_of_t = __child_op_of<__facade::__walking_receiver<_Receiver>>;
+      using __child_op_t =
+        __child_op_of_t::template __f<_Sender, __state, __child_t, __child_rcvr_t, _Subscribing...>;
 
-     public:
-      constexpr explicit __attrs(_Scheduler __sch, env_of_t<_Child> __attr) noexcept
-        : __sched_(static_cast<_Scheduler&&>(__sch))
-        , __attr_(__attr)
+      static constexpr bool __nothrow_v = __nothrow_callable<schedule_t, __scheduler_t const &>
+                                       && __nothrow_connectable<__sched_sndr_t, __sched_rcvr_t>
+                                       && __facade::__nothrow_attachable_child<__algo,
+                                                                               _Sender,
+                                                                               0,
+                                                                               __state,
+                                                                               __child_t,
+                                                                               __child_rcvr_t,
+                                                                               _Subscribing...>;
+
+      // The scheduler is not moved from. (The child's environment holds a copy of it.)
+      constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr) noexcept(__nothrow_v)
+        : __rcvr_(static_cast<_Receiver&&>(__rcvr))
+        , __env2_(STDEXEC::__mk_sch_env(__facade::__get_data(__sndr), STDEXEC::get_env(__rcvr_)))
+        , __sched_op_(STDEXEC::connect(STDEXEC::schedule(static_cast<__scheduler_t const &>(
+                                         __facade::__get_data(__sndr))),
+                                       __sched_rcvr_t{this}))
+        , __child_op_(__attach_child(__facade::__get_child<0>(static_cast<_Sender&&>(__sndr))))
       {}
 
-      // Query for completion scheduler - delegates to child's env with
-      // augmented environment
-      template <class _SetTag, class... _Env>
-      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto query(get_completion_scheduler_t<_SetTag> __query,
-                           _Env&&... __env) const noexcept
-        -> __call_result_t<get_completion_scheduler_t<_SetTag>, env_of_t<_Child>, __env2_t<_Env>...>
+      STDEXEC_IMMOVABLE(__state);
+
+      _Receiver                                        __rcvr_;
+      __env2_t const                                   __env2_;
+      connect_result_t<__sched_sndr_t, __sched_rcvr_t> __sched_op_;
+      __child_op_t                                     __child_op_;
+
+     private:
+      // Connects the child, or attaches it (see __facade::__attaches_child), unless the state
+      // is for a walk: then __child_op_ is a placeholder.
+      STDEXEC_ATTRIBUTE(always_inline)
+      constexpr auto __attach_child(__child_t&& __child) noexcept(__nothrow_v) -> __child_op_t
       {
-        // If child doesn't complete inline, delegate to child's completion
-        // scheduler
-        return __query(__attr_, __mk_env2(__sched_, __env)...);
+        if constexpr (__facade::__walking_receiver<_Receiver>)
+        {
+          return {};
+        }
+        else if constexpr (__facade::__attaches_child<__algo, _Sender, 0>)
+        {
+          using __attach_t =
+            __facade::__attach_child_t<__algo, _Sender, 0, __child_rcvr_t, _Subscribing...>;
+          return __attach_t()(*this, static_cast<__child_t&&>(__child), __child_rcvr_t{this});
+        }
+        else
+        {
+          return STDEXEC::connect(static_cast<__child_t&&>(__child), __child_rcvr_t{this});
+        }
+      }
+    };
+
+    // starts_on(sch, sndr): starts a schedule operation on sch. When that completes with a
+    // value, sndr is started, and sees sch as its start scheduler. The completions of sndr,
+    // and the error and stopped completions of the schedule operation, are the operation's.
+    // If sndr is a sequence sender, so is starts_on. Its items are sndr's, which it subscribes
+    // when it is subscribed.
+    //
+    // NOT TO SPEC: the specification requires that starts_on be lowered to
+    // let_value(schedule(sch), []{ return child; }), but that is inefficient on the GPU,
+    // because it makes the child dependent on the completion of the schedule operation.
+    // Here the child is connected, or subscribed, up front.
+    struct __algo : __facade::__defaults
+    {
+      // The child is attached with the state, and started by the schedule operation.
+      static constexpr bool __connects_children = false;
+
+      template <class _Sender>
+      using __item_source = __facade::__child<0>;
+
+      // The value completion of the schedule operation, where the child starts
+      using __sched_value_t = __facade::__via<__sched_op, set_value_t, __facade::__from_start>;
+
+      // Customizations of starts_on are found in the domain of the scheduler. If the child
+      // never completes with a value, the value channel is reported as being there too.
+      using __dispatch_source = __sched_value_t;
+
+      template <class _Tag>
+      using __empty_channel_source = __if_c<__same_as<_Tag, set_value_t>, __sched_value_t, void>;
+
+      // The child sees the scheduler as its start scheduler. (The schedule operation sees
+      // the environment of the receiver: the default.)
+      using __facade::__defaults::__env_for;
+      using __facade::__defaults::__get_env;
+
+      template <class _Sender, class _Env>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __env_for(__facade::__child<0>,
+                                      _Sender const & __sndr,
+                                      _Env&&          __env) noexcept
+      {
+        return __env::__join(STDEXEC::__mk_sch_env(__facade::__get_data(__sndr), __env),
+                             static_cast<_Env&&>(__env));
       }
 
-      // Query for completion domain - calculate type from child's env with
-      // augmented environment
-      template <class _SetTag, class... _Env>
-      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto query(get_completion_domain_t<_SetTag>, _Env&&...) const noexcept
-        -> __call_result_t<get_completion_domain_t<_SetTag>, env_of_t<_Child>, __env2_t<_Env>...>
+      template <class _State>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __get_env(__facade::__child<0>, _State const & __state) noexcept
       {
-        return {};
+        using __env2_t = __decay_t<decltype(__state.__env2_)>;
+        return __env::__join(__env2_t(__state.__env2_), STDEXEC::get_env(__state.__rcvr_));
+      }
+
+      using __facade::__defaults::__nested_sender;
+
+      template <class _Sender, class... _Env>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __nested_sender(__sched_op, _Sender const & __sndr, _Env const &...)
+      {
+        return STDEXEC::schedule(__facade::__get_data(__sndr));
+      }
+
+      template <class _Sender, class... _Env>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __nested_attrs(__sched_op,
+                                           _Sender const & __sndr,
+                                           _Env const &...) noexcept
+      {
+        return __facade::__schedule_attrs<decltype(__facade::__get_data(__sndr))>{
+          __facade::__get_data(__sndr)};
+      }
+
+      // (See __facade::__state_type_t.)
+      template <class _Sender, class _Receiver, class... _Subscribing>
+      using __state_type = __state<_Sender, _Receiver, _Subscribing...>;
+
+      // (The state of a subscribed starts_on takes __facade::__subscribing_t.)
+      template <class _Sender, class _Receiver, class... _Subscribing>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr, _Subscribing...)
+        noexcept(__state<_Sender, _Receiver, _Subscribing...>::__nothrow_v)
+          -> __state<_Sender, _Receiver, _Subscribing...>
+      {
+        return __state<_Sender, _Receiver, _Subscribing...>(static_cast<_Sender&&>(__sndr),
+                                                            static_cast<_Receiver&&>(__rcvr));
+      }
+
+      template <class _State, class _Children>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __start(_State& __state, _Children&) noexcept
+      {
+        return __facade::__start_nested<__sched_op>(__state.__sched_op_);
+      }
+
+      // On the scheduler: start the child.
+      template <class _State>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __complete(__sched_op, _State& __state, set_value_t) noexcept
+      {
+        return __facade::__start_nested<__facade::__child<0>>(__state.__child_op_);
+      }
+
+      // The child completed, or the schedule operation failed or was stopped.
+      template <class _Key, class _State, class _Tag, class... _Args>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __complete(_Key,
+                                       _State& __state,
+                                       _Tag    __tag,
+                                       _Args&&... __args) noexcept
+      {
+        return __facade::__send(__state.__rcvr_, __tag, static_cast<_Args&&>(__args)...);
       }
     };
   }  // namespace __starts_on
+
+  // A starts_on's state is incomplete while the starts_on subscribes its child, since that
+  // operation is part of the state. So the type of its receiver, to which the child's receiver
+  // forwards items, is read from the state's type.
+  template <class _Item, class _Sender, class _Receiver, class... _Subscribing>
+  struct __facade::__state_receiver<__starts_on::__state<_Sender, _Receiver, _Subscribing...>,
+                                    _Item>
+  {
+    using __t = _Receiver;
+  };
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.starts.on]
@@ -196,28 +367,9 @@ namespace STDEXEC
     constexpr auto
     operator()(_Scheduler&& __sched, _Sender&& __sndr) const -> __well_formed_sender auto
     {
-      return __sexpr{starts_on_t(),
-                     static_cast<_Scheduler&&>(__sched),
-                     static_cast<_Sender&&>(__sndr)};
-    }
-
-    template <__decay_copyable _Sender>
-    static constexpr auto transform_sender(set_value_t, _Sender&& __sndr, __ignore)
-    {
-      auto& [__tag, __sched, __child] = __sndr;
-      // NOT TO SPEC: the specification requires that this be implemented in
-      // terms of let_value(schedule(sch), []{ return child; }), but that
-      // implementation is inefficient on the GPU. We could customize starts_on
-      // for the GPU to use this implementation, but this is a good change to
-      // make for all platforms since it avoids unnecessarily making the child
-      // sender dependent on the completion of the schedule operation.
-      return __sequence(continues_on(just(), __sched), STDEXEC::__forward_like<_Sender>(__child));
-    }
-
-    template <class _Sender>
-    static constexpr auto transform_sender(set_value_t, _Sender&&, __ignore)
-    {
-      return __not_a_sender<_SENDER_TYPE_IS_NOT_DECAY_COPYABLE_, _WITH_SENDER_<_Sender>>{};
+      return __facade::__sender{starts_on_t(),
+                                static_cast<_Scheduler&&>(__sched),
+                                static_cast<_Sender&&>(__sndr)};
     }
   };
 
@@ -227,26 +379,11 @@ namespace STDEXEC
   //! the full description, completion signatures, and a usage example.
   //!
   //! @hideinitializer
-  inline constexpr starts_on_t starts_on{};
+  STDEXEC_GLOBAL_CONSTANT starts_on_t starts_on{};
 
   template <>
-  struct __sexpr_impl<starts_on_t> : __sexpr_defaults
-  {
-    static constexpr auto __get_attrs =
-      []<class _Data, class _Child>(__ignore, _Data const & __data, _Child const & __child) noexcept
-      -> __starts_on::__attrs<_Data, _Child>
-    {
-      return __starts_on::__attrs<_Data, _Child>{__data, STDEXEC::get_env(__child)};
-    };
-
-    template <class _Sender, class... _Env>
-    static consteval auto __get_completion_signatures()
-    {
-      using __sndr_t =
-        __detail::__transform_sender_result_t<starts_on_t, set_value_t, _Sender, env<>>;
-      return STDEXEC::get_completion_signatures<__sndr_t, _Env...>();
-    };
-  };
+  struct __facade::__algorithm<starts_on_t> : __starts_on::__algo
+  {};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

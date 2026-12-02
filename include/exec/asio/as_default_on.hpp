@@ -31,6 +31,8 @@ import std;
 #  include <utility>
 #endif
 
+#include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::asio
 {
 
@@ -60,3 +62,5 @@ namespace experimental::execution::asio
 }  // namespace experimental::execution::asio
 
 namespace exec = experimental::execution;
+
+#include "../../stdexec/__detail/__epilogue.hpp"

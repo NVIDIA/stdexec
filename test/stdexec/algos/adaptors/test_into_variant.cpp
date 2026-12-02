@@ -85,7 +85,7 @@ namespace
     ex::sender auto snd = std::move(in_snd) | ex::into_variant();
 
     using variant_t =
-      ex::__minvoke<ex::__msort<ex::__qq<std::variant>>, std::tuple<int>, std::tuple<std::string>>;
+      ex::__mcall<ex::__msort<ex::__qq<std::variant>>, std::tuple<int>, std::tuple<std::string>>;
     wait_for_value(std::move(snd), variant_t{std::make_tuple(13)});
   }
 
@@ -132,7 +132,7 @@ namespace
                                                                              | ex::into_variant());
 
     using variant_t =
-      ex::__minvoke<ex::__msort<ex::__qq<std::variant>>, std::tuple<int>, std::tuple<std::string>>;
+      ex::__mcall<ex::__msort<ex::__qq<std::variant>>, std::tuple<int>, std::tuple<std::string>>;
     check_val_types<ex::__mset<pack<variant_t>>>(
       fallible_just{13}
       | ex::let_error([](std::exception_ptr) { return ex::just(std::string{"err"}); })
@@ -160,6 +160,25 @@ namespace
     check_sends_stopped<false>(ex::just() | ex::continues_on(sched1) | ex::into_variant());
     check_sends_stopped<true>(ex::just() | ex::continues_on(sched2) | ex::into_variant());
     check_sends_stopped<true>(ex::just_stopped() | ex::into_variant());
+  }
+
+  // [exec.adapt.obj]/4: a pipeable sender adaptor object that accepts only one
+  // argument is a pipeable sender adaptor closure object.
+  TEST_CASE("into_variant is a sender adaptor closure object", "[adaptors][into_variant]")
+  {
+    STATIC_REQUIRE(ex::__sender_adaptor_closure<ex::into_variant_t>);
+    STATIC_REQUIRE(std::same_as<decltype(ex::into_variant()), ex::into_variant_t>);
+
+    ex::sender auto snd = ex::just(11) | ex::into_variant;
+    wait_for_value(std::move(snd), std::variant<std::tuple<int>>{11});
+  }
+
+  TEST_CASE("into_variant composes with other closures without parentheses",
+            "[adaptors][into_variant]")
+  {
+    auto            clsur = ex::into_variant | ex::then([](auto var) { return var.index(); });
+    ex::sender auto snd   = ex::just(3, 0.1415) | clsur;
+    wait_for_value(std::move(snd), std::size_t{0});
   }
 
 }  // namespace

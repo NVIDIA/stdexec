@@ -17,6 +17,7 @@
 #include <exec/env.hpp>
 #include <stdexec/execution.hpp>
 #include <test_common/catch2.hpp>
+#include <test_common/schedulers.hpp>
 
 #include <type_traits>
 #include <utility>
@@ -40,12 +41,12 @@ namespace
 
     throwing_default(throwing_default const &) noexcept = default;
 
-    throwing_default(throwing_default&& other)
+    throwing_default(throwing_default&& other)  // NOLINT(bugprone-exception-escape)
       : throw_on_move_{other.throw_on_move_}
     {
       if (*throw_on_move_)
       {
-        throw default_move_error{};
+        throw default_move_error{};  // NOLINT(bugprone-std-exception-baseclass)
       }
     }
 
@@ -64,6 +65,7 @@ namespace
     void set_error(std::exception_ptr) noexcept {}
     void set_stopped() noexcept {}
 
+    [[nodiscard]]
     auto get_env() const noexcept -> STDEXEC::env<>
     {
       return {};
@@ -113,6 +115,7 @@ namespace
     throw_on_move      = true;
 
     STATIC_REQUIRE_FALSE(noexcept(std::move(sndr).connect(read_with_default_receiver{})));
+    // NOLINTNEXTLINE(bugprone-unused-return-value)
     CHECK_THROWS_AS(std::move(sndr).connect(read_with_default_receiver{}), default_move_error);
   }
 #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
@@ -133,21 +136,20 @@ namespace
         : throw_on_move_{throw_on_move}
       {}
 
-      throwing_env(throwing_env const & other) noexcept
-        : throw_on_move_{other.throw_on_move_}
-      {}
+      throwing_env(throwing_env const & other) noexcept = default;
 
-      throwing_env(throwing_env&& other)
+      throwing_env(throwing_env&& other)  // NOLINT(bugprone-exception-escape)
         : throw_on_move_{other.throw_on_move_}
       {
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
         if (*throw_on_move_)
         {
-          throw without_move_error{};
+          throw without_move_error{};  // NOLINT(bugprone-std-exception-baseclass)
         }
 #endif
       }
 
+      [[nodiscard]]
       int query(Foo) const noexcept
       {
         return 42;
@@ -186,7 +188,7 @@ namespace
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
         if (*throw_on_copy_)
         {
-          throw throwing_copy_error{};
+          throw throwing_copy_error{};  // NOLINT(bugprone-std-exception-baseclass)
         }
 #endif
       }
@@ -209,4 +211,92 @@ namespace
     CHECK(&result == &copy_env);
 #endif
   }
+  struct domain_a
+  {};
+
+  struct domain_b
+  {};
+
+  TEST_CASE("write_attrs overrides the attributes it inherits", "[env]")
+  {
+    using namespace STDEXEC;
+    using sched_a_t = basic_inline_scheduler<domain_a>;
+    using sched_b_t = basic_inline_scheduler<domain_b>;
+
+    auto child = just(42) | continues_on(sched_a_t());
+
+    // (A scheduler and its domain agree, as a sender's must)
+    auto proclaimed = env{
+      prop{get_completion_scheduler<set_value_t>, sched_b_t()},
+      prop{   get_completion_domain<set_value_t>,  domain_b()}
+    };
+
+    SECTION("an attribute that is given replaces the child's")
+    {
+      auto sndr  = exec::write_attrs(child, proclaimed);
+      auto attrs = get_env(sndr);
+      static_assert(
+        std::same_as<decltype(get_completion_scheduler<set_value_t>(attrs, env<>())), sched_b_t>);
+      static_assert(
+        std::same_as<decltype(get_completion_domain<set_value_t>(attrs, env<>())), domain_b>);
+    }
+
+    SECTION("an attribute that is not given is the child's")
+    {
+      auto sndr = exec::write_attrs(child, proclaimed);
+      static_assert(__get_completion_behavior<set_value_t, decltype(sndr), env<>>()
+                    == __get_completion_behavior<set_value_t, decltype(child), env<>>());
+    }
+
+    SECTION("a query of its own is answered by the attributes")
+    {
+      auto sndr = exec::write_attrs(child, prop{foo, 7});
+      CHECK(foo(get_env(sndr)) == 7);
+    }
+
+    SECTION("the completions are the child's")
+    {
+      auto sndr = exec::write_attrs(child, prop{foo, 7});
+      static_assert(set_equivalent<completion_signatures_of_t<decltype(sndr), env<>>,
+                                   completion_signatures_of_t<decltype(child), env<>>>);
+      auto [i] = *sync_wait(std::move(sndr));
+      CHECK(i == 42);
+    }
+
+    SECTION("the closure form")
+    {
+      auto sndr = child | exec::write_attrs(prop{foo, 7});
+      CHECK(foo(get_env(sndr)) == 7);
+    }
+  }
+
+  TEST_CASE("read_with_default reads the environment, or sends the default", "[env]")
+  {
+    using namespace STDEXEC;
+
+    auto sndr = exec::read_with_default(foo, std::string("default"));
+
+    SECTION("the environment has an answer")
+    {
+      using env_t = env<prop<Foo, int>>;
+      static_assert(set_equivalent<completion_signatures_of_t<decltype(sndr), env_t>,
+                                   completion_signatures<set_value_t(int const &)>>);
+      auto [i] = *sync_wait(write_env(sndr, prop{foo, 42}));
+      CHECK(i == 42);
+    }
+
+    SECTION("the environment has none")
+    {
+      static_assert(set_equivalent<completion_signatures_of_t<decltype(sndr), env<>>,
+                                   completion_signatures<set_value_t(std::string)>>);
+      auto [s] = *sync_wait(std::move(sndr));
+      CHECK(s == "default");
+    }
+
+    SECTION("it depends on the environment")
+    {
+      static_assert(!sender_in<decltype(sndr)>);
+    }
+  }
+
 }  // namespace

@@ -21,6 +21,7 @@
 
 #include "exec/sequence/transform_each.hpp"
 
+#include "exec/sequence.hpp"
 #include "exec/sequence/ignore_all_values.hpp"
 #include "exec/sequence_senders.hpp"
 #include <test_common/catch2.hpp>
@@ -58,6 +59,7 @@ namespace
     };
 
     template <STDEXEC::receiver Rcvr>
+    [[nodiscard]]
     auto subscribe(Rcvr rcvr) const -> op<Rcvr>
     {
       return op<Rcvr>{static_cast<Rcvr&&>(rcvr)};
@@ -100,38 +102,44 @@ namespace
     CHECK(value == 42);
   }
 
-  // A user-defined adaptor, to demonstrate that the transparent-adaptor
-  // customization point is open: any single-child adaptor can declare itself
-  // transparent to sequence sender semantics by specializing
-  // `__sequence_adaptor_traits` for its tag, without any changes to the
-  // sequence machinery. See issue #2053.
+  // A sequence whose last sender is a write_env of a sequence sender is a
+  // sequence sender too. (This failed to compile when the sequence was lowered
+  // to a sender that asked whether its last sender could be connected.)
+  TEST_CASE("a sequence can end in a write_env of a sequence sender", "[sequence][write_env]")
+  {
+    auto sndr     = exec::sequence(STDEXEC::just(),
+                               STDEXEC::write_env(single_item_sequence<42>{}, STDEXEC::env<>{}));
+    using items_t = decltype(exec::get_item_types<decltype(sndr), STDEXEC::env<>>());
+    static_assert(STDEXEC::__same_as<items_t, exec::item_types<decltype(STDEXEC::just(int{}))>>);
+
+    int value = 0;
+    STDEXEC::sync_wait(std::move(sndr)
+                       | exec::transform_each(STDEXEC::then([&](int v) { value = v; }))
+                       | exec::ignore_all_values());
+    CHECK(value == 42);
+  }
+
+  // A user-defined adaptor, to demonstrate that any adaptor written with the
+  // sender facade can be transparent to sequence sender semantics: it names
+  // the child whose items are its own (its __item_source), without any changes
+  // to the sequence machinery. See issue #2053.
   struct my_adapt_t
   {};
 
   template <STDEXEC::sender Sndr>
   auto my_adapt(Sndr&& sndr)
   {
-    return STDEXEC::__sexpr{my_adapt_t(), STDEXEC::env<>{}, static_cast<Sndr&&>(sndr)};
+    return STDEXEC::__facade::__sender{my_adapt_t(), STDEXEC::env<>{}, static_cast<Sndr&&>(sndr)};
   }
-
-  struct my_adapt_impl : STDEXEC::__sexpr_defaults
-  {
-    template <class Sndr, class... Env>
-    static consteval auto __get_completion_signatures()
-    {
-      return STDEXEC::get_completion_signatures<STDEXEC::__child_of<Sndr>, Env...>();
-    }
-  };
 }  // namespace
 
+// The facade's defaults give the adaptor its child's completions, and, since
+// the child is its item source, its child's items.
 template <>
-struct STDEXEC::__sexpr_impl<my_adapt_t> : my_adapt_impl
-{};
-
-template <>
-struct experimental::execution::__sequence_adaptor_traits<my_adapt_t>
+struct STDEXEC::__facade::__algorithm<my_adapt_t> : STDEXEC::__facade::__defaults
 {
-  static constexpr bool __transparent = true;
+  template <class>
+  using __item_source = STDEXEC::__facade::__child<0>;
 };
 
 namespace
@@ -185,6 +193,7 @@ namespace
       value = poisoned_value;
     }
 
+    [[nodiscard]]
     auto query(read_env_query) const noexcept -> int
     {
       return value;
@@ -207,6 +216,7 @@ namespace
       value = poisoned_value;
     }
 
+    [[nodiscard]]
     auto query(read_env_query) const noexcept -> int
     {
       return value;
@@ -239,6 +249,7 @@ namespace
     };
 
     template <STDEXEC::receiver Rcvr>
+    [[nodiscard]]
     auto subscribe(Rcvr rcvr) const -> op<Rcvr>
     {
       return op<Rcvr>{static_cast<Rcvr&&>(rcvr), observed_};
@@ -250,6 +261,7 @@ namespace
     using receiver_concept = STDEXEC::receiver_tag;
 
     template <class Item>
+    [[maybe_unused]]
     auto set_next(Item&& item) noexcept
     {
       return static_cast<Item&&>(item);
@@ -260,9 +272,11 @@ namespace
     void set_stopped() noexcept {}
 
     template <class Error>
+    [[maybe_unused]]
     void set_error(Error&&) noexcept
     {}
 
+    [[nodiscard]]
     auto get_env() const noexcept
     {
       return STDEXEC::prop(STDEXEC::get_stop_token, STDEXEC::inplace_stop_token{});
@@ -296,8 +310,10 @@ namespace
     using op_t   = exec::subscribe_result_t<sndr_t&, test_sequence_rcvr>;
     std::optional<sndr_t> sndr;
     sndr.emplace(STDEXEC::write_env(env_reading_sequence{&observed}, injected_env_data{42}));
+    // (Operation states need not be movable, so the operation is made in place.)
     std::optional<op_t> op;
-    op.emplace(exec::subscribe(*sndr, test_sequence_rcvr{}));
+    op.emplace(
+      STDEXEC::__emplace_from{[&] { return exec::subscribe(*sndr, test_sequence_rcvr{}); }});
     sndr.reset();
     STDEXEC::start(*op);
     CHECK(observed == 42);

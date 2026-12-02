@@ -84,7 +84,7 @@ to a receiver and managing the lifetime the operation state.
 
     auto sndr = stdexec::just(42);                    // Sender that yields 42 immediately
     auto [result] = stdexec::sync_wait(sndr).value(); // Start the work & wait for the result
-    assert(result.value() == 42);
+    assert(result == 42);
 
 🧮 Composition via Algorithms
 -----------------------------
@@ -821,9 +821,10 @@ form.
     auto [v] = stdexec::sync_wait(std::move(single)).value();
     std::visit([](auto&& tup) { /* ... */ }, v);
 
-The pipe form ``sndr | into_variant()`` is equivalent. Note the *empty*
-parentheses — there are no other arguments to pass; the closure exists
-purely for the pipe syntax.
+The pipe form ``sndr | into_variant`` is equivalent. Since ``into_variant``
+takes no arguments besides the sender, it is itself a sender adaptor
+closure, so no parentheses are needed. The older spelling
+``sndr | into_variant()`` still works.
 
 Parallel-loop adaptors
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -928,7 +929,7 @@ predecessor's value (when it completes successfully) in a
 
 .. code-block:: cpp
 
-    auto sndr = stdexec::just(42) | stdexec::stopped_as_optional();
+    auto sndr = stdexec::just(42) | stdexec::stopped_as_optional;
     auto [opt] = stdexec::sync_wait(std::move(sndr)).value();
     // opt == std::optional<int>{42}
 
@@ -965,7 +966,7 @@ environment, so child senders see the merged view.
     auto inner = stdexec::read_env(stdexec::get_stop_token)
                | stdexec::then([](auto tok) { return tok.stop_requested(); });
 
-    stdexec::stop_source src;
+    stdexec::inplace_stop_source src;
     auto pipeline =
       inner
       | stdexec::write_env(stdexec::prop{stdexec::get_stop_token, src.get_token()});

@@ -29,6 +29,11 @@ Invoke-NativeCommand cmake -B $BuildDirectory -G Ninja `
 	"-DSTDEXEC_BUILD_TESTS:BOOL=TRUE" .
 Invoke-NativeCommand cmake --build $BuildDirectory
 
+# Print sccache stats, if the image's compiler launcher is in use.
+if (Get-Command sccache -ErrorAction SilentlyContinue) {
+	sccache --show-stats
+}
+
 # Verify that public headers are self-contained, same as the Linux CI job.
 # This is the only job in CI where WIN32 is true, so it's the only place
 # exec/windows/filetime_clock.hpp and exec/windows/windows_thread_pool.hpp

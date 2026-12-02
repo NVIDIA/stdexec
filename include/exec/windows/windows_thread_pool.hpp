@@ -53,6 +53,8 @@
 #  include <type_traits>
 #  include <utility>
 
+#  include "../../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution::__win32
 {
   class windows_thread_pool
@@ -763,7 +765,7 @@ namespace experimental::execution::__win32
     PTP_TIMER                              timer_;
     TP_CALLBACK_ENVIRON                    environ_;
     STDEXEC::__std::atomic<std::uint32_t> *state_{nullptr};
-    STDEXEC::__manual_lifetime<typename StopToken::template callback_type<stop_requested_callback>>
+    STDEXEC::__manual_lifetime<STDEXEC::stop_callback_for_t<StopToken, stop_requested_callback>>
       stopCallback_;
   };
 
@@ -1014,7 +1016,7 @@ namespace experimental::execution::__win32
     {}
 
     template <STDEXEC::__decays_to<bulk_sender> Self, STDEXEC::receiver Rcvr>
-    STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this Self &&self, Rcvr rcvr) -> bulk_op_t<Self, Rcvr>
+    auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this Self &&self, Rcvr rcvr) -> bulk_op_t<Self, Rcvr>
     {
       return bulk_op_t<Self, Rcvr>{*self.pool_,
                                    self.shape_,
@@ -1148,7 +1150,7 @@ namespace experimental::execution::__win32
     //! Splits `[0, n)` into `size` chunks, distributing `n % size` evenly
     //! between the first ranks, and returns the chunk of `rank`.
     static auto
-    even_share(Shape n, std::uint32_t rank, std::uint32_t size) noexcept -> std::pair<Shape, Shape>
+    _even_share(Shape n, std::uint32_t rank, std::uint32_t size) noexcept -> std::pair<Shape, Shape>
     {
       using ushape_t           = std::make_unsigned_t<Shape>;
       auto const avg_per_agent = static_cast<ushape_t>(n) / size;
@@ -1192,7 +1194,7 @@ namespace experimental::execution::__win32
                                                              STDEXEC::__std::memory_order_relaxed);
       STDEXEC_ASSERT(agent < self.num_agents_);
 
-      auto const [begin, end] = even_share(self.shape_, agent, self.num_agents_);
+      auto const [begin, end] = _even_share(self.shape_, agent, self.num_agents_);
       auto const applicator   = std::bind_front(std::ref(self.fun_), begin, end);
       auto const computation  = std::bind_front(STDEXEC::__apply, applicator);
 
@@ -1499,4 +1501,5 @@ namespace experimental::execution
 
 namespace exec = experimental::execution;
 
+#  include "../../stdexec/__detail/__epilogue.hpp"
 #endif

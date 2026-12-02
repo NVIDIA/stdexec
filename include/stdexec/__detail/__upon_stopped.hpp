@@ -25,55 +25,20 @@ import stdexec;
 
 #  include "__execution_fwd.hpp"
 
-#  include "__basic_sender.hpp"
-#  include "__completion_signatures_of.hpp"
-#  include "__meta.hpp"
 #  include "__sender_adaptor_closure.hpp"
-#  include "__senders.hpp"  // IWYU pragma: keep for __well_formed_sender
+#  include "__sender_facade.hpp"
+#  include "__sender_introspection.hpp"
+#  include "__senders.hpp"
 #  include "__transform_completion_signatures.hpp"
+#  include "__upon.hpp"
 
 #  include "__prologue.hpp"
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
   //////////////////////////////////////////////////////////////////////////////
   // [exec.then]
-  namespace __upon_stopped
-  {
-    struct __upon_stopped_impl : __sexpr_defaults
-    {
-      template <class _Sender, class... _Env>
-      static consteval auto __get_completion_signatures()
-      {
-        static_assert(__sender_for<_Sender, upon_stopped_t>);
-        using __fn_t = __decay_t<__data_of<_Sender>>;
-        return STDEXEC::__transform_completion_signatures(
-          STDEXEC::get_completion_signatures<__child_of<_Sender>, _Env...>(),
-          {},
-          {},
-          __always{__set_value_from_t<__fn_t>()},
-          __eptr_completion_unless_t<__mbool<__nothrow_callable<__fn_t>>>());
-      };
-
-      static constexpr auto __complete =
-        []<class _Tag, class _State, class... _Args>(__ignore,
-                                                     _State& __state,
-                                                     _Tag,
-                                                     _Args&&... __args) noexcept -> void
-      {
-        if constexpr (__same_as<_Tag, set_stopped_t>)
-        {
-          STDEXEC::__set_value_from(static_cast<_State&&>(__state).__rcvr_,
-                                    static_cast<_State&&>(__state).__data_,
-                                    static_cast<_Args&&>(__args)...);
-        }
-        else
-        {
-          _Tag()(static_cast<_State&&>(__state).__rcvr_, static_cast<_Args&&>(__args)...);
-        }
-      };
-    };
-  }  // namespace __upon_stopped
 
   //////////////////////////////////////////////////////////////////////////////
   //! @brief A pipeable sender adaptor that handles a predecessor sender's
@@ -214,11 +179,11 @@ namespace STDEXEC
   };
 
   template <>
-  struct __sexpr_impl<upon_stopped_t> : __upon_stopped::__upon_stopped_impl
+  struct __facade::__algorithm<upon_stopped_t> : __upon::__algo<upon_stopped_t, set_stopped_t>
   {};
 
   template <class _Fun, class _Sender>
-  struct upon_stopped_t::__sender : __sexpr<upon_stopped_t, _Fun, _Sender>
+  struct upon_stopped_t::__sender : __facade::__sender<upon_stopped_t, _Fun, _Sender>
   {};
 
   template <sender _Sender, __movable_value _Fun>
@@ -241,7 +206,7 @@ namespace STDEXEC
   //! example.
   //!
   //! @hideinitializer
-  inline constexpr upon_stopped_t upon_stopped{};
+  STDEXEC_GLOBAL_CONSTANT upon_stopped_t upon_stopped{};
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

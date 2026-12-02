@@ -19,94 +19,78 @@
 #include "../stdexec/__detail/__storage.hpp"
 #include "../stdexec/execution.hpp"
 #include "../stdexec/stop_token.hpp"
+#include "stoppable_base.hpp"
 
 #include <exception>
+
+#include "../stdexec/__detail/__prologue.hpp"
 
 STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
 namespace experimental::execution
 {
+  struct when_any_t;
+
   namespace __when_any
   {
     using namespace STDEXEC;
 
-    template <class _Env>
-    using __env_t = __join_env_t<prop<get_stop_token_t, inplace_stop_token>, _Env>;
+    struct __algo;
 
-    template <class... Args>
-    using __as_rvalues = set_value_t (*)(__decay_t<Args>...);
+    // The storage for the result of the child that completes first. It is computed from the
+    // children's *undecayed* completions: whether storing a result can throw (and so needs an
+    // exception_ptr alternative) depends on the actual argument types, e.g., copying an lvalue
+    // reference can be nothrow where moving the decayed value is not.
+    template <class _Sender, class _Receiver, class _Indices>
+    struct __storage_of;
 
-    template <class... E>
-    using __as_error = set_error_t (*)(__decay_t<E>...);
-
-    // Here we convert all set_value(Args...) and set_error(Args...) to use
-    // decayed arguments and unconditionally add set_stopped(). The indirection
-    // through the __completions_fn is to avoid a pack expansion bug in nvc++.
-    template <class... _Env>
-    struct __completions_fn
+    template <class _Sender, class _Receiver, std::size_t... _Is>
+    struct __storage_of<_Sender, _Receiver, __indices<_Is...>>
     {
-      template <class _CvSender>
-      using __raw_completions_t = __completion_signatures_of_t<_CvSender, __env_t<_Env>...>;
-
-      template <class _CvSender>
-      using __decayed_completions_t =
-        __transform_reduce_completion_signatures_t<__raw_completions_t<_CvSender>,
-                                                   __as_rvalues,
-                                                   __as_error,
-                                                   set_stopped_t (*)(),
-                                                   __completion_signature_ptrs_t>;
-
-      template <class... _CvSenders>
-      using __all_nothrow_decay_copyable_results =
-        __mand<__nothrow_decay_copyable_results_t<__raw_completions_t<_CvSenders>>...,
-               __nothrow_decay_copyable_results_t<__decayed_completions_t<_CvSenders>>...>;
-
-      template <class... _CvSenders>
-      using __f = __mtry_q<__concat_completion_signatures_t>::__f<
-        __eptr_completion_unless_t<__all_nothrow_decay_copyable_results<_CvSenders...>>,
-        completion_signatures<set_stopped_t()>,
-        __decayed_completions_t<_CvSenders>...>;
+      using __t = __mapply_q<
+        __results_storage,
+        __concat_completion_signatures_t<
+          STDEXEC::completion_signatures<set_stopped_t()>,
+          __facade::__completions_of_t<__algo, __facade::__child<_Is>, _Sender, _Receiver>...>>;
     };
 
-    template <class _Env, class... _CvSenders>
-    using __results_storage_t =
-      __mapply_q<__results_storage, __minvoke<__completions_fn<_Env>, _CvSenders...>>;
+    template <class _Sender, class _Receiver>
+    using __storage_t =
+      __storage_of<_Sender, _Receiver, __make_indices<__nbr_children_of<_Sender>>>::__t;
 
+    // when_any's operation state. (Its type does not name when_any's sender, so that the
+    // types of the children's operations, which name it through their receivers, do not grow
+    // with the square of the sender's size.) Forwards stop requests on the receiver's token to
+    // __stop_source_.
     template <class _Receiver, class _ResultVariant>
-    struct __opstate_base
+    struct __state
+      : stoppable_base_for_t<stop_token_of_t<env_of_t<_Receiver>&>,
+                             __state<_Receiver, _ResultVariant>>
     {
-      __opstate_base(_Receiver&& __rcvr, std::size_t __n_senders)
+      explicit __state(_Receiver&& __rcvr, std::size_t __n_senders) noexcept
         : __count_{__n_senders}
         , __rcvr_{static_cast<_Receiver&&>(__rcvr)}
       {}
 
-      STDEXEC_IMMOVABLE(__opstate_base);
+      STDEXEC_IMMOVABLE(__state);
 
-      struct __forward_stop_request
+      void on_stop_requested() noexcept
       {
-        constexpr void operator()() const noexcept
-        {
-          // Temporarily increment the count to avoid concurrent/recursive
-          // arrivals to pull the rug under our feet. Relaxed memory order is
-          // fine here.
-          __op_->__count_.fetch_add(1, __std::memory_order_relaxed);
+        __stop_source_.request_stop();
+      }
 
-          __op_->__stop_source_.request_stop();
+      constexpr void __register_stop_callback() noexcept
+      {
+        this->register_stoppable(get_stop_token(STDEXEC::get_env(__rcvr_)));
+      }
 
-          // Arrive in order to decrement the count again and complete if
-          // needed.
-          __op_->__arrive();
-        }
+      constexpr void __deregister_stop_callback() noexcept
+      {
+        this->deregister_stoppable();
+      }
 
-        __opstate_base* __op_;
-      };
-
-      using __on_stop =
-        stop_callback_for_t<stop_token_of_t<env_of_t<_Receiver>&>, __forward_stop_request>;
-
-      inplace_stop_source      __stop_source_{};
-      std::optional<__on_stop> __on_stop_{};
+      inplace_stop_source __stop_source_{};
 
       // If this hits true, we store the result
       __std::atomic<bool> __emplaced_{false};
@@ -115,203 +99,170 @@ namespace experimental::execution
 
       _Receiver      __rcvr_;
       _ResultVariant __result_;
-
-      template <class _Tag, class... _Args>
-      void notify(_Tag, _Args&&... __args) noexcept
-      {
-        using __result_t = __decayed_tuple<_Tag, _Args...>;
-        bool __expect    = false;
-        if (__emplaced_.compare_exchange_strong(__expect,
-                                                true,
-                                                __std::memory_order_relaxed,
-                                                __std::memory_order_relaxed))
-        {
-          // This emplacement can happen only once
-          if constexpr ((__nothrow_decay_copyable<_Args> && ...))
-          {
-            __result_.template emplace<__result_t>(_Tag{}, static_cast<_Args&&>(__args)...);
-          }
-          else
-          {
-            STDEXEC_TRY
-            {
-              __result_.template emplace<__result_t>(_Tag{}, static_cast<_Args&&>(__args)...);
-            }
-            STDEXEC_CATCH_ALL
-            {
-              using __error_t = __tuple<set_error_t, std::exception_ptr>;
-              __result_.template emplace<__error_t>(set_error_t{}, std::current_exception());
-            }
-          }
-          // stop pending operations
-          __stop_source_.request_stop();
-        }
-        __arrive();
-      }
-
-      constexpr void __arrive() noexcept
-      {
-        // make __result_ emplacement visible when __count_ goes from one to
-        // zero This relies on the fact that each sender will call notify() at
-        // most once
-        if (__count_.fetch_sub(1, __std::memory_order_acq_rel) == 1)
-        {
-          __on_stop_.reset();
-          auto stop_token = get_stop_token(get_env(__rcvr_));
-          if (stop_token.stop_requested())
-          {
-            STDEXEC::set_stopped(static_cast<_Receiver&&>(__rcvr_));
-            return;
-          }
-          std::move(__result_).__complete(__rcvr_);
-        }
-      }
     };
 
-    template <class _Receiver, class _ResultVariant>
-    struct __receiver
+    // when_any(sndrs...): the children run concurrently, and see a stop token that the first
+    // one to complete (with any completion) triggers. The last one to complete completes the
+    // operation with the result of the first, or with stopped if the receiver has asked it to
+    // stop.
+    struct __algo : __facade::__defaults
     {
-     public:
-      using receiver_concept = STDEXEC::receiver_tag;
-
-      explicit __receiver(__opstate_base<_Receiver, _ResultVariant>* __op) noexcept
-        : __op_{__op}
-      {}
-
-      auto get_env() const noexcept -> __env_t<env_of_t<_Receiver>>
+      // The children see when_any's stop token.
+      template <std::size_t _Idx, class _Sender, class _Env>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __env_for(__facade::__child<_Idx>,
+                                      _Sender const &,
+                                      _Env&& __env) noexcept -> decltype(auto)
       {
-        auto __token = prop{get_stop_token, __op_->__stop_source_.get_token()};
-        return __env::__join(std::move(__token), STDEXEC::get_env(__op_->__rcvr_));
+        return __env::__join(prop{get_stop_token, inplace_stop_token{}},
+                             static_cast<_Env&&>(__env));
       }
 
-      template <class... _Args>
-      void set_value(_Args&&... __args) noexcept
+      template <std::size_t _Idx, class _State>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __get_env(__facade::__child<_Idx>, _State const & __state) noexcept
+        -> decltype(auto)
       {
-        __op_->notify(set_value_t(), static_cast<_Args&&>(__args)...);
+        return __env::__join(prop{get_stop_token, __state.__stop_source_.get_token()},
+                             STDEXEC::get_env(__state.__rcvr_));
       }
 
-      template <class _Error>
-      void set_error(_Error&& __err) noexcept
+      template <class _Sender, class _Receiver>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __get_state(_Sender&&, _Receiver __rcvr) noexcept
+        -> __state<_Receiver, __storage_t<_Sender, _Receiver>>
       {
-        __op_->notify(set_error_t(), static_cast<_Error&&>(__err));
+        return __state<_Receiver, __storage_t<_Sender, _Receiver>>(static_cast<_Receiver&&>(__rcvr),
+                                                                   __nbr_children_of<_Sender>);
       }
 
-      void set_stopped() noexcept
+      // Only forward the request to the children. The callback can still be running on
+      // another thread after the last child has arrived, so it must not arrive itself.
+      template <class _State, class _Children>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __start(_State& __state, _Children& __children) noexcept
       {
-        __op_->notify(set_stopped_t());
+        __state.__register_stop_callback();
+        return __facade::__choose(
+          __state.__stop_source_.stop_requested(),
+          [&]() noexcept { return __facade::__send(__state.__rcvr_, set_stopped); },
+          [&]() noexcept { return __children.__start_all(); });
       }
 
-     private:
-      __opstate_base<_Receiver, _ResultVariant>* __op_;
-    };
-
-    template <class _Receiver, class... _CvSenders>
-    struct __opstate
-      : __opstate_base<_Receiver, __results_storage_t<env_of_t<_Receiver>, _CvSenders...>>
-    {
-      using __storage_t  = __results_storage_t<env_of_t<_Receiver>, _CvSenders...>;
-      using __receiver_t = __receiver<_Receiver, __storage_t>;
-      using __op_base_t  = __opstate_base<_Receiver, __storage_t>;
-      using __opstates_t = __tuple<connect_result_t<_CvSenders, __receiver_t>...>;
-
-      static constexpr bool __nothrow_construct = (__nothrow_connectable<_CvSenders, __receiver_t>
-                                                   && ...);
-
-     public:
-      explicit __opstate(_Receiver&& __rcvr, _CvSenders&&... __sndrs) noexcept(__nothrow_construct)
-        : __op_base_t{static_cast<_Receiver&&>(__rcvr), sizeof...(_CvSenders)}
-        , __ops_{STDEXEC::connect(static_cast<_CvSenders&&>(__sndrs), __receiver_t{this})...}
-      {}
-
-      STDEXEC_IMMOVABLE(__opstate);
-
-      void start() & noexcept
+      // A child completed. The first to do so saves its result and stops the others. This
+      // relies on each child completing at most once.
+      template <std::size_t _Idx, class _State, class _Tag, class... _Args>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __complete(__facade::__child<_Idx>,
+                                       _State& __state,
+                                       _Tag,
+                                       _Args&&... __args) noexcept
       {
-        this->__on_stop_.emplace(get_stop_token(get_env(this->__rcvr_)),
-                                 typename __op_base_t::__forward_stop_request{this});
-        if (this->__stop_source_.stop_requested())
+        if constexpr (!__decay_copyable<_Args...>)
         {
-          STDEXEC::set_stopped(static_cast<_Receiver&&>(this->__rcvr_));
+          return __facade::__decay_copy_error<when_any_t, _Args...>();
         }
         else
         {
-          STDEXEC::__apply(STDEXEC::__for_each{STDEXEC::start}, __ops_);
+          __algo::__save(__state, _Tag(), static_cast<_Args&&>(__args)...);
+          return __algo::__arrive(__state);
         }
       }
 
      private:
-      __opstates_t __ops_;
+      template <class _State, class _Tag, class... _Args>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr void __save(_State& __state, _Tag, _Args&&... __args) noexcept
+      {
+        using __error_t  = __tuple<set_error_t, std::exception_ptr>;
+        using __result_t = __decayed_tuple<_Tag, _Args...>;
+        bool __expect    = false;
+        if (__state.__emplaced_.compare_exchange_strong(__expect,
+                                                        true,
+                                                        __std::memory_order_relaxed,
+                                                        __std::memory_order_relaxed))
+        {
+          STDEXEC_TRY
+          {
+            // This emplacement can happen only once
+            __state.__result_.template emplace<__result_t>(_Tag{}, static_cast<_Args&&>(__args)...);
+          }
+          STDEXEC_CATCH_ALL
+          {
+            if constexpr (__nothrow_decay_copyable<_Args...>)
+              __std::unreachable();
+            else
+              __state.__result_.template emplace<__error_t>(set_error_t{},
+                                                            std::current_exception());
+          }
+
+          // stop pending operations
+          __state.__stop_source_.request_stop();
+        }
+      }
+
+      // The last child to arrive completes the operation. This makes the emplacement of the
+      // result visible: __count_ goes from one to zero.
+      template <class _State>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __arrive(_State& __state) noexcept
+      {
+        return __facade::__when(
+          __state.__count_.fetch_sub(1, __std::memory_order_acq_rel) == 1,
+          [&]() noexcept
+          {
+            __state.__deregister_stop_callback();
+            return __facade::__choose(
+              get_stop_token(STDEXEC::get_env(__state.__rcvr_)).stop_requested(),
+              [&]() noexcept { return __facade::__send(__state.__rcvr_, set_stopped); },
+              [&]() noexcept { return __algo::__send_result(__state); });
+          });
+      }
+
+      template <class _State>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr auto __send_result(_State& __state) noexcept
+      {
+        return __facade::__visit(
+          __state.__result_,
+          [&]<class _Alt>(_Alt& __alt) noexcept
+          {
+            return STDEXEC::__apply(
+              [&]<class _Tag, class... _Ts>(_Tag, _Ts&... __ts) noexcept
+              { return __facade::__send(__state.__rcvr_, _Tag(), static_cast<_Ts&&>(__ts)...); },
+              __alt);
+          });
+      }
     };
-
-    template <class... _Senders>
-    struct __sender
-    {
-      template <class _Self, class _Receiver>
-      using __opstate_t = __opstate<_Receiver, __copy_cvref_t<_Self, _Senders>...>;
-
-      template <class _Self, class... _Env>
-      using __completions_t =
-        __minvoke<__completions_fn<_Env...>, __copy_cvref_t<_Self, _Senders>...>;
-     public:
-      using sender_concept = STDEXEC::sender_tag;
-
-      template <__not_decays_to<__sender>... _CvSenders>
-      explicit __sender(_CvSenders&&... __sndrs)
-        noexcept((__nothrow_decay_copyable<_CvSenders> && ...))
-        : __sndrs_{static_cast<_CvSenders&&>(__sndrs)...}
-      {}
-
-      template <__decay_copyable _Self, receiver _Receiver>
-      STDEXEC_EXPLICIT_THIS_BEGIN(auto connect)(this _Self&& __self, _Receiver __rcvr) noexcept(  //
-        STDEXEC::__nothrow_constructible_from<__opstate_t<_Self, _Receiver>,
-                                              _Receiver,
-                                              __copy_cvref_t<_Self, _Senders>...>)
-        -> __opstate_t<_Self, _Receiver>
-      {
-        return STDEXEC::__apply(STDEXEC::__construct_from<__opstate_t<_Self, _Receiver>>{},
-                                static_cast<_Self&&>(__self).__sndrs_,
-                                static_cast<_Receiver&&>(__rcvr));
-      }
-      STDEXEC_EXPLICIT_THIS_END(connect)
-
-      template <__decay_copyable _Self, class... _Env>
-      static consteval auto get_completion_signatures()
-      {
-        return __completions_t<_Self, _Env...>{};
-      }
-
-      template <class _Self, class... _Env>
-      static consteval auto get_completion_signatures()
-      {
-        return STDEXEC::__throw_compile_time_error<_SENDER_TYPE_IS_NOT_DECAY_COPYABLE_,
-                                                   _WITH_SENDERS_<_Senders>...>();
-      }
-
-     private:
-      __tuple<_Senders...> __sndrs_;
-    };
-
-    struct __when_any_t
-    {
-      template <class... _CvSenders>
-      using __sender_t = __sender<__decay_t<_CvSenders>...>;
-
-      auto operator()() const noexcept = delete;
-
-      template <sender... _CvSenders>
-      constexpr auto operator()(_CvSenders&&... __sndrs) const
-        noexcept((__nothrow_decay_copyable<_CvSenders> && ...)) -> __sender_t<_CvSenders...>
-      {
-        return __sender_t<_CvSenders...>(static_cast<_CvSenders&&>(__sndrs)...);
-      }
-    };
-
-    inline constexpr __when_any_t when_any{};
   }  // namespace __when_any
 
-  using __when_any::when_any;
+  struct when_any_t
+  {
+    auto operator()() const noexcept = delete;
+
+    template <STDEXEC::sender... _CvSenders>
+    constexpr auto operator()(_CvSenders&&... __sndrs) const
+      noexcept(STDEXEC::__nothrow_decay_copyable<_CvSenders...>)
+    {
+      return STDEXEC::__facade::__sender{when_any_t(),
+                                         STDEXEC::__(),
+                                         static_cast<_CvSenders&&>(__sndrs)...};
+    }
+  };
+
+  inline constexpr auto when_any = when_any_t();
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
 
+// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
+namespace STDEXEC
+{
+  template <>
+  struct __facade::__algorithm<exec::when_any_t> : exec::__when_any::__algo
+  {};
+}  // namespace STDEXEC
+
 STDEXEC_PRAGMA_POP()
+
+#include "../stdexec/__detail/__epilogue.hpp"

@@ -22,9 +22,7 @@ jobs:
         include:
           - { name: "CPU (clang 16, Debug)",         build: "Debug",   tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-stdlib=libc++" }
           - { name: "CPU (clang 16, Debug, c++23)",  build: "Debug",   tag: llvm16-cuda12.9, cxxstd: "23", cxxflags: "-stdlib=libc++" }
-          - { name: "CPU (clang 16, Debug, TSAN)",   build: "Debug",   tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-fsanitize=thread" }
-          - { name: "CPU (clang 16, Release)",       build: "Release", tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-stdlib=libc++" }
-          - { name: "CPU (clang 16, Release, ASAN)", build: "Release", tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-stdlib=libc++ -fsanitize=address -fsanitize-ignorelist=/home/coder/stdexec/sanitizer-ignorelist.txt" }
+          - { name: "CPU (clang 16, Release, parallel_scheduler)", build: "Release", tag: llvm16-cuda12.9, cxxstd: "20", cxxflags: "-stdlib=libc++", parallel_scheduler: true }
           - { name: "CPU (clang 22, Debug)",         build: "Debug",   tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++" }
           # Clang built from source at a pinned llvm-project commit, for the
           # modular build only. Pinned to the merge of llvm/llvm-project#224528,
@@ -33,27 +31,37 @@ jobs:
           # is cached by commit, so only bumping llvm_sha (or the image tag)
           # triggers a rebuild. This is the only modules row: move it to a
           # released Clang's image once one contains the fix.
-          - { name: "CPU (clang trunk, Debug, modules)", build: "Debug", tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++", llvm_sha: f970f59a9d4e6b8738547d01bc33e8a12df5244b }
-          - { name: "CPU (clang 22, Release)",       build: "Release", tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++" }
-          - { name: "CPU (clang 22, Release, noexcept)",       build: "Release", tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++ -fno-exceptions" }
+          - { name: "CPU (clang trunk, Debug, modules)", build: "Debug",   tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++", llvm_sha: f970f59a9d4e6b8738547d01bc33e8a12df5244b }
+          - { name: "CPU (clang 22, Release)",           build: "Release", tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++ -DSTDEXEC_ENABLE_EXTRA_TYPE_CHECKING" }
+          - { name: "CPU (clang 22, Release, noexcept)", build: "Release", tag: llvm22-cuda13.2, cxxstd: "23", cxxflags: "-stdlib=libc++ -fno-exceptions" }
+          # TSan in Clang < 18 and GCC < 15 aborts at startup ("unexpected
+          # memory mapping") when high-entropy ASLR places the executable
+          # outside its fixed shadow layout; newer runtimes re-exec without
+          # ASLR instead. Keep TSan jobs on toolchains at least that new.
+          - { name: "CPU (clang 22, Debug, TSAN, parallel_scheduler)", build: "Debug", tag: llvm22-cuda13.2, cxxstd: "20", cxxflags: "-fsanitize=thread", parallel_scheduler: true }
+          # Clang 16's ASan segfaults at startup under the same high-entropy
+          # ASLR; Clang 22's re-execs without ASLR instead.
+          - { name: "CPU (clang 22, Release, ASAN)", build: "Release", tag: llvm22-cuda13.2, cxxstd: "20", cxxflags: "-stdlib=libc++ -fsanitize=address -fsanitize-ignorelist=/home/coder/stdexec/sanitizer-ignorelist.txt" }
           - { name: "CPU (gcc 12, Debug)",           build: "Debug",   tag: gcc12-cuda12.9,  cxxstd: "20", cxxflags: "", }
           - { name: "CPU (gcc 12, Release)",         build: "Release", tag: gcc12-cuda12.9,  cxxstd: "20", cxxflags: "", }
           # With the following config, 2 tests mysteriously time out, but only in CI and not locally.
           # - { name: "CPU (gcc 12, Release, ASAN)",   build: "Release", tag: gcc12-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=address" }
-          - { name: "CPU (gcc 12, Release, TSAN)",   build: "Release", tag: gcc12-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=thread" }
           - { name: "CPU (gcc 13, Debug)",           build: "Debug",   tag: gcc13-cuda12.9,  cxxstd: "20", cxxflags: "", }
           - { name: "CPU (gcc 14, Debug)",           build: "Debug",   tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "", }
           - { name: "CPU (gcc 14, Debug, 32-bit)",   build: "Debug",   tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-m32 -D_GLIBCXX_USE_TBB_PAR_BACKEND=0", arch: 32 }
-          - { name: "CPU (gcc 14, Debug, ASAN)",     build: "Debug",   tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=address" }
-          - { name: "CPU (gcc 14, Debug, TSAN)",     build: "Debug",   tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=thread" }
+          - { name: "CPU (gcc 14, Debug, ASAN, parallel_scheduler)", build: "Debug", tag: gcc14-cuda12.9, cxxstd: "20", cxxflags: "-fsanitize=address", parallel_scheduler: true }
           - { name: "CPU (gcc 14, Release, ASAN)",   build: "Release", tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=address" }
           - { name: "CPU (gcc 14, Release, LEAK)",   build: "Release", tag: gcc14-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=leak", }
           - { name: "CPU (gcc 14, Release, c++23)",  build: "Release", tag: gcc14-cuda12.9,  cxxstd: "23", cxxflags: "", }
-          - { name: "CPU (gcc 15, Release, c++23)",  build: "Release", tag: gcc15-cuda12.9,  cxxstd: "23", cxxflags: "", }
+          - { name: "CPU (gcc 15, Release, c++23, parallel_scheduler)", build: "Release", tag: gcc15-cuda12.9, cxxstd: "23", cxxflags: "", parallel_scheduler: true }
           - { name: "CPU (gcc 15, Release, c++23,noexcept)",  build: "Release", tag: gcc15-cuda12.9,  cxxstd: "23", cxxflags: "-fno-exceptions", }
+          # See the note on the Clang TSan job above.
+          - { name: "CPU (gcc 15, Debug, TSAN)",     build: "Debug",   tag: gcc15-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=thread" }
+          - { name: "CPU (gcc 15, Release, TSAN)",   build: "Release", tag: gcc15-cuda12.9,  cxxstd: "20", cxxflags: "-fsanitize=thread" }
+          - { name: "CPU (gcc 16, Release, c++26)",  build: "Release", tag: gcc16-cuda13.5,  cxxstd: "26", cxxflags: "", }
     container:
-      options: -u root
-      image: rapidsai/devcontainers:26.08-cpp-${{ matrix.tag }}
+      options: -u root --cap-add SYS_PTRACE --security-opt label=disable --security-opt seccomp=unconfined
+      image: rapidsai/devcontainers:latest-cpp-${{ matrix.tag }}
     permissions:
       id-token: write # This is required for configure-aws-credentials
       contents: read  # This is required for actions/checkout
@@ -245,6 +253,7 @@ jobs:
             -DCMAKE_CXX_STANDARD:STRING=${{ matrix.cxxstd }} \
             -DCMAKE_CXX_EXTENSIONS:BOOL=OFF \
             -DSTDEXEC_BUILD_TESTS:BOOL=ON \
+            -DSTDEXEC_BUILD_PARALLEL_SCHEDULER:BOOL=${{ !!matrix.parallel_scheduler }} \
             -DSTDEXEC_BUILD_EXAMPLES:BOOL=${{ !contains(matrix.name, 'modules') }} \
             -DSTDEXEC_BUILD_MODULES:BOOL=${{ contains(matrix.name, 'modules') }} \
             ${LLVM_FROM_SOURCE_PREFIX:+"-DCMAKE_CXX_COMPILER=${LLVM_FROM_SOURCE_PREFIX}/bin/clang++"} \
@@ -332,16 +341,31 @@ jobs:
       - run: echo "CI (CPU) success"
 
   build-cpu-windows:
-    runs-on: windows-2022
+    # NVIDIA's self-hosted Windows runners are only available to this repo;
+    # forks fall back to a GitHub-hosted runner (nvbench does the same).
+    runs-on: ${{ github.repository == 'NVIDIA/stdexec' && 'windows-amd64-cpu16' || 'windows-2022' }}
     name: ${{ matrix.name }}
+    permissions:
+      id-token: write # This is required for configure-aws-credentials
+      contents: read  # This is required for actions/checkout
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc 14.43, Debug)",   tag: cuda12.9-cl14.43 }
-          - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc 14.43, Release)", tag: cuda12.9-cl14.43 }
-          - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc 14.50, Debug)",   tag: cuda13.2-cl14.50 }
-          - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc 14.50, Release)", tag: cuda13.2-cl14.50 }
+          # The Visual Studio Build Tools are installed on the runner by
+          # setup-windows-msvc.ps1, along with a pinned side-by-side toolset: 14.43 from
+          # the VS 2022 Build Tools, 14.50 from the VS 2026 ones. "latest" is VS 2026's
+          # default toolset.
+          - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc 14.43, Debug)",    vs: "2022", toolset: "14.43", toolset_component: "Microsoft.VisualStudio.Component.VC.14.43.17.13.x86.x64" }
+          - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc 14.43, Release)",  vs: "2022", toolset: "14.43", toolset_component: "Microsoft.VisualStudio.Component.VC.14.43.17.13.x86.x64" }
+          - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc 14.50, Debug)",    vs: "2026", toolset: "14.50", toolset_component: "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64" }
+          - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc 14.50, Release)",  vs: "2026", toolset: "14.50", toolset_component: "Microsoft.VisualStudio.Component.VC.14.50.18.0.x86.x64" }
+          # The default toolset of the VS 2026 Build Tools: the newest MSVC (14.52 at the moment).
+          - { compiler: "cl",       build: "Debug",   name: "CPU (Windows) (msvc latest, Debug)",   vs: "2026", toolset: "",      toolset_component: "" }
+          - { compiler: "cl",       build: "Release", name: "CPU (Windows) (msvc latest, Release)", vs: "2026", toolset: "",      toolset_component: "" }
           #- { compiler: "clang++",  build: "Debug",   name: "CPU (Windows) (clang, Debug)" }
           #- { compiler: "clang++",  build: "Release", name: "CPU (Windows) (clang, Release)" }
           #- { compiler: "clang-cl", build: "Debug",   name: "CPU (Windows) (clang-cl, Debug)" }
@@ -353,11 +377,58 @@ jobs:
         with:
           persist-credentials: false
 
+      # Build on the runner instead of in a rapidsai/devcontainers image: the
+      # Windows images are 6-9 GiB (they bundle a CUDA toolkit we don't use),
+      # and pulling one took 8-10 minutes, most of the job.
+      - name: Install the Visual Studio ${{ matrix.vs }} Build Tools
+        shell: pwsh
+        run: |
+          .github/workflows/setup-windows-msvc.ps1 -VsYear '${{ matrix.vs }}' -Toolset '${{ matrix.toolset }}' -ToolsetComponent '${{ matrix.toolset_component }}'
+
+      # The repo's action allowlist only admits specific commits of this
+      # action, not tags. This is the merge of the v0.0.11 release.
+      - name: Install sccache
+        uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - if: github.repository_owner == 'NVIDIA'
+        name: Get AWS credentials for sccache bucket
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-2
+          role-duration-seconds: 28800 # 8 hours
+          role-to-assume: arn:aws:iam::279114543810:role/gha-oidc-NVIDIA
+
+      # Only point sccache at the bucket when there are credentials for it (a
+      # fork has none); otherwise it keeps its local disk cache.
+      - if: github.repository_owner == 'NVIDIA'
+        name: Configure sccache
+        shell: pwsh
+        run: |
+          @(
+            'SCCACHE_BUCKET=rapids-sccache-devs',
+            'SCCACHE_IDLE_TIMEOUT=0',
+            'SCCACHE_REGION=us-east-2',
+            'SCCACHE_S3_KEY_PREFIX=nvidia-stdexec-dev'
+          ) | Add-Content -Path $env:GITHUB_ENV
+
+      # CCCL sees intermittent sccache auth failures on Windows at server
+      # start, so start it here, with a few retries, rather than lazily from
+      # the first compilation.
+      - name: Start sccache
+        shell: pwsh
+        run: |
+          foreach ($attempt in 1..5) {
+            sccache --start-server
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "sccache failed to start (attempt $attempt)"
+            Start-Sleep -Seconds 15
+          }
+          exit 1
+
       - name: Build and test CPU schedulers (Windows)
         shell: pwsh
         run: |
-          docker pull rapidsai/devcontainers:26.08-${{ matrix.tag }}-windows2022
-          docker run --isolation=process -v "$(pwd):C:/stdexec" rapidsai/devcontainers:26.08-${{ matrix.tag }}-windows2022 powershell C:/stdexec/.github/workflows/test-windows.ps1 -Compiler '${{ matrix.compiler }}' -Config '${{ matrix.build }}'
+          .github/workflows/test-windows.ps1 -Compiler '${{ matrix.compiler }}' -Config '${{ matrix.build }}'
 
   ci-cpu-windows:
     runs-on: windows-latest

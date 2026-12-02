@@ -26,6 +26,8 @@
 
 #include <memory>
 
+#include "../stdexec/__detail/__prologue.hpp"
+
 namespace experimental::execution
 {
   //////////////////////////////////////////////////////////////////////////////
@@ -135,7 +137,7 @@ namespace experimental::execution
       }
 
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      STDEXEC::submit_result<_Sender, __receiver<_Env>> __op_data_;
+      STDEXEC::__submit_result<_Sender, __receiver<_Env>> __op_data_;
     };
 
     template <class _Sender, class _Env>
@@ -257,7 +259,8 @@ namespace experimental::execution
       STDEXEC::apply_sender(__domain_t{},
                             *this,
                             static_cast<_Sender&&>(__sndr),
-                            static_cast<decltype(__env2)&&>(__env2));
+                            // not decltype(__env2)&&, from which nvcc drops the &&
+                            static_cast<STDEXEC::__as_root_env_t<_Env>&&>(__env2));
     }
 
     // Below is the default implementation for `start_detached`.
@@ -277,8 +280,7 @@ namespace experimental::execution
       {
         // If submit(sndr, rcvr) returns void, then no state needs to be kept
         // alive for the operation. We can just call submit and return.
-        STDEXEC::__submit::__submit(static_cast<_CvSender&&>(__sndr),
-                                    __start_detached::__submit_receiver{});
+        STDEXEC::__submit(static_cast<_CvSender&&>(__sndr), __start_detached::__submit_receiver{});
       }
       else
 #endif
@@ -320,3 +322,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
+
+#include "../stdexec/__detail/__epilogue.hpp"
