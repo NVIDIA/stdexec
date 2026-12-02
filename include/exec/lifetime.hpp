@@ -52,12 +52,24 @@ namespace experimental::execution
     template <typename T>
     class storage_for_object
     {
-      alignas(T) std::byte buffer_[sizeof(T)];
+      union type_
+      {
+        char c;
+        T    t;
+
+        constexpr type_() noexcept
+          : c()
+        {}
+
+        constexpr ~type_() noexcept {}
+      };
+
+      type_ storage_;
 
      public:
       constexpr auto get_storage() noexcept -> T*
       {
-        return reinterpret_cast<T*>(buffer_);
+        return std::addressof(storage_.t);
       }
 
       constexpr auto get_object() noexcept -> T&

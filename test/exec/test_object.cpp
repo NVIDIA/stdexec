@@ -19,6 +19,7 @@
 #include <exec/object.hpp>
 
 #include <catch2/catch_all.hpp>
+#include <exec/sync_object.hpp>
 #include <stdexec/execution.hpp>
 
 #include <memory>
@@ -61,6 +62,9 @@ namespace
       return ::STDEXEC::just(::STDEXEC::just());
     }
   };
+
+  static_assert(::exec::object<::exec::sync_object<int>>);
+  static_assert(::exec::object_in<::exec::sync_object<int>, ::STDEXEC::env<>>);
 
   static_assert(!::exec::object<no_type>);
 
