@@ -79,7 +79,8 @@ set(exec_test_sources
     test_frame_allocator.cpp
     test_memory_resource_adaptor.cpp
     test_exit_scope_sender.cpp
-    test_enter_scope_sender.cpp)
+    test_enter_scope_sender.cpp
+    test_enter_scopes.cpp)
 
 set_source_files_properties(
   test_any_sender.cpp PROPERTIES COMPILE_FLAGS
