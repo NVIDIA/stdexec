@@ -556,11 +556,22 @@ namespace STDEXEC
 
     // The receiver of an operation that an algorithm stores in its state: a
     // nested operation, or a child that the algorithm connects itself. Its
-    // member functions are not constexpr, so that their bodies are instantiated
-    // only once the state is complete. (The type of an operation can depend on
-    // its receiver's member functions, for example when the operation
-    // type-erases its receiver, and the state is incomplete while that type is
-    // computed. Clang instantiates constexpr functions eagerly.)
+    // member functions are constexpr, and they access the state, which is
+    // incomplete while the operation's type is computed (the state holds the
+    // operation). Naming them then is fine: their return types are declared.
+    // But Clang instantiates a constexpr function as soon as an instantiated
+    // body calls it, so nothing may build such a body while the state is
+    // incomplete. Building a body to deduce its return type is how that
+    // usually happens: a function on the way from computing an operation's
+    // type to this receiver's member functions (a connect, a subscribe, a
+    // function called with a context holding this receiver, ...) must not
+    // deduce its return type. Nor may a class that holds this receiver and is
+    // instantiated then have constexpr virtual functions that call it (Clang
+    // instantiates them with the class). An algorithm whose state must ask
+    // such a function for a type (as exec::create asks for the result of its
+    // function) can point this receiver at a part of the state that is
+    // complete by then. (See 8ee3a918b, "stdexec::__apply: Do Not Deduce
+    // Return Type".)
     template <class _Algo, class _Key, class _State, class _Env>
     struct __nested_receiver : _Algo::__receiver_base
     {
@@ -574,20 +585,20 @@ namespace STDEXEC
 
       template <class... _As>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
-      void set_value(_As &&...__as) noexcept
+      constexpr void set_value(_As &&...__as) noexcept
       {
         (void) _Algo::__complete(_Key(), *__state_, set_value_t(), static_cast<_As &&>(__as)...);
       }
 
       template <class _Error>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
-      void set_error(_Error &&__err) noexcept
+      constexpr void set_error(_Error &&__err) noexcept
       {
         (void) _Algo::__complete(_Key(), *__state_, set_error_t(), static_cast<_Error &&>(__err));
       }
 
       STDEXEC_ATTRIBUTE(always_inline, host, device)
-      void set_stopped() noexcept
+      constexpr void set_stopped() noexcept
       {
         (void) _Algo::__complete(_Key(), *__state_, set_stopped_t());
       }
@@ -595,7 +606,7 @@ namespace STDEXEC
       // Passes the items of the item source of a subscribed sender to the algorithm's __next
       template <class _Item, class _Rcvr = __state_receiver<_State, _Item>::__t>
       STDEXEC_ATTRIBUTE(always_inline)
-      auto set_next(_Item &&__item) & noexcept(noexcept(
+      constexpr auto set_next(_Item &&__item) & noexcept(noexcept(
         _Algo::__next(_Key(), __declval<_State &>(), __declval<_Rcvr &>(), __declval<_Item>())))
         -> decltype(_Algo::__next(_Key(),
                                   __declval<_State &>(),
@@ -606,7 +617,7 @@ namespace STDEXEC
       }
 
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      auto get_env() const noexcept -> _Env
+      constexpr auto get_env() const noexcept -> _Env
       {
         static_assert(__same_as<decltype(_Algo::__get_env(_Key(), *__state_)), _Env>,
                       "__get_env and __env_for must produce environments of the same type");

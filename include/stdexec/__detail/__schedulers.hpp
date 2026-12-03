@@ -138,7 +138,7 @@ namespace STDEXEC
    private:
     template <class _Scheduler>
     STDEXEC_ATTRIBUTE(host, device, always_inline)
-    static auto __schedule(_Scheduler &&__sched)
+    static constexpr auto __schedule(_Scheduler &&__sched)
       noexcept(noexcept(static_cast<_Scheduler &&>(__sched).schedule()))
         -> decltype(static_cast<_Scheduler &&>(__sched).schedule())
     {
@@ -167,13 +167,13 @@ namespace STDEXEC
     template <class _Scheduler>
       requires __has_schedule_member<_Scheduler> && __has_scheduler_concept<__decay_t<_Scheduler>>
     STDEXEC_ATTRIBUTE(host, device, always_inline)
-    auto operator()(_Scheduler &&__sched) const
+    constexpr auto operator()(_Scheduler &&__sched) const
       STDEXEC_AUTO_RETURN(__schedule(static_cast<_Scheduler &&>(__sched)))
 
     template <class _Scheduler>
       requires __has_schedule_member<_Scheduler>
     [[deprecated("The scheduler must define the schedule_concept tag.")]]
-    STDEXEC_ATTRIBUTE(host, device, always_inline) auto operator()(_Scheduler &&__sched) const
+    STDEXEC_ATTRIBUTE(host, device, always_inline) constexpr auto operator()(_Scheduler &&__sched) const
       STDEXEC_AUTO_RETURN(__schedule(static_cast<_Scheduler &&>(__sched)))
     // clang-format on
   };

@@ -537,7 +537,7 @@ namespace STDEXEC
         , __backend_(std::move(__backend))
       {}
 
-      constexpr void set_value() noexcept final
+      void set_value() noexcept final
       {
         // Send the stored values to the downstream receiver.
         __visit([](auto& __rcvr, auto& __tupl)
@@ -547,7 +547,7 @@ namespace STDEXEC
       }
 
       //! Actually runs the bulk operation over the specified range.
-      constexpr void execute(size_t __begin, size_t __end) noexcept final
+      void execute(size_t __begin, size_t __end) noexcept final
       {
         STDEXEC_TRY
         {
@@ -623,8 +623,25 @@ namespace STDEXEC
         , __attrs_{std::move(__sch)}
       {}
 
+      // The type of the operation state that connect returns. (Its return type is not
+      // deduced: deducing it would build the body, and so, in Clang, the bodies of the
+      // constexpr functions it calls, such as the receiver's get_env, which can use types
+      // that are incomplete then. See the comment on STDEXEC::__facade::__nested_receiver.)
       template <class _Rcvr>
-      constexpr auto connect(_Rcvr __rcvr) &&
+      static constexpr auto __opstate_type(_Sndr& __sndr) noexcept
+      {
+        auto& [__tag, __data, __child] = __sndr;
+        auto& [__pol, __shape, __fn]   = __data;
+        return __mtype<__bulk_opstate<decltype(__tag),
+                                      decltype(__pol),
+                                      decltype(__child),
+                                      decltype(__fn),
+                                      _Rcvr>>{};
+      }
+
+      template <class _Rcvr>
+      constexpr auto connect(
+        _Rcvr __rcvr) && -> __t<decltype(__bulk_sender::__opstate_type<_Rcvr>(__declval<_Sndr&>()))>
       {
         auto& [__tag, __data, __child] = __sndr_;
         auto& [__pol, __shape, __fn]   = __data;

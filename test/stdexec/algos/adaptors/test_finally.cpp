@@ -16,6 +16,7 @@
 #include <catch2/catch_all.hpp>
 
 #include "exec/finally.hpp"
+#include "test_common/constexpr.hpp"
 #include "test_common/type_helpers.hpp"
 
 #include <functional>
@@ -24,6 +25,11 @@ using namespace STDEXEC;
 
 namespace
 {
+#if STDEXEC_TEST_CONSTEXPR_NESTED_OPERATIONS()
+  // finally's operations complete through receivers that point into the finally
+  // operation, and are stored in an __optional
+  static_assert(constexpr_connect_and_start(exec::finally(just(5), just())) == 5);
+#endif
 
   TEST_CASE("finally is a sender", "[adaptors][finally]")
   {
