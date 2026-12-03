@@ -188,4 +188,21 @@ namespace
   }
 
 #endif
+
+  // The query member is noexcept. But the destructor may throw; hence, it is not an environment.
+  struct not_an_env_due_to_throwing_dtor
+  {
+    ~not_an_env_due_to_throwing_dtor() noexcept(false) {}
+
+    constexpr int query(FwdFoo) const noexcept
+    {
+      return 42;
+    }
+  };
+
+  static_assert(!ex::__queryable<not_an_env_due_to_throwing_dtor>);
+  static_assert(!ex::__queryable_with<not_an_env_due_to_throwing_dtor, FwdFoo>);
+  static_assert(!ex::__nothrow_queryable_with<not_an_env_due_to_throwing_dtor, FwdFoo>);
+  static_assert(!std::invocable<FwdFoo, not_an_env_due_to_throwing_dtor>);
+
 }  // namespace
