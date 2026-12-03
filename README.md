@@ -269,7 +269,7 @@ If you reference `stdexec` in academic work, please cite the standards proposal:
 @techreport{P2300,
   author = {Niebler, Eric and Shoop, Kirk and Baker, Lewis and Dominiak, Michał and
             Evtushenko, Georgy and Teodorescu, Lucian Radu and Howes, Lee and Garland,
-            Michael and Lelbach, Bryce Adelstein}
+            Michael and Lelbach, Bryce Adelstein},
   title  = {{P2300R10}: \texttt{std::execution}},
   institution = {ISO/IEC JTC1/SC22/WG21},
   year   = {2024},
