@@ -71,13 +71,23 @@ namespace experimental::execution
 
     struct __algo;
 
-    template <class _Sender, class _Receiver>
-    struct __state
+    // The part of the state that the context's receiver uses. (It is complete while
+    // __state's members are computed, which call the function with the context: so the
+    // receiver's member functions can be instantiated then.)
+    template <class _Receiver>
+    struct __state_base
     {
-      using __data_t    = __decay_t<__facade::__data_of_t<_Sender>>;
-      using __fun_t     = decltype(__data_t::__fun_);
-      using __args_t    = decltype(__data_t::__args_);
-      using __rcvr_t    = __facade::__receiver_t<__algo, __callback, __state, _Sender, _Receiver>;
+      _Receiver __rcvr_;
+    };
+
+    template <class _Sender, class _Receiver>
+    struct __state : __state_base<_Receiver>
+    {
+      using __data_t = __decay_t<__facade::__data_of_t<_Sender>>;
+      using __fun_t  = decltype(__data_t::__fun_);
+      using __args_t = decltype(__data_t::__args_);
+      using __rcvr_t =
+        __facade::__receiver_t<__algo, __callback, __state_base<_Receiver>, _Sender, _Receiver>;
       using __context_t = __context<__rcvr_t, __args_t>;
 
       static consteval auto __walking() noexcept -> bool
@@ -115,7 +125,6 @@ namespace experimental::execution
         }
       }
 
-      _Receiver          __rcvr_;
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       __context_t        __ctx_;
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
@@ -126,7 +135,7 @@ namespace experimental::execution
      private:
       template <class _Data>
       constexpr explicit __state(_Data&& __data, _Receiver&& __rcvr)
-        : __rcvr_(static_cast<_Receiver&&>(__rcvr))
+        : __state_base<_Receiver>{static_cast<_Receiver&&>(__rcvr)}
         , __ctx_{__rcvr_t{this}, static_cast<_Data&&>(__data).__args_}
         , __fun_(static_cast<_Data&&>(__data).__fun_)
       {}

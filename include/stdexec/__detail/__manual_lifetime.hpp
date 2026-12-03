@@ -25,6 +25,7 @@ import stdexec;
 #else
 
 #  include "__concepts.hpp"
+#  include "__utility.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <memory>
@@ -61,43 +62,70 @@ namespace STDEXEC
     constexpr auto __construct(_Args&&... __args)
       noexcept(STDEXEC::__nothrow_constructible_from<_Ty, _Args...>) -> _Ty&
     {
-      // Use placement new instead of std::construct_at to support aggregate
-      // initialization with brace elision.
-      return *std::launder(::new (static_cast<void*>(__buffer_))
-                             _Ty{static_cast<_Args&&>(__args)...});
+      STDEXEC_IF_CONSTEVAL
+      {
+        // Placement new is not usable in constant evaluation before C++26 (P2747), and
+        // std::construct_at uses parentheses, so brace-initialize via an emplacer.
+        return *std::construct_at(std::addressof(__value_),
+                                  STDEXEC::__emplace_from{
+                                    [&]() noexcept(
+                                      STDEXEC::__nothrow_constructible_from<_Ty, _Args...>)
+                                    { return _Ty{static_cast<_Args&&>(__args)...}; }});
+      }
+      else
+      {
+        // Use placement new instead of std::construct_at to support aggregate
+        // initialization with brace elision.
+        return *::new (static_cast<void*>(std::addressof(__value_)))
+          _Ty{static_cast<_Args&&>(__args)...};
+      }
     }
 
     //! Construct the `_Ty` in place from the result of calling `func`. There
     //! are no safeties guarding against the case that there's already one
     //! there.
     template <class _Func, class... _Args>
-    constexpr auto __construct_from(_Func&& func, _Args&&... __args) -> _Ty&
+    constexpr auto __construct_from(_Func&& func, _Args&&... __args)
+      noexcept(STDEXEC::__nothrow_callable<_Func, _Args...>) -> _Ty&
     {
-      // Use placement new instead of std::construct_at in case the function
-      // returns an immovable type.
-      return *std::launder(::new (static_cast<void*>(__buffer_))
-                             _Ty{static_cast<_Func&&>(func)(static_cast<_Args&&>(__args)...)});
+      STDEXEC_IF_CONSTEVAL
+      {
+        // std::construct_at would need _Ty to be movable, so convert from an emplacer,
+        // whose conversion function's result initializes the object directly.
+        return *std::construct_at(
+          std::addressof(__value_),
+          STDEXEC::__emplace_from{
+            [&]() noexcept(STDEXEC::__nothrow_callable<_Func, _Args...>) -> _Ty
+            { return static_cast<_Func&&>(func)(static_cast<_Args&&>(__args)...); }});
+      }
+      else
+      {
+        // Use placement new instead of std::construct_at in case the function
+        // returns an immovable type.
+        return *::new (static_cast<void*>(std::addressof(__value_)))
+          _Ty{static_cast<_Func&&>(func)(static_cast<_Args&&>(__args)...)};
+      }
     }
 
     //! End the lifetime of the contained `_Ty`.
     //! @pre The lifetime has started.
     constexpr void __destroy() noexcept
     {
-      std::destroy_at(&__get());
+      std::destroy_at(std::addressof(__value_));
     }
 
     //! Get access to the `_Ty`.
     //! @pre The lifetime has started.
     constexpr auto __get() & noexcept -> _Ty&
     {
-      return *reinterpret_cast<_Ty*>(__buffer_);
+      return __value_;
     }
 
     //! Get access to the `_Ty`.
     //! @pre The lifetime has started.
     constexpr auto __get() && noexcept -> _Ty&&
     {
-      return static_cast<_Ty&&>(*reinterpret_cast<_Ty*>(__buffer_));
+      return static_cast<_Ty&&>(__value_);
     }
 
     //! Get access to the `_Ty`.
@@ -105,7 +133,7 @@ namespace STDEXEC
     [[nodiscard]]
     constexpr auto __get() const & noexcept -> _Ty const &
     {
-      return *reinterpret_cast<_Ty const *>(__buffer_);
+      return __value_;
     }
 
     [[nodiscard]]
@@ -113,16 +141,21 @@ namespace STDEXEC
 
     constexpr auto operator->() noexcept -> _Ty*
     {
-      return reinterpret_cast<_Ty*>(__buffer_);
+      return std::addressof(__value_);
     }
 
     constexpr auto operator->() const noexcept -> _Ty const *
     {
-      return reinterpret_cast<_Ty const *>(__buffer_);
+      return std::addressof(__value_);
     }
 
    private:
-    alignas(_Ty) unsigned char __buffer_[sizeof(_Ty)]{};
+    // A union, rather than a byte buffer, so that the _Ty's lifetime can be managed
+    // in constant evaluation.
+    union
+    {
+      _Ty __value_;
+    };
   };
 
   template <class _Reference>

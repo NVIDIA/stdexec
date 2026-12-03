@@ -115,6 +115,63 @@ namespace STDEXEC
         { return static_cast<_Fn &&>(__fn)(static_cast<_As &&>(__as)...); });
     }
 
+    // Storage for the alternatives of a __variant. A union, rather than a byte buffer, so
+    // that the alternatives' lifetimes can be managed in constant evaluation.
+    template <class... _Ts>
+    union __union;
+
+    template <>
+    union __union<>
+    {};
+
+    template <class _Head, class... _Tail>
+    union __union<_Head, _Tail...>
+    {
+      STDEXEC_ATTRIBUTE(host, device)
+      constexpr __union() noexcept {}  // NOLINT(modernize-use-equals-default)
+
+      STDEXEC_ATTRIBUTE(host, device)
+      constexpr ~__union() {}  // NOLINT(modernize-use-equals-default)
+
+      _Head             __head_;
+      __union<_Tail...> __tail_;
+    };
+
+    // Returns the _Ny-th alternative of a __union.
+    // @pre It is the active alternative.
+    template <std::size_t _Ny, class _Union>
+    STDEXEC_ATTRIBUTE(host, device, always_inline)
+    constexpr auto __union_get(_Union &__u) noexcept -> auto &
+    {
+      if constexpr (_Ny == 0)
+      {
+        return __u.__head_;
+      }
+      else
+      {
+        return __var::__union_get<_Ny - 1>(__u.__tail_);
+      }
+    }
+
+    // Returns a pointer to the storage of the _Ny-th alternative of a __union with no
+    // active alternative, at which it may be constructed. The nested unions enclosing it
+    // are made active along the way, which constant evaluation requires and which is
+    // otherwise a no-op.
+    template <std::size_t _Ny, class _Union>
+    STDEXEC_ATTRIBUTE(host, device, always_inline)
+    constexpr auto __union_activate(_Union &__u) noexcept
+    {
+      if constexpr (_Ny == 0)
+      {
+        return std::addressof(__u.__head_);
+      }
+      else
+      {
+        std::construct_at(std::addressof(__u.__tail_));
+        return __var::__union_activate<_Ny - 1>(__u.__tail_);
+      }
+    }
+
     template <auto _Idx, class... _Ts>
     class __variant;
 
@@ -148,8 +205,6 @@ namespace STDEXEC
     template <std::size_t... _Is, __indices<_Is...> _Idx, class... _Ts>
     class __variant<_Idx, _Ts...>
     {
-      static constexpr std::size_t __max_size = STDEXEC::__umax({sizeof(_Ts)...});
-
       struct __move_visitor
       {
         template <class _Self, class _Ty>
@@ -175,16 +230,17 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(host, device)
       constexpr void __destroy() noexcept
       {
-        auto        __index = std::exchange(__index_, __variant_npos);
-        void *const __ptr   = __data();
+        auto __index = std::exchange(__index_, __variant_npos);
         if (__variant_npos != __index)
         {
-          ((_Is == __index ? std::destroy_at(static_cast<_Ts *>(__ptr)) : void(0)), ...);
+          ((_Is == __index ? std::destroy_at(std::addressof(__var::__union_get<_Is>(__storage_)))
+                           : void(0)),
+           ...);
         }
       }
 
-      std::size_t __index_{__variant_npos};
-      alignas(_Ts...) std::byte __storage_[__max_size];
+      std::size_t     __index_{__variant_npos};
+      __union<_Ts...> __storage_;
 
      public:
       template <std::size_t _Ny>
@@ -255,14 +311,14 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(host, device, always_inline)  //
         constexpr auto __data() noexcept -> void *
       {
-        return __storage_;
+        return std::addressof(__storage_);
       }
 
       [[nodiscard]]
       STDEXEC_ATTRIBUTE(host, device, always_inline)  //
         constexpr auto __data() const noexcept -> void const *
       {
-        return __storage_;
+        return std::addressof(__storage_);
       }
 
       [[nodiscard]]
@@ -305,9 +361,10 @@ namespace STDEXEC
 
         __destroy();
         auto  __sg  = __mk_index_guard(__index_, __new_index);
-        auto *__ptr = std::construct_at(static_cast<_Ty *>(__data()), static_cast<_As &&>(__as)...);
+        auto *__ptr = std::construct_at(__var::__union_activate<__new_index>(__storage_),
+                                        static_cast<_As &&>(__as)...);
         __sg.__dismiss();
-        return *std::launder(__ptr);
+        return *__ptr;
       }
 
       template <std::size_t _Ny, class... _As>
@@ -319,10 +376,10 @@ namespace STDEXEC
 
         __destroy();
         auto  __sg  = __mk_index_guard(__index_, _Ny);
-        auto *__ptr = std::construct_at(static_cast<__at_t<_Ny> *>(__data()),
+        auto *__ptr = std::construct_at(__var::__union_activate<_Ny>(__storage_),
                                         static_cast<_As &&>(__as)...);
         __sg.__dismiss();
-        return *std::launder(__ptr);
+        return *__ptr;
       }
 
       template <std::size_t _Ny, class _Fn, class... _As>
@@ -339,17 +396,17 @@ namespace STDEXEC
         STDEXEC_IF_CONSTEVAL
         {
           auto *__ptr = std::construct_at(
-            static_cast<__value_t *>(__data()),
+            __var::__union_activate<_Ny>(__storage_),
             __var::__mk_emplace_from_fn(static_cast<_Fn &&>(__fn), static_cast<_As &&>(__as)...));
           __sg.__dismiss();
-          return *std::launder(__ptr);
+          return *__ptr;
         }
         else
         {
-          auto *__ptr = ::new (__data())
+          auto *__ptr = ::new (static_cast<void *>(__var::__union_activate<_Ny>(__storage_)))
             __value_t(static_cast<_Fn &&>(__fn)(static_cast<_As &&>(__as)...));
           __sg.__dismiss();
-          return *std::launder(__ptr);
+          return *__ptr;
         }
       }
 
@@ -390,10 +447,9 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(nodiscard, host, device, always_inline)
       static constexpr auto __get(_Self &&__self) noexcept -> __copy_cvref_t<_Self, __at_t<_Ny>> &&
       {
-        using __value_t = __at_t<_Ny>;
         STDEXEC_ASSERT(_Ny == __self.__index_);
         return static_cast<__copy_cvref_t<_Self, __at_t<_Ny>> &&>(
-          *const_cast<__value_t *>(static_cast<__value_t const *>(__self.__data())));
+          __var::__union_get<_Ny>(__self.__storage_));
       }
     };
 
