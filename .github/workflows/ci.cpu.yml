@@ -196,13 +196,22 @@ jobs:
           role-duration-seconds: 28800 # 8 hours
           role-to-assume: arn:aws:iam::279114543810:role/gha-oidc-NVIDIA
       # gcc-multilib provides /usr/include/asm for -m32; g++-14-multilib only
-      # recommends it.
+      # recommends it. The image's ubuntu-toolchain-r PPAs are dropped first
+      # because launchpadcontent.net has been returning 503s. The archive's
+      # multilib packages need the archive's exact gcc-13/gcc-14 versions, so
+      # pin those above 1000 to make apt downgrade the PPA's newer ones.
       - if: ${{ matrix.arch == 32 }}
         name: Install the 32-bit toolchain
         shell: bash
         run: |
+          rm -f /etc/apt/sources.list.d/ubuntu-toolchain-r*
+          cat > /etc/apt/preferences.d/archive-gcc <<'EOF'
+          Package: *gcc-13* *gcc-14* *g++-13* *g++-14* *cpp-13* *cpp-14* *stdc++-13* *stdc++-14*
+          Pin: release o=Ubuntu
+          Pin-Priority: 1001
+          EOF
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends g++-14-multilib gcc-multilib
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --allow-downgrades g++-14-multilib gcc-multilib
       - name: Build and test CPU schedulers
         env:
           ASAN_OPTIONS: alloc_dealloc_mismatch=0
