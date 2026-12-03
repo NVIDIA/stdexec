@@ -19,7 +19,9 @@
 
 // When building the module, std::execution's policies come from `import std;`.
 #if !STDEXEC_NO_STDCPP_EXECUTION_POLICY() && !STDEXEC_USE_MODULES()
-#  if STDEXEC_NVHPC()
+#  if __has_include(<execution_policy>)  // See https://wg21.link/P4470
+#    include <execution_policy>          // IWYU pragma: keep
+#  elif STDEXEC_NVHPC()
 #    if defined(_NVHPC_STDEXEC_INCLUDE_IN_PROGRESS)
 // This was included indirectly from NVHPC's <execution> or <stop_token>.
 // Including <executon> will either be a no-op or will define the execution
