@@ -25,5 +25,11 @@
 // member) names an `__any` specialization. Make the type a nested class of a
 // class template with a dependent base, and expose it through an alias.
 
+// Header-only mode (which the test build enables for every target) compiles the
+// default parallel-scheduler implementation into the including TU. That
+// implementation legitimately instantiates __any specializations, so check the
+// normal mode, where it is built separately.
+#undef STDEXEC_PARALLEL_SCHEDULER_HEADER_ONLY
+
 #define STDEXEC_FORBID_ANY_INSTANTIATION
 #include <stdexec/execution.hpp>

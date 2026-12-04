@@ -259,8 +259,11 @@ namespace STDEXEC
     template <__not_same_as<task_scheduler> _Sch, class _Alloc = std::allocator<_Sch>>
       requires __infallible_scheduler<_Sch, __task::__env_t<true>>
     constexpr explicit type(_Sch __sch, _Alloc const & __alloc = {})
-      : __backend_(__backend_for{std::move(__sch), STDEXEC::__rebind_allocator<_Sch>(__alloc)},
-                   STDEXEC::__rebind_allocator<__backend_for<_Sch, _Alloc>>(__alloc))
+      : __backend_(
+          __backend_for<_Sch, typename std::allocator_traits<_Alloc>::template rebind_alloc<_Sch>>{
+            std::move(__sch),
+            STDEXEC::__rebind_allocator<_Sch>(__alloc)},
+          STDEXEC::__rebind_allocator<__backend_for<_Sch, _Alloc>>(__alloc))
     {
       using __opstate_t = __task::__opstate<_Alloc, schedule_result_t<_Sch>, __task::__env_t<true>>;
       static_assert(sizeof(__opstate_t) <= STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE,
