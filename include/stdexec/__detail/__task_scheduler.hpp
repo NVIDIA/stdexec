@@ -67,22 +67,26 @@ import stdexec;
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Warray-bounds")
 
+// NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
+
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
-  STDEXEC_MODULE_EXPORT
-  class task_scheduler;
-  STDEXEC_MODULE_EXPORT
-  struct task_scheduler_domain;
-
   namespace __task
   {
     using namespace parallel_scheduler_replacement;
 
-    // The concrete type-erased sender returned by task_scheduler::schedule()
-    struct __sender;
+    // Makes a type dependent so that naming it does not require completeness.
+    template <class _Ty, class...>
+    struct __defer
+    {
+      using __t = _Ty;
+    };
 
-    template <class _Sndr>
+    // The concrete type-erased sender returned by task_scheduler::schedule()
+    template <class _TaskSched = task_scheduler>
+    struct __sender_;
+    template <class _Sndr, class _TaskSched = task_scheduler>
     struct __bulk_sender;
 
     template <class _BulkTag, class _Policy, class _Fn, class _Rcvr, class _Values>
@@ -120,10 +124,16 @@ namespace STDEXEC
       // NOLINTEND(modernize-use-override)
     };
 
-    struct __any_task_scheduler_backend final
-      : STDEXEC::__any::__any<__task::__itask_scheduler_backend>
+    template <class _Dep = void>
+    struct __any_task_scheduler
     {
-      using STDEXEC::__any::__any<__task::__itask_scheduler_backend>::__any;
+      using __base_t =
+        typename __detail::__deferred_any<_Dep, __task::__itask_scheduler_backend>::__t;
+
+      struct __backend final : __base_t
+      {
+        using __base_t::__base_t;
+      };
     };
 
     ////////////////////////////////////////////////////////////////////////////
@@ -221,7 +231,8 @@ namespace STDEXEC
       else
       {
         auto __sch = get_completion_scheduler<set_value_t>(get_env(__sndr), __env);
-        return __task::__bulk_sender<_Sndr>{static_cast<_Sndr&&>(__sndr), std::move(__sch)};
+        return __task::__bulk_sender<_Sndr, task_scheduler>{static_cast<_Sndr&&>(__sndr),
+                                                            std::move(__sch)};
       }
     }
   };
@@ -234,8 +245,11 @@ namespace STDEXEC
   //! completion scheduler and domain.
   //!
   //! @see parallel_scheduler_backend
-  class task_scheduler
+  template <class _Dep>
+  class __task_scheduler_<_Dep>::type
   {
+    using __backend_t = typename __task::__any_task_scheduler<_Dep>::__backend;
+
     template <class _Sch, class _Alloc>
     class __backend_for;
 
@@ -244,7 +258,7 @@ namespace STDEXEC
 
     template <__not_same_as<task_scheduler> _Sch, class _Alloc = std::allocator<_Sch>>
       requires __infallible_scheduler<_Sch, __task::__env_t<true>>
-    constexpr explicit task_scheduler(_Sch __sch, _Alloc const & __alloc = {})
+    constexpr explicit type(_Sch __sch, _Alloc const & __alloc = {})
       : __backend_(__backend_for{std::move(__sch), STDEXEC::__rebind_allocator<_Sch>(__alloc)},
                    STDEXEC::__rebind_allocator<__backend_for<_Sch, _Alloc>>(__alloc))
     {
@@ -263,10 +277,10 @@ namespace STDEXEC
     }
 
     [[nodiscard]]
-    constexpr auto schedule() const noexcept -> __task::__sender;
+    constexpr auto schedule() const noexcept -> __task::__sender_<type>;
 
     [[nodiscard]]
-    bool operator==(task_scheduler const & __rhs) const noexcept = default;
+    bool operator==(type const & __rhs) const noexcept = default;
 
     [[nodiscard]]
     constexpr auto query(get_forward_progress_guarantee_t) const noexcept  //
@@ -289,11 +303,12 @@ namespace STDEXEC
     }
 
    private:
-    template <class>
+    template <class, class>
     friend struct __task::__bulk_sender;
-    friend struct __task::__sender;
+    template <class>
+    friend struct __task::__sender_;
 
-    __task::__any_task_scheduler_backend __backend_;
+    __backend_t __backend_;
   };
 
   namespace __task
@@ -303,11 +318,12 @@ namespace STDEXEC
     template <class _Rcvr>
     class __any_opstate
     {
+      using __backend_t = typename __defer<__any_task_scheduler<>::__backend, _Rcvr>::__t;
+
      public:
       using operation_state_concept = operation_state_tag;
 
-      constexpr explicit __any_opstate(__any_task_scheduler_backend __backend,
-                                       _Rcvr                        __rcvr) noexcept
+      constexpr explicit __any_opstate(__backend_t __backend, _Rcvr __rcvr) noexcept
         : __rcvr_proxy_(std::move(__rcvr))
         , __backend_(std::move(__backend))
       {}
@@ -319,17 +335,18 @@ namespace STDEXEC
 
      private:
       __detail::__receiver_proxy<_Rcvr, true> __rcvr_proxy_;
-      __any_task_scheduler_backend            __backend_;
+      __backend_t                             __backend_;
       alignas(STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN) std::byte
         __storage_[STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE];
     };
 
     //! @brief A type-erased sender returned by task_scheduler::schedule().
-    struct __sender
+    template <class _TaskSched>
+    struct __sender_
     {
       using sender_concept = sender_tag;
 
-      constexpr explicit __sender(task_scheduler __sch) noexcept
+      constexpr explicit __sender_(_TaskSched __sch) noexcept
         : __attrs_{std::move(__sch)}
       {}
 
@@ -356,13 +373,13 @@ namespace STDEXEC
       }
 
       [[nodiscard]]
-      constexpr auto get_env() const noexcept -> __sched_attrs<task_scheduler> const &
+      constexpr auto get_env() const noexcept -> __sched_attrs<_TaskSched> const &
       {
         return __attrs_;
       }
 
      private:
-      __sched_attrs<task_scheduler> __attrs_;
+      __sched_attrs<_TaskSched> __attrs_;
     };
 
     //! @brief A receiver used to connect the predecessor of a bulk operation
@@ -508,10 +525,9 @@ namespace STDEXEC
     struct __bulk_state final
       : __detail::__receiver_proxy_base<_Rcvr, bulk_item_receiver_proxy, true>
     {
-      constexpr explicit __bulk_state(_Rcvr                        __rcvr,
-                                      size_t                       __shape,
-                                      _Fn                          __fn,
-                                      __any_task_scheduler_backend __backend)
+      using __backend_t = typename __defer<__any_task_scheduler<>::__backend, _Rcvr>::__t;
+
+      constexpr explicit __bulk_state(_Rcvr __rcvr, size_t __shape, _Fn __fn, __backend_t __backend)
         : __bulk_state::__receiver_proxy_base(std::move(__rcvr))
         , __fn_(std::move(__fn))
         , __shape_(__shape)
@@ -553,10 +569,10 @@ namespace STDEXEC
       template <class, class, class, class, class>
       friend struct __bulk_receiver;
 
-      _Fn                          __fn_;
-      size_t                       __shape_;
-      _Values                      __values_{__no_init};
-      __any_task_scheduler_backend __backend_;
+      _Fn         __fn_;
+      size_t      __shape_;
+      _Values     __values_{__no_init};
+      __backend_t __backend_;
       alignas(STDEXEC_TASK_BULK_SCHEDULE_OPSTATE_ALIGN) std::byte
         __storage_[STDEXEC_TASK_BULK_SCHEDULE_OPSTATE_SIZE];
     };
@@ -566,13 +582,15 @@ namespace STDEXEC
     template <class _BulkTag, class _Policy, class _Sndr, class _Fn, class _Rcvr>
     struct __bulk_opstate
     {
+      using __backend_t = typename __defer<__any_task_scheduler<>::__backend, _Rcvr>::__t;
+
       using operation_state_concept = operation_state_tag;
 
-      constexpr explicit __bulk_opstate(_Sndr&&                      __sndr,
-                                        size_t                       __shape,
-                                        _Fn                          __fn,
-                                        _Rcvr                        __rcvr,
-                                        __any_task_scheduler_backend __backend)
+      constexpr explicit __bulk_opstate(_Sndr&&     __sndr,
+                                        size_t      __shape,
+                                        _Fn         __fn,
+                                        _Rcvr       __rcvr,
+                                        __backend_t __backend)
         : __state_{std::move(__rcvr), __shape, std::move(__fn), std::move(__backend)}
         , __opstate1_(STDEXEC::connect(static_cast<_Sndr&&>(__sndr), __rcvr_t{&__state_}))
       {}
@@ -592,12 +610,12 @@ namespace STDEXEC
       __opstate1_t                                            __opstate1_;
     };
 
-    template <class _Sndr>
+    template <class _Sndr, class _TaskSched>
     struct __bulk_sender
     {
       using sender_concept = sender_tag;
 
-      constexpr explicit __bulk_sender(_Sndr __sndr, task_scheduler __sch)
+      constexpr explicit __bulk_sender(_Sndr __sndr, _TaskSched __sch)
         : __sndr_(std::move(__sndr))
         , __attrs_{std::move(__sch)}
       {}
@@ -631,14 +649,14 @@ namespace STDEXEC
       }
 
       [[nodiscard]]
-      constexpr auto get_env() const noexcept -> __sched_attrs<task_scheduler> const &
+      constexpr auto get_env() const noexcept -> __sched_attrs<_TaskSched> const &
       {
         return __attrs_;
       }
 
      private:
-      _Sndr                         __sndr_;
-      __sched_attrs<task_scheduler> __attrs_;
+      _Sndr                     __sndr_;
+      __sched_attrs<_TaskSched> __attrs_;
     };
 
     //! Function called by the `bulk_chunked` operation; calls `execute` on the
@@ -740,14 +758,16 @@ namespace STDEXEC
     };
   }  // namespace __task
 
+  template <class _Dep>
   [[nodiscard]]
-  constexpr auto task_scheduler::schedule() const noexcept -> __task::__sender
+  constexpr auto __task_scheduler_<_Dep>::type::schedule() const noexcept -> __task::__sender_<type>
   {
-    return __task::__sender{*this};
+    return __task::__sender_<type>{*this};
   }
 
+  template <class _Dep>
   template <class _Sch, class _Alloc>
-  class task_scheduler::__backend_for : _Alloc
+  class __task_scheduler_<_Dep>::type::__backend_for : _Alloc
   {
     template <class _RcvrProxy, class _Env>
     friend struct __detail::__proxy_receiver;
@@ -856,14 +876,16 @@ namespace STDEXEC
                                                                __type_index __value_type,
                                                                void*        __dest) const noexcept
     {
-      if (__value_type == __mtypeid<task_scheduler>)
+      // dependent on _Rcvr so that task_scheduler is not instantiated until used
+      using __task_sched_t = typename __task::__defer<task_scheduler, _Rcvr>::__t;
+      if (__value_type == __mtypeid<__task_sched_t>)
       {
         if constexpr (__callable<get_start_scheduler_t, env_of_t<_Rcvr>>)
         {
           using __sched_t = __call_result_t<get_start_scheduler_t, env_of_t<_Rcvr>>;
-          if constexpr (__std::constructible_from<task_scheduler, __sched_t>)
+          if constexpr (__std::constructible_from<__task_sched_t, __sched_t>)
           {
-            auto& __val = *static_cast<std::optional<task_scheduler>*>(__dest);
+            auto& __val = *static_cast<std::optional<__task_sched_t>*>(__dest);
             __val.emplace(get_start_scheduler(get_env(__rcvr_)));
           }
         }
@@ -871,6 +893,8 @@ namespace STDEXEC
     }
   }  // namespace __detail
 }  // namespace STDEXEC
+
+// NOLINTEND(bugprone-derived-method-shadowing-base-method)
 
 #  include "__epilogue.hpp"
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

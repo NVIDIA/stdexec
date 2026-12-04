@@ -237,6 +237,16 @@ set_target_properties(
              CXX_STANDARD_REQUIRED ON
              CXX_EXTENSIONS OFF)
 
+# Regression test: including <stdexec/execution.hpp> must not instantiate any
+# __any<...> specialization (each costs tens of milliseconds of parse time).
+# Compile-only, so it is an OBJECT library that nothing links.
+add_library(verify_no_any_instantiation OBJECT
+            stdexec/detail/verify_no_any_instantiation.cpp)
+target_link_libraries(verify_no_any_instantiation PRIVATE STDEXEC::stdexec)
+set_target_properties(
+  verify_no_any_instantiation PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+                                         CXX_EXTENSIONS OFF)
+
 add_subdirectory(exec)
 
 if(STDEXEC_ENABLE_CUDA)

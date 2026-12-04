@@ -499,6 +499,29 @@ namespace STDEXEC
   struct sender_adaptor_closure;
 
   //////////////////////////////////////////////////////////////////////////////
+  // coroutine-related types
+
+  STDEXEC_MODULE_EXPORT
+  template <class _Ty = void, class _TaskEnv = env<>>
+  class [[nodiscard]] task;
+
+  // `task_scheduler` is an alias for a nested class of a class template so that
+  // its (expensive) type-erased backend member is not instantiated until a
+  // task_scheduler is actually used. The class is defined in
+  // __task_scheduler.hpp.
+  template <class _Dep = void>
+  struct __task_scheduler_
+  {
+    class type;
+  };
+
+  STDEXEC_MODULE_EXPORT
+  using task_scheduler = __task_scheduler_<>::type;
+
+  STDEXEC_MODULE_EXPORT
+  struct task_scheduler_domain;
+
+  //////////////////////////////////////////////////////////////////////////////
   // deprecated interfaces (see __deprecations.hpp):
   STDEXEC_MODULE_EXPORT_AUTHORING
   struct __transfer_just_t;

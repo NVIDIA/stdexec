@@ -29,7 +29,7 @@ import stdexec;
 #  include "__meta.hpp"
 #  include "__optional.hpp"
 #  include "__schedulers.hpp"
-#  include "__task_scheduler.hpp"
+#  include "__task_scheduler.hpp"  // IWYU pragma: export
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>
@@ -41,6 +41,8 @@ import stdexec;
 #  include "__prologue.hpp"
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmismatched-new-delete")
+
+// NOLINTBEGIN(bugprone-derived-method-shadowing-base-method)
 
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
@@ -414,8 +416,7 @@ namespace STDEXEC
 
   //////////////////////////////////////////////////////////////////////////////
   // STDEXEC::task
-  STDEXEC_MODULE_EXPORT
-  template <class _Ty = void, class _TaskEnv = env<>>
+  template <class _Ty /* = void */, class _TaskEnv /* = env<> */>
   class [[nodiscard]] task
   {
     struct __promise;
@@ -1056,6 +1057,8 @@ namespace STDEXEC
   };
 #  endif  // !STDEXEC_NO_STDCPP_COROUTINES()
 }  // namespace STDEXEC
+
+// NOLINTEND(bugprone-derived-method-shadowing-base-method)
 
 #  include "__epilogue.hpp"
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

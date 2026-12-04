@@ -52,9 +52,6 @@ STDEXEC_PRAGMA_IGNORE_GNU("-Warray-bounds")
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
-  STDEXEC_MODULE_EXPORT
-  class task_scheduler;
-
   namespace parallel_scheduler_replacement
   {
     //! Interface for completing a sender operation. Backend will call frontend
