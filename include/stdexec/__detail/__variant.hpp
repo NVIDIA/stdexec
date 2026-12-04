@@ -25,7 +25,6 @@ import stdexec;
 
 #  include "__meta.hpp"
 #  include "__scope.hpp"
-#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
 #  include "__utility.hpp"
 
@@ -107,6 +106,15 @@ namespace STDEXEC
                                        __var::__get<_Ny>(static_cast<_Self &&>(__self)));
     }
 
+    template <class _Fn, class... _As>
+    STDEXEC_ATTRIBUTE(host, device)
+    constexpr auto __mk_emplace_from_fn(_Fn &&__fn, _As &&...__as) noexcept
+    {
+      return STDEXEC::__emplace_from(
+        [&]() noexcept(__nothrow_callable<_Fn, _As...>)
+        { return static_cast<_Fn &&>(__fn)(static_cast<_As &&>(__as)...); });
+    }
+
     template <auto _Idx, class... _Ts>
     class __variant;
 
@@ -145,6 +153,7 @@ namespace STDEXEC
       struct __move_visitor
       {
         template <class _Self, class _Ty>
+        STDEXEC_ATTRIBUTE(host, device)
         constexpr void operator()(_Self &__self, _Ty &&__val) const  //
           noexcept(__nothrow_decay_copyable<_Ty>)
         {
@@ -155,6 +164,7 @@ namespace STDEXEC
       struct __copy_visitor
       {
         template <class _Self, class _Ty>
+        STDEXEC_ATTRIBUTE(host, device)
         constexpr void operator()(_Self &__self, _Ty const &__val) const  //
           noexcept(__nothrow_decay_copyable<_Ty>)
         {
@@ -315,27 +325,6 @@ namespace STDEXEC
         return *std::launder(__ptr);
       }
 
-      template <class _Fn, class... _As>
-      struct __emplace_from_fn
-      {
-        _Fn              &__fn_;
-        __tuple<_As &...> __as_;
-
-        static constexpr bool __is_nothrow = __nothrow_callable<_Fn, _As...>;
-
-        template <std::size_t... _Size>
-        constexpr auto
-        __call(std::index_sequence<_Size...>) const noexcept(__is_nothrow) -> decltype(auto)
-        {
-          return static_cast<_Fn &&>(__fn_)(static_cast<_As &&>(STDEXEC::__get<_Size>(__as_))...);
-        }
-
-        constexpr auto operator()() const noexcept(__is_nothrow) -> decltype(auto)
-        {
-          return __call(std::index_sequence_for<_As...>{});
-        }
-      };
-
       template <std::size_t _Ny, class _Fn, class... _As>
       STDEXEC_ATTRIBUTE(host, device)
       constexpr auto __emplace_from(_Fn &&__fn, _As &&...__as)
@@ -349,9 +338,9 @@ namespace STDEXEC
         auto __sg = __mk_index_guard(__index_, _Ny);
         STDEXEC_IF_CONSTEVAL
         {
-          auto *__ptr = std::construct_at<__value_t>(
+          auto *__ptr = std::construct_at(
             static_cast<__value_t *>(__data()),
-            STDEXEC::__emplace_from(__emplace_from_fn<_Fn, _As...>{__fn, {__as...}}));
+            __var::__mk_emplace_from_fn(static_cast<_Fn &&>(__fn), static_cast<_As &&>(__as)...));
           __sg.__dismiss();
           return *std::launder(__ptr);
         }
