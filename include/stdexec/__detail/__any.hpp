@@ -1837,9 +1837,22 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
 
   //////////////////////////////////////////////////////////////////////////////
   // any
+#  if defined(STDEXEC_FORBID_ANY_INSTANTIATION)
+  template <template <class> class>
+  inline constexpr bool __forbid_any_instantiation_v = false;
+#  endif
+
   template <template <class> class _Interface>
   struct __any : __value_proxy_model<_Interface>
   {
+#  if defined(STDEXEC_FORBID_ANY_INSTANTIATION)
+    // Test hook: `__any` is expensive to instantiate, so including a public
+    // header must not instantiate it. See
+    // test/stdexec/detail/verify_no_any_instantiation.cpp.
+    static_assert(__forbid_any_instantiation_v<_Interface>,
+                  "__any must not be instantiated by including a header");
+#  endif
+
    private:
     template <class _Other>
     static constexpr bool __as_large_as =
