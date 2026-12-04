@@ -26,20 +26,8 @@ import stdexec;
 #  include "__concepts.hpp"  // IWYU pragma: keep for __std::integral
 
 #  if !STDEXEC_USE_MODULES()
-#    // Define STDEXEC_DISABLE_CUDA_STD_ATOMIC to use std::atomic even when <cuda/std/atomic> is
-#    // available, e.g., so that Relacy can see the atomics.
-#    if !defined(STDEXEC_DISABLE_CUDA_STD_ATOMIC) && __has_include(<cuda/std/atomic>)
-#      include <cuda/std/atomic>
-#      define STDEXEC_HAS_CUDA_STD_ATOMIC() 1
-#    else
-#      include <atomic>
-#      define STDEXEC_HAS_CUDA_STD_ATOMIC() 0
-#    endif
-
+#    include <atomic>
 #    include <memory>
-#  else
-// this is the "use-std" case, but we rely on import std
-#    define STDEXEC_HAS_CUDA_STD_ATOMIC() 0
 #  endif
 
 #  include "__prologue.hpp"
@@ -50,23 +38,6 @@ STDEXEC_PRAGMA_IGNORE_MSVC(4996)  // 'foo': was declared deprecated
 
 namespace STDEXEC::__std
 {
-#  if STDEXEC_HAS_CUDA_STD_ATOMIC()
-
-  using cuda::std::atomic;
-  using cuda::std::atomic_ref;
-  using cuda::std::atomic_flag;
-  using cuda::std::atomic_ptrdiff_t;
-  using cuda::std::memory_order;
-  using cuda::std::memory_order_relaxed;
-  using cuda::std::memory_order_acquire;
-  using cuda::std::memory_order_release;
-  using cuda::std::memory_order_acq_rel;
-  using cuda::std::memory_order_seq_cst;
-  using cuda::std::atomic_thread_fence;
-  using cuda::std::atomic_signal_fence;
-
-#  else  // ^^^ STDEXEC_HAS_CUDA_STD_ATOMIC() / vvv !STDEXEC_HAS_CUDA_STD_ATOMIC()
-
   STDEXEC_MODULE_EXPORT_AUTHORING
   using std::atomic;
   STDEXEC_MODULE_EXPORT_AUTHORING
@@ -90,9 +61,9 @@ namespace STDEXEC::__std
   STDEXEC_MODULE_EXPORT_AUTHORING
   using std::atomic_signal_fence;
 
-#    if __cpp_lib_atomic_ref >= 201806L
+#  if __cpp_lib_atomic_ref >= 201806L
   using std::atomic_ref;
-#    else
+#  else
   inline constexpr int __atomic_flag_map[] = {
     __ATOMIC_RELAXED,
     __ATOMIC_CONSUME,
@@ -136,9 +107,7 @@ namespace STDEXEC::__std
       __atomic_store_n(__ptr_, __desired, __map_memory_order(__order));
     }
   };
-#    endif  // ^^^ __cpp_lib_atomic_ref < 201806L
-
-#  endif  // ^^^ !STDEXEC_HAS_CUDA_STD_ATOMIC()
+#  endif  // ^^^ __cpp_lib_atomic_ref < 201806L
 
   constexpr memory_order __memory_order_load(memory_order __order) noexcept
   {
@@ -147,7 +116,7 @@ namespace STDEXEC::__std
                                            : __order;
   }
 
-#  if __cpp_lib_atomic_shared_ptr >= 201711L && !STDEXEC_HAS_CUDA_STD_ATOMIC()
+#  if __cpp_lib_atomic_shared_ptr >= 201711L
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Ty>
   using __atomic_shared_ptr = std::atomic<std::shared_ptr<_Ty>>;
