@@ -246,9 +246,11 @@ namespace experimental::execution::__repeat
       decltype(__algo_base::__get_state<__mconst<__ignore>::__f>(__declval<_Sender>(),
                                                                  __declval<_Receiver>()));
 
+    using __iteration_effects_t = __facade::__effects<__facade::__starts<__bounce>>;
+
     // Starts an iteration: the trampoline, which starts the body
     template <class _State>
-    static constexpr auto __start_iteration(_State &__state) noexcept
+    static constexpr auto __start_iteration(_State &__state) noexcept -> __iteration_effects_t
     {
       using __bounce_rcvr_t = _State::__bounce_rcvr_t;
       auto &__op            = __state.__bounce_op_.__emplace_from(STDEXEC::connect,
@@ -269,9 +271,8 @@ namespace experimental::execution::__repeat
       }
       else
       {
-        using __result_t =
-          __facade::__union_t<decltype(__algo_base::__start_iteration(__state)),
-                              __facade::__effects<set_error_t(std::exception_ptr)>>;
+        using __eptr_effects_t = __facade::__effects<set_error_t(std::exception_ptr)>;
+        using __result_t       = __facade::__union_t<__iteration_effects_t, __eptr_effects_t>;
         STDEXEC_TRY
         {
           __state.__connect_body();

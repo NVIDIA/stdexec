@@ -554,68 +554,6 @@ namespace STDEXEC
       _State *__state_;
     };
 
-    // The receiver of an operation that an algorithm stores in its state: a
-    // nested operation, or a child that the algorithm connects itself. Its
-    // member functions are not constexpr, so that their bodies are instantiated
-    // only once the state is complete. (The type of an operation can depend on
-    // its receiver's member functions, for example when the operation
-    // type-erases its receiver, and the state is incomplete while that type is
-    // computed. Clang instantiates constexpr functions eagerly.)
-    template <class _Algo, class _Key, class _State, class _Env>
-    struct __nested_receiver : _Algo::__receiver_base
-    {
-      using receiver_concept   = receiver_tag;
-      using __child_receiver_t = void;  // see STDEXEC::__child_receiver
-
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      constexpr explicit __nested_receiver(_State *__state) noexcept
-        : __state_(__state)
-      {}
-
-      template <class... _As>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      void set_value(_As &&...__as) noexcept
-      {
-        (void) _Algo::__complete(_Key(), *__state_, set_value_t(), static_cast<_As &&>(__as)...);
-      }
-
-      template <class _Error>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      void set_error(_Error &&__err) noexcept
-      {
-        (void) _Algo::__complete(_Key(), *__state_, set_error_t(), static_cast<_Error &&>(__err));
-      }
-
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      void set_stopped() noexcept
-      {
-        (void) _Algo::__complete(_Key(), *__state_, set_stopped_t());
-      }
-
-      // Passes the items of the item source of a subscribed sender to the algorithm's __next
-      template <class _Item, class _Rcvr = __state_receiver<_State, _Item>::__t>
-      STDEXEC_ATTRIBUTE(always_inline)
-      auto set_next(_Item &&__item) & noexcept(noexcept(
-        _Algo::__next(_Key(), __declval<_State &>(), __declval<_Rcvr &>(), __declval<_Item>())))
-        -> decltype(_Algo::__next(_Key(),
-                                  __declval<_State &>(),
-                                  __declval<_Rcvr &>(),
-                                  __declval<_Item>()))
-      {
-        return _Algo::__next(_Key(), *__state_, __state_->__rcvr_, static_cast<_Item &&>(__item));
-      }
-
-      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      auto get_env() const noexcept -> _Env
-      {
-        static_assert(__same_as<decltype(_Algo::__get_env(_Key(), *__state_)), _Env>,
-                      "__get_env and __env_for must produce environments of the same type");
-        return _Algo::__get_env(_Key(), *__state_);
-      }
-
-      _State *__state_;
-    };
-
     // The receiver of an operation that an algorithm stores in its state, when the state's
     // receiver is an archetype (as in the walk). Its completions do nothing, so analyzing an
     // algorithm does not instantiate the code that completes it. (That would instantiate
@@ -623,14 +561,12 @@ namespace STDEXEC
     // a CUDA stream operation completes a receiver that is not a stream receiver from a
     // kernel. And the algorithm's handlers need not be callable there.)
     template <class _Env>
-    struct __nested_receiver_archetype : __receiver_archetype<_Env>
+    struct __receiver_archetype : STDEXEC::__receiver_archetype<_Env>
     {
-      __nested_receiver_archetype() = default;
+      __receiver_archetype() = default;
 
-      template <class _State>
       STDEXEC_ATTRIBUTE(host, device)
-      constexpr explicit __nested_receiver_archetype(_State *) noexcept
-      {}
+      constexpr explicit __receiver_archetype(void *) noexcept {}
     };
 
     // (A class keyed only by whether the state's receiver is an archetype, so that the debug
@@ -642,10 +578,10 @@ namespace STDEXEC
     struct __receiver_of
     {
       template <class _Algo, class _Key, class _State, class _Sender, class _Receiver>
-      using __f = __nested_receiver<_Algo,
-                                    _Key,
-                                    _State,
-                                    __facade::__env_t<_Algo, _Key, _Sender, env_of_t<_Receiver>>>;
+      using __f = __receiver<_Algo,
+                             _Key,
+                             _State,
+                             __facade::__env_t<_Algo, _Key, _Sender, env_of_t<_Receiver>>>;
     };
 
     template <>
@@ -653,7 +589,7 @@ namespace STDEXEC
     {
       template <class _Algo, class _Key, class _State, class _Sender, class _Receiver>
       using __f =
-        __nested_receiver_archetype<__facade::__env_t<_Algo, _Key, _Sender, env_of_t<_Receiver>>>;
+        __receiver_archetype<__facade::__env_t<_Algo, _Key, _Sender, env_of_t<_Receiver>>>;
     };
 
     // The receiver to which an algorithm connects an operation it stores in its state
@@ -835,42 +771,22 @@ namespace STDEXEC
       template <class _State, class _Child, class _Rcvr>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr auto operator()(_State &__state, _Child &&__child_sndr, _Rcvr &&__rcvr) const
-        noexcept(noexcept(_Algo::__connect(__child<_Idx>(),
-                                           __state,
-                                           static_cast<_Child &&>(__child_sndr),
-                                           static_cast<_Rcvr &&>(__rcvr))))
-          -> decltype(_Algo::__connect(__child<_Idx>(),
-                                       __state,
-                                       static_cast<_Child &&>(__child_sndr),
-                                       static_cast<_Rcvr &&>(__rcvr)))
-      {
-        return _Algo::__connect(__child<_Idx>(),
-                                __state,
-                                static_cast<_Child &&>(__child_sndr),
-                                static_cast<_Rcvr &&>(__rcvr));
-      }
+        STDEXEC_AUTO_RETURN(_Algo::__connect(__child<_Idx>(),
+                                             __state,
+                                             static_cast<_Child &&>(__child_sndr),
+                                             static_cast<_Rcvr &&>(__rcvr)))
     };
 
     template <class _Algo, std::size_t _Idx>
     struct __attach_child_fn<_Algo, _Idx, true>
     {
       template <class _State, class _Child, class _Rcvr>
-      STDEXEC_ATTRIBUTE(always_inline)
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr auto operator()(_State &__state, _Child &&__child_sndr, _Rcvr &&__rcvr) const
-        noexcept(noexcept(_Algo::__subscribe(__child<_Idx>(),
-                                             __state,
-                                             static_cast<_Child &&>(__child_sndr),
-                                             static_cast<_Rcvr &&>(__rcvr))))
-          -> decltype(_Algo::__subscribe(__child<_Idx>(),
-                                         __state,
-                                         static_cast<_Child &&>(__child_sndr),
-                                         static_cast<_Rcvr &&>(__rcvr)))
-      {
-        return _Algo::__subscribe(__child<_Idx>(),
-                                  __state,
-                                  static_cast<_Child &&>(__child_sndr),
-                                  static_cast<_Rcvr &&>(__rcvr));
-      }
+        STDEXEC_AUTO_RETURN(_Algo::__subscribe(__child<_Idx>(),
+                                               __state,
+                                               static_cast<_Child &&>(__child_sndr),
+                                               static_cast<_Rcvr &&>(__rcvr)))
     };
 
     // The function object that attaches the child keyed by __child<_Idx> of a sender of type

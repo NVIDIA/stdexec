@@ -143,6 +143,7 @@ namespace experimental::execution::asio
       template <::STDEXEC::receiver Receiver>
       constexpr auto connect(Receiver rcvr) const & noexcept(
         ::STDEXEC::__nothrow_connectable<Sender const &, receiver<Receiver>>)
+        -> ::STDEXEC::connect_result_t<Sender const &, receiver<Receiver>>
       {
         return ::STDEXEC::connect(sndr_, receiver{static_cast<Receiver &&>(rcvr)});
       }
@@ -150,6 +151,7 @@ namespace experimental::execution::asio
       template <::STDEXEC::receiver Receiver>
       constexpr auto connect(Receiver rcvr) && noexcept(
         ::STDEXEC::__nothrow_connectable<Sender, receiver<Receiver>>)
+        -> ::STDEXEC::connect_result_t<Sender, receiver<Receiver>>
       {
         return ::STDEXEC::connect(static_cast<Sender &&>(sndr_),
                                   receiver{static_cast<Receiver &&>(rcvr)});

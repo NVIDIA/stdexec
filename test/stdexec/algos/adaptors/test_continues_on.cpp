@@ -20,6 +20,7 @@
 #include <exec/sender_for.hpp>
 #include <exec/start_detached.hpp>
 #include <exec/static_thread_pool.hpp>
+#include <test_common/constexpr.hpp>
 #include <test_common/non_completion_query.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
@@ -37,6 +38,13 @@ using namespace std::chrono_literals;
 
 namespace
 {
+#if STDEXEC_TEST_CONSTEXPR_NESTED_OPERATIONS()
+  // continues_on's schedule operation completes through a receiver that points into the
+  // continues_on operation, and the values it forwards are stored in a __variant
+  static_assert(constexpr_connect_and_start(ex::just(4) | ex::continues_on(ex::inline_scheduler{}))
+                == 4);
+#endif
+
   template <class Sender>
   using value_type_of_t =
     ex::value_types_of_t<Sender, ex::env<>, std::type_identity_t, std::type_identity_t>;

@@ -72,17 +72,35 @@ namespace STDEXEC
       }
     }
 
+    template <class _Sender, class _Receiver>
+    using __static_memfn_result_t = decltype(STDEXEC_REMOVE_REFERENCE(
+      _Sender)::__static_subscribe(__declval<_Sender>(), __declval<_Receiver>()));
+
+    template <class _Sender, class _Receiver>
+    using __memfn_result_t = decltype(__declval<_Sender>().subscribe(__declval<_Receiver>()));
+
+    // The result of subscribing, without building the body of __subscribe_t::operator()
+    // (see below)
+    template <class _Sender, class _Receiver>
+    using __result_t = __minvoke_if_c<__has_static_memfn<_Sender, _Receiver>,
+                                      __q<__static_memfn_result_t>,
+                                      __q<__memfn_result_t>,
+                                      _Sender,
+                                      _Receiver>;
+
     // The customization point behind exec::subscribe. A sender hooks it with a
     // static __static_subscribe(sndr, rcvr) member or a subscribe(rcvr) member
     // function, the static one taking precedence. Senders defined in stdexec can
-    // use this to behave as sequence senders without depending on exec.
+    // use this to behave as sequence senders without depending on exec. (Its return type
+    // is not deduced: deducing it would build its body, and so, in Clang, the bodies of the
+    // constexpr functions that it calls, which can use types that are incomplete then.)
     struct __subscribe_t
     {
       template <class _Sender, class _Receiver>
         requires __has_static_memfn<_Sender, _Receiver> || __has_memfn<_Sender, _Receiver>
       STDEXEC_ATTRIBUTE(always_inline)
       constexpr auto operator()(_Sender&& __sndr, _Receiver __rcvr) const
-        noexcept(__nothrow_subscribe<_Sender, _Receiver>()) -> decltype(auto)
+        noexcept(__nothrow_subscribe<_Sender, _Receiver>()) -> __result_t<_Sender, _Receiver>
       {
         if constexpr (__has_static_memfn<_Sender, _Receiver>)
         {
