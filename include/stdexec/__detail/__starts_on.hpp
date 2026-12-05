@@ -32,7 +32,6 @@ import stdexec;
 #  include "__sender_facade.hpp"
 #  include "__sender_introspection.hpp"
 #  include "__senders.hpp"
-#  include "__utility.hpp"
 
 #  include "__prologue.hpp"
 

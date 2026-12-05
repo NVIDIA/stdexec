@@ -31,7 +31,6 @@ import stdexec;
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>
 #    include <memory>
-#    include <new>
 #    include <utility>
 #  endif
 
