@@ -58,6 +58,16 @@ namespace STDEXEC
     template <class _Token, class _Receiver>
     __state(_Token, _Receiver) -> __state<_Token, _Receiver>;
 
+    struct __stop_when_t;
+
+    template <class _Token, class _Sender>
+    struct __stop_when_sender : __facade::__sender<__stop_when_t, _Token, _Sender>
+    {};
+
+    template <class _Token, class _Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      __stop_when_sender(__stop_when_t, _Token, _Sender) -> __stop_when_sender<_Token, _Sender>;
+
     struct __stop_when_t
     {
       template <sender _Sender, unstoppable_token _Token>
@@ -71,7 +81,7 @@ namespace STDEXEC
       constexpr auto operator()(_Sender&& __sndr, _Token&& __token) const
         noexcept(__nothrow_decay_copyable<_Sender> && __nothrow_decay_copyable<_Token>)
       {
-        return __facade::__sender{__stop_when_t(),
+        return __stop_when_sender{__stop_when_t(),
                                   static_cast<_Token&&>(__token),
                                   static_cast<_Sender&&>(__sndr)};
       }

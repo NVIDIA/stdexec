@@ -94,6 +94,16 @@ namespace STDEXEC
       void (*__complete_)(__join_state_base*) noexcept;
     };
 
+    struct __scope_join_t;
+
+    template <class _Scope>
+    struct __scope_join_sender : __facade::__sender<__scope_join_t, _Scope*>
+    {};
+
+    template <class _Scope>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __scope_join_sender(__scope_join_t, _Scope*) -> __scope_join_sender<_Scope>;
+
     struct __scope_join_t
     {};
 
@@ -829,7 +839,7 @@ namespace STDEXEC
     sender auto join() noexcept
     {
       // [exec.simple.counting.mem] paragraph 4
-      return __facade::__sender{__counting_scopes::__scope_join_t(), this};
+      return __counting_scopes::__scope_join_sender{__counting_scopes::__scope_join_t(), this};
     }
 
    private:
@@ -902,7 +912,7 @@ namespace STDEXEC
     [[nodiscard]]
     sender auto join() noexcept
     {
-      return __facade::__sender{__counting_scopes::__scope_join_t(), this};
+      return __counting_scopes::__scope_join_sender{__counting_scopes::__scope_join_t(), this};
     }
 
     void request_stop() noexcept

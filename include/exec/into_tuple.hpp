@@ -82,6 +82,16 @@ namespace experimental::execution
     };
   }  // namespace _into_tuple
 
+  struct into_tuple_t;
+
+  template <class _Sender>
+  struct into_tuple_sender : STDEXEC::__facade::__sender<into_tuple_t, STDEXEC::__, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    into_tuple_sender(into_tuple_t, STDEXEC::__, _Sender) -> into_tuple_sender<_Sender>;
+
   struct into_tuple_t
   {
     template <STDEXEC::sender Sender>
@@ -89,7 +99,7 @@ namespace experimental::execution
       noexcept(STDEXEC::__nothrow_decay_copyable<Sender>)
     {
       using namespace STDEXEC;
-      return __facade::__sender{into_tuple_t(), __(), static_cast<Sender &&>(__sndr)};
+      return into_tuple_sender{into_tuple_t(), __(), static_cast<Sender &&>(__sndr)};
     }
 
     STDEXEC_ATTRIBUTE(always_inline)

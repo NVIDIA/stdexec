@@ -798,6 +798,23 @@ namespace experimental::execution::__shared
   struct __sender_tag
   {};
 
+  // The sender that describes a split or ensure_started sender, which its domain customizes
+  // (see __describe_algo). Its data is the environment.
+  template <class _Tag, class _Env, class _Child>
+  struct describing_sender : __facade::__sender<_Tag, _Env, _Child>
+  {};
+
+  template <class _Tag, class _Env, class _Child>
+  describing_sender(_Tag, _Env, _Child) -> describing_sender<_Tag, _Env, _Child>;
+
+  // The senders that split and ensure_started return. Their data is a __handle.
+  template <class _Tag, class _Handle>
+  struct shared_sender : __facade::__sender<__sender_tag<_Tag>, _Handle>
+  {};
+
+  template <class _Tag, class _Handle>
+  shared_sender(__sender_tag<_Tag>, _Handle) -> shared_sender<_Tag, _Handle>;
+
   template <class _Tag, class _CvChild, class _Env>
   constexpr auto __make_sender(_Tag, _CvChild &&__child, _Env &&__env)
   {
@@ -805,8 +822,8 @@ namespace experimental::execution::__shared
     using __data_env_t = __decay_t<_Env>;
     auto __sh_state    = __shared::__mk_sh_state(__child_t(static_cast<_CvChild &&>(__child)),
                                               __data_env_t(static_cast<_Env &&>(__env)));
-    return __facade::__sender{__sender_tag<_Tag>(),
-                              __handle<_Tag, __child_t, __data_env_t>(std::move(__sh_state))};
+    return shared_sender{__sender_tag<_Tag>(),
+                         __handle<_Tag, __child_t, __data_env_t>(std::move(__sh_state))};
   }
 
   struct _AN_ENSURE_STARTED_SENDER_CAN_ONLY_BE_CONNECTED_AS_AN_RVALUE_;

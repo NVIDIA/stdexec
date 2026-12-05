@@ -56,6 +56,16 @@ namespace STDEXEC
   struct _CANNOT_RESTORE_EXECUTION_CONTEXT_AFTER_ON_;
   struct _ON_NEEDS_A_SENDER_OR_A_SENDER_ADAPTOR_CLOSURE_;
 
+  // on(sndr, sch, clsur) keeps its scheduler and closure as its data.
+  template <class _Scheduler, class _Closure, class _Sender>
+  struct __on_closure_sender : __facade::__sender<on_t, __tuple<_Scheduler, _Closure>, _Sender>
+  {};
+
+  template <class _Scheduler, class _Closure, class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __on_closure_sender(on_t, __tuple<_Scheduler, _Closure>, _Sender)
+      -> __on_closure_sender<_Scheduler, _Closure, _Sender>;
+
   namespace __on
   {
     // The error for `sndr | on(sch)`: `on` has no form that takes only a
@@ -76,6 +86,9 @@ namespace STDEXEC
     template <class _Tag, class _Data, class _Child>
     inline constexpr bool __has_closure_v<__facade::__sender<_Tag, _Data, _Child>> =
       !__same_as<_Data, __>;
+
+    template <class _Scheduler, class _Closure, class _Child>
+    inline constexpr bool __has_closure_v<__on_closure_sender<_Scheduler, _Closure, _Child>> = true;
 
     // The sender that `on` runs on another scheduler: sndr, in both forms. (on(sch, sndr)
     // keeps it in starts_on(sch, sndr).)
@@ -136,47 +149,6 @@ namespace STDEXEC
       _WHERE_(_IN_ALGORITHM_, on_t),
       _WITH_SENDER_<__decay_t<__user_child_t<_Sender>>>,
       _WITH_ENVIRONMENT_(_Env)>;
-
-    // on(sch, sndr) keeps the sender that it runs, starts_on(sch, sndr), so that `on` does
-    // not make it again when it is lowered, or when its attributes are asked for. Its
-    // structured bindings are those of the standard's on(sch, sndr): the tag, sch, and sndr,
-    // which are the parts of starts_on(sch, sndr) after its tag.
-    // (It has the template parameters of the facade sender that it is, so that it is taken
-    // apart the same way.)
-    template <class _Tag, class _Data, class _StartsOn>
-    struct __sndr : __facade::__sender<_Tag, _Data, _StartsOn>
-    {
-      template <std::size_t _Idx, class _Self>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __part(_Self&& __self) noexcept -> decltype(auto)
-      {
-        if constexpr (_Idx == 0)
-          return _Tag();
-        else
-          return STDEXEC::__get<_Idx>(__facade::__get_child<0>(static_cast<_Self&&>(__self)));
-      }
-
-      template <std::size_t _Idx>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      constexpr auto get() & noexcept -> decltype(auto)
-      {
-        return __sndr::__part<_Idx>(*this);
-      }
-
-      template <std::size_t _Idx>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      constexpr auto get() const & noexcept -> decltype(auto)
-      {
-        return __sndr::__part<_Idx>(*this);
-      }
-
-      template <std::size_t _Idx>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      constexpr auto get() && noexcept -> decltype(auto)
-      {
-        return __sndr::__part<_Idx>(static_cast<__sndr&&>(*this));
-      }
-    };
 
     // `on` is lowered (see on_t::transform_sender) to the senders it is made of:
     //   on(sch, sndr) to continues_on(starts_on(sch, sndr), orig_sch), and
@@ -328,6 +300,48 @@ namespace STDEXEC
     };
   }  // namespace __on
 
+  // on(sch, sndr) keeps the sender that it runs, starts_on(sch, sndr), so that `on` does
+  // not make it again when it is lowered, or when its attributes are asked for. Its
+  // structured bindings are those of the standard's on(sch, sndr): the tag, sch, and sndr,
+  // which are the parts of starts_on(sch, sndr) after its tag.
+  template <class _StartsOn>
+  struct __on_sender : __facade::__sender<on_t, __, _StartsOn>
+  {
+    template <std::size_t _Idx, class _Self>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    static constexpr auto __part(_Self&& __self) noexcept -> decltype(auto)
+    {
+      if constexpr (_Idx == 0)
+        return typename __on_sender::__tag_t();
+      else
+        return STDEXEC::__get<_Idx>(__facade::__get_child<0>(static_cast<_Self&&>(__self)));
+    }
+
+    template <std::size_t _Idx>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto get() & noexcept -> decltype(auto)
+    {
+      return __on_sender::__part<_Idx>(*this);
+    }
+
+    template <std::size_t _Idx>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto get() const & noexcept -> decltype(auto)
+    {
+      return __on_sender::__part<_Idx>(*this);
+    }
+
+    template <std::size_t _Idx>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto get() && noexcept -> decltype(auto)
+    {
+      return __on_sender::__part<_Idx>(static_cast<__on_sender&&>(*this));
+    }
+  };
+
+  template <class _StartsOn>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __on_sender(on_t, __, _StartsOn) -> __on_sender<_StartsOn>;
+
   //////////////////////////////////////////////////////////////////////////////
   //! @brief A sender adaptor that runs work on a different scheduler and then
   //!        transfers execution *back* to the original scheduler.
@@ -446,14 +460,11 @@ namespace STDEXEC
     constexpr auto
     operator()(_Scheduler&& __sched, _Sender&& __sndr) const -> __well_formed_sender auto
     {
-      // (on(sch, sndr) keeps the sender that it runs. See __on::__sndr.)
-      using __starts_on_t = __call_result_t<starts_on_t, _Scheduler, _Sender>;
-      return __on::__sndr<on_t, __, __starts_on_t>{
-        __facade::__sender{on_t(),
-                           __(),
-                           starts_on(static_cast<_Scheduler&&>(__sched),
-                           static_cast<_Sender&&>(__sndr))}
-      };
+      // (on(sch, sndr) keeps the sender that it runs. See __on_sender.)
+      return __on_sender{on_t(),
+                         __(),
+                         starts_on(static_cast<_Scheduler&&>(__sched),
+                                   static_cast<_Sender&&>(__sndr))};
     }
 
     //! @brief Form 2: run @c __sndr in place, hop to @c __sched, apply
@@ -477,7 +488,7 @@ namespace STDEXEC
     constexpr auto operator()(_Sender&& __sndr, _Scheduler&& __sched, _Closure&& __clsur) const
       -> __well_formed_sender auto
     {
-      return __facade::__sender{
+      return __on_closure_sender{
         on_t(),
         __tuple{static_cast<_Scheduler&&>(__sched), static_cast<_Closure&&>(__clsur)},
         static_cast<_Sender&&>(__sndr)
@@ -517,7 +528,7 @@ namespace STDEXEC
     static constexpr auto transform_sender(set_value_t, _Sender&& __sndr, _Env const & __env)
     {
       static_assert(__sender_for<_Sender, on_t>);
-      // (on(sch, sndr) is a type derived from a facade sender. See __on::__sndr.)
+      // (on(sch, sndr) is a type derived from a facade sender. See __on_sender.)
       using __sndr_t      = __facade::__facade_sender_t<_Sender>;
       auto const & __self = static_cast<__sndr_t const &>(__sndr);
       if constexpr (!__on::__can_return_v<__sndr_t, _Env>)
@@ -559,16 +570,15 @@ namespace STDEXEC
   {};
 }  // namespace STDEXEC
 
-// The structured bindings of on(sch, sndr): the tag, sch, and sndr (see __on::__sndr)
-template <class _Tag, class _Data, class _StartsOn>
-struct std::tuple_size<STDEXEC::__on::__sndr<_Tag, _Data, _StartsOn>>
-  : std::integral_constant<std::size_t, 3>
+// The structured bindings of on(sch, sndr): the tag, sch, and sndr (see __on_sender)
+template <class _StartsOn>
+struct std::tuple_size<STDEXEC::__on_sender<_StartsOn>> : std::integral_constant<std::size_t, 3>
 {};
 
-template <std::size_t _Idx, class _Tag, class _Data, class _StartsOn>
-struct std::tuple_element<_Idx, STDEXEC::__on::__sndr<_Tag, _Data, _StartsOn>>
+template <std::size_t _Idx, class _StartsOn>
+struct std::tuple_element<_Idx, STDEXEC::__on_sender<_StartsOn>>
 {
-  using __sndr_t = STDEXEC::__on::__sndr<_Tag, _Data, _StartsOn>;
+  using __sndr_t = STDEXEC::__on_sender<_StartsOn>;
   using type =
     STDEXEC::__decay_t<decltype(__sndr_t::template __part<_Idx>(STDEXEC::__declval<__sndr_t&>()))>;
 };

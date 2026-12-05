@@ -45,6 +45,14 @@ namespace nv::execution::_strm
   struct ensure_started_t : stream_tag_base
   {};
 
+  template <class Data>
+  struct ensure_started_sender : STDEXEC::__facade::__sender<ensure_started_t, Data>
+  {};
+
+  template <class Data>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    ensure_started_sender(ensure_started_t, Data) -> ensure_started_sender<Data>;
+
   namespace _ensure_started
   {
     template <class Tag, class Variant, class... Args>
@@ -522,7 +530,7 @@ namespace nv::execution::_strm
         auto     shared_state = __make_intrusive<_ensure_started::sh_state<sender_t>>(child,
                                                                                   sched.ctx_);
         auto     attrs        = shared_state->attrs_;
-        return STDEXEC::__facade::__sender{
+        return _strm::ensure_started_sender{
           _strm::ensure_started_t(),
           _ensure_started::handle<sender_t>{std::move(shared_state), std::move(attrs)}
         };

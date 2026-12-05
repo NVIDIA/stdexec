@@ -372,7 +372,8 @@ namespace nv::execution
     struct stream_tag_base
     {};
 
-    // Is the sender a facade sender of a stream algorithm?
+    // Is the sender a facade sender of a stream algorithm? (It is asked of the facade sender
+    // that a sender is: the senders of the stream algorithms may derive from one.)
     template <class Sender>
     inline constexpr bool _is_stream_facade_sender_v = false;
 
@@ -571,7 +572,8 @@ namespace nv::execution
       && (STDEXEC_IS_BASE_OF(stream_sender_base,
                              STDEXEC_REMOVE_REFERENCE(
                                STDEXEC::transform_sender_result_t<Sender, E>))
-          || _is_stream_facade_sender_v<__decay_t<STDEXEC::transform_sender_result_t<Sender, E>>>);
+          || _is_stream_facade_sender_v<
+            STDEXEC::__facade::__facade_sender_t<STDEXEC::transform_sender_result_t<Sender, E>>>);
 
     template <class Receiver>
     concept stream_receiver = receiver<Receiver>

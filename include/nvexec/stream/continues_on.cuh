@@ -42,6 +42,14 @@ namespace nv::execution::_strm
   struct continues_on_t : stream_tag_base
   {};
 
+  template <class Scheduler, class Sender>
+  struct continues_on_sender : STDEXEC::__facade::__sender<continues_on_t, Scheduler, Sender>
+  {};
+
+  template <class Scheduler, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE continues_on_sender(continues_on_t, Scheduler, Sender)
+    -> continues_on_sender<Scheduler, Sender>;
+
   namespace _trnsfr
   {
     template <class Tag, class Storage, class... Args>
@@ -444,9 +452,9 @@ namespace nv::execution::_strm
     auto operator()(Env const &, __ignore, Sched sched, Sender&& sndr) const
     {
       static_assert(gpu_stream_scheduler<Sched, Env>);
-      return STDEXEC::__facade::__sender{_strm::continues_on_t(),
-                                         static_cast<Sched&&>(sched),
-                                         static_cast<Sender&&>(sndr)};
+      return _strm::continues_on_sender{_strm::continues_on_t(),
+                                        static_cast<Sched&&>(sched),
+                                        static_cast<Sender&&>(sndr)};
     }
   };
 }  // namespace nv::execution::_strm

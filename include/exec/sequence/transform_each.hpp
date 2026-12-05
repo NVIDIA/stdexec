@@ -139,6 +139,17 @@ namespace experimental::execution
       }
     };
 
+    struct transform_each_t;
+
+    template <class _Adaptor, class _Sequence>
+    struct transform_each_sender
+      : STDEXEC::__facade::__sender<transform_each_t, _Adaptor, _Sequence>
+    {};
+
+    template <class _Adaptor, class _Sequence>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE transform_each_sender(transform_each_t, _Adaptor, _Sequence)
+      -> transform_each_sender<_Adaptor, _Sequence>;
+
     struct transform_each_t
     {
       template <sender _Sequence, __sender_adaptor_closure _Adaptor>
@@ -146,9 +157,9 @@ namespace experimental::execution
         noexcept(__nothrow_decay_copyable<_Sequence, _Adaptor>)  //
         -> __well_formed_sequence_sender auto
       {
-        return __facade::__sender{transform_each_t(),
-                                  static_cast<_Adaptor&&>(__adaptor),
-                                  static_cast<_Sequence&&>(__sndr)};
+        return transform_each_sender{transform_each_t(),
+                                     static_cast<_Adaptor&&>(__adaptor),
+                                     static_cast<_Sequence&&>(__sndr)};
       }
 
       template <class _Adaptor>

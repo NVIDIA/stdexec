@@ -49,6 +49,14 @@ namespace nv::execution
     struct nvtx_t : stream_tag_base
     {};
 
+    template <kind Kind, class Sender>
+    struct nvtx_sender : STDEXEC::__facade::__sender<nvtx_t<Kind>, std::string, Sender>
+    {};
+
+    template <kind Kind, class Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      nvtx_sender(nvtx_t<Kind>, std::string, Sender) -> nvtx_sender<Kind, Sender>;
+
     // nvtx::push(sndr, name) and nvtx::pop(sndr): when the child completes, an NVTX range
     // named name is pushed, or the innermost range is popped, and then the completion is
     // passed on.
@@ -79,9 +87,7 @@ namespace nv::execution
       template <STDEXEC::sender Sender>
       auto operator()(Sender&& sndr, std::string&& name) const
       {
-        return STDEXEC::__facade::__sender{nvtx_t<kind::push>(),
-                                           std::move(name),
-                                           static_cast<Sender&&>(sndr)};
+        return nvtx_sender{nvtx_t<kind::push>(), std::move(name), static_cast<Sender&&>(sndr)};
       }
 
       STDEXEC_ATTRIBUTE(always_inline)
@@ -96,9 +102,7 @@ namespace nv::execution
       template <STDEXEC::sender Sender>
       auto operator()(Sender&& sndr) const
       {
-        return STDEXEC::__facade::__sender{nvtx_t<kind::pop>(),
-                                           std::string(),
-                                           static_cast<Sender&&>(sndr)};
+        return nvtx_sender{nvtx_t<kind::pop>(), std::string(), static_cast<Sender&&>(sndr)};
       }
 
       STDEXEC_ATTRIBUTE(always_inline)

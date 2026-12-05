@@ -120,6 +120,15 @@ namespace STDEXEC
     };
   }  // namespace __sao
 
+  template <class _Sender>
+  struct __stopped_as_optional_sender : __facade::__sender<stopped_as_optional_t, __, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __stopped_as_optional_sender(stopped_as_optional_t, __, _Sender)
+      -> __stopped_as_optional_sender<_Sender>;
+
   //! @brief A pipeable sender adaptor that converts a predecessor's stopped
   //!        completion into a value-channel @c std::nullopt, wrapping the
   //!        value-completion datum in a @c std::optional.
@@ -225,7 +234,9 @@ namespace STDEXEC
     template <sender _Sender>
     constexpr auto operator()(_Sender &&__sndr) const -> __well_formed_sender auto
     {
-      return __facade::__sender{stopped_as_optional_t(), __(), static_cast<_Sender &&>(__sndr)};
+      return __stopped_as_optional_sender{stopped_as_optional_t(),
+                                          __(),
+                                          static_cast<_Sender &&>(__sndr)};
     }
 
     //! @brief Returns @c *this, so that the older spelling

@@ -599,7 +599,7 @@ namespace
   // constructed: ex::then(ex::just(1), bad_fn_t()) is a hard error. The types can still be
   // named:
   template <class Sndr, class Fn>
-  using then_sender_t = ex::then_t::__sender<Fn, Sndr>;
+  using then_sender_t = ex::__then_sender<Fn, Sndr>;
   template <class... Sndrs>
   using when_all_sender_t = ex::__facade::__sender<ex::when_all_t, ex::__, Sndrs...>;
   using just_sender_t     = decltype(ex::just(1));

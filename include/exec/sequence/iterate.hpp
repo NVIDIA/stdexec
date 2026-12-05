@@ -303,13 +303,23 @@ namespace experimental::execution
     };
 
     STDEXEC_MODULE_EXPORT
+    struct iterate_t;
+
+    template <class _Data>
+    struct iterate_sender : STDEXEC::__facade::__sender<iterate_t, _Data>
+    {};
+
+    template <class _Data>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE iterate_sender(iterate_t, _Data) -> iterate_sender<_Data>;
+
+    STDEXEC_MODULE_EXPORT
     struct iterate_t
     {
       template <std::ranges::forward_range _Range>
         requires __decay_copyable<_Range>
       constexpr auto operator()(_Range&& __range) const -> __well_formed_sequence_sender auto
       {
-        return __facade::__sender{iterate_t(), __decay_t<_Range>{static_cast<_Range&&>(__range)}};
+        return iterate_sender{iterate_t(), __decay_t<_Range>{static_cast<_Range&&>(__range)}};
       }
 
       template <class _Range>

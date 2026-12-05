@@ -176,12 +176,20 @@ namespace nv::execution
       };
     }  // namespace reduce_
 
+    template <class Data, class Sender>
+    struct reduce_sender : STDEXEC::__facade::__sender<reduce_t, Data, Sender>
+    {};
+
+    template <class Data, class Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      reduce_sender(reduce_t, Data, Sender) -> reduce_sender<Data, Sender>;
+
     struct reduce_t : stream_tag_base
     {
       template <sender CvSender, __movable_value InitT, __movable_value Fun = cuda::std::plus<>>
       auto operator()(CvSender&& sndr, InitT init, Fun fun) const
       {
-        return STDEXEC::__facade::__sender{
+        return reduce_sender{
           reduce_t(),
           reduce_::data<InitT, Fun>{static_cast<InitT&&>(init), static_cast<Fun&&>(fun)},
           static_cast<CvSender&&>(sndr)

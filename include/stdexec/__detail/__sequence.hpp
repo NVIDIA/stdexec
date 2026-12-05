@@ -512,6 +512,14 @@ namespace STDEXEC
     using __t = _Receiver;
   };
 
+  template <class... _Senders>
+  struct __sequence_sender : __facade::__sender<__sequence_t, __, _Senders...>
+  {};
+
+  template <class... _Senders>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+  __sequence_sender(__sequence_t, __, _Senders...) -> __sequence_sender<_Senders...>;
+
   struct __sequence_t
   {
     template <class... _Senders>
@@ -519,7 +527,7 @@ namespace STDEXEC
     constexpr auto operator()(_Senders &&...__sndrs) const  //
       noexcept(__nothrow_decay_copyable<_Senders...>) -> __well_formed_sender auto
     {
-      return __facade::__sender{__sequence_t(), __(), static_cast<_Senders &&>(__sndrs)...};
+      return __sequence_sender{__sequence_t(), __(), static_cast<_Senders &&>(__sndrs)...};
     }
   };
 

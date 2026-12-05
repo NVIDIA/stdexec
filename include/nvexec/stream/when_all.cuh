@@ -43,6 +43,14 @@ namespace nv::execution::_strm
   struct when_all_t : stream_tag_base
   {};
 
+  template <class Data, class... Senders>
+  struct when_all_sender : STDEXEC::__facade::__sender<when_all_t, Data, Senders...>
+  {};
+
+  template <class Data, class... Senders>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+  when_all_sender(when_all_t, Data, Senders...) -> when_all_sender<Data, Senders...>;
+
   namespace _when_all
   {
     using STDEXEC::__when_all::_THE_GIVEN_SENDER_CAN_COMPLETE_SUCCESSFULLY_IN_MORE_THAN_ONE_WAY_;
@@ -516,9 +524,9 @@ namespace nv::execution::_strm
     {
       if constexpr ((stream_completing_sender<CvSenders, Env> && ...))
       {
-        return STDEXEC::__facade::__sender{_strm::when_all_t(),
-                                           static_cast<Data&&>(data),
-                                           static_cast<CvSenders&&>(sndrs)...};
+        return _strm::when_all_sender{_strm::when_all_t(),
+                                      static_cast<Data&&>(data),
+                                      static_cast<CvSenders&&>(sndrs)...};
       }
       else
       {

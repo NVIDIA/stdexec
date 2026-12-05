@@ -101,12 +101,20 @@ namespace nv::execution
       };
     }  // namespace _launch
 
+    template <class Data, class Sender>
+    struct launch_sender : STDEXEC::__facade::__sender<launch_t, Data, Sender>
+    {};
+
+    template <class Data, class Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      launch_sender(launch_t, Data, Sender) -> launch_sender<Data, Sender>;
+
     struct launch_t : stream_tag_base
     {
       template <sender CvSender, __movable_value Fun>
       constexpr auto operator()(CvSender&& sndr, Fun&& fun) const
       {
-        return STDEXEC::__facade::__sender{
+        return launch_sender{
           launch_t(),
           _launch::data<__decay_t<Fun>>{static_cast<Fun&&>(fun), {}},
           static_cast<CvSender&&>(sndr)
@@ -116,7 +124,7 @@ namespace nv::execution
       template <sender CvSender, __movable_value Fun>
       constexpr auto operator()(CvSender&& sndr, launch_params params, Fun&& fun) const
       {
-        return STDEXEC::__facade::__sender{
+        return launch_sender{
           launch_t(),
           _launch::data<__decay_t<Fun>>{static_cast<Fun&&>(fun), params},
           static_cast<CvSender&&>(sndr)

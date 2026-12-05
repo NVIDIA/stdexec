@@ -57,6 +57,14 @@ namespace STDEXEC
     };
   }  // namespace __sae
 
+  template <class _Error, class _Sender>
+  struct __stopped_as_error_sender : __facade::__sender<stopped_as_error_t, _Error, _Sender>
+  {};
+
+  template <class _Error, class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __stopped_as_error_sender(stopped_as_error_t, _Error, _Sender)
+    -> __stopped_as_error_sender<_Error, _Sender>;
+
   //! @brief A pipeable sender adaptor that converts a predecessor's stopped
   //!        completion into an error completion carrying a user-supplied
   //!        error value.
@@ -146,9 +154,9 @@ namespace STDEXEC
     template <sender _Sender, __movable_value _Error>
     constexpr auto operator()(_Sender &&__sndr, _Error __err) const -> __well_formed_sender auto
     {
-      return __facade::__sender{stopped_as_error_t(),
-                                static_cast<_Error &&>(__err),
-                                static_cast<_Sender &&>(__sndr)};
+      return __stopped_as_error_sender{stopped_as_error_t(),
+                                       static_cast<_Error &&>(__err),
+                                       static_cast<_Sender &&>(__sndr)};
     }
 
     //! @brief Construct a sender-adaptor closure for the pipe form.

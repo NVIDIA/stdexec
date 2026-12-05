@@ -63,6 +63,14 @@ namespace STDEXEC
                        && __already_affine<set_stopped_t, _Sender, _Env>;
   }  // namespace __affine
 
+  template <class _Sender>
+  struct __affine_sender : __facade::__sender<affine_t, __, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __affine_sender(affine_t, __, _Sender) -> __affine_sender<_Sender>;
+
   // affine takes only one argument, so it is a sender adaptor closure object
   // ([exec.adapt.obj]/4) and `sndr | affine` works.
   struct affine_t : sender_adaptor_closure<affine_t>
@@ -70,7 +78,7 @@ namespace STDEXEC
     template <sender _Sender>
     constexpr auto operator()(_Sender &&__sndr) const -> __well_formed_sender auto
     {
-      return __facade::__sender{affine_t(), __(), static_cast<_Sender &&>(__sndr)};
+      return __affine_sender{affine_t(), __(), static_cast<_Sender &&>(__sndr)};
     }
 
     // Keeps the older spelling `sndr | affine()` working.

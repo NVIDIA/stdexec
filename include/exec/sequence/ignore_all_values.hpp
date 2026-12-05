@@ -355,12 +355,26 @@ namespace experimental::execution
       __op_t __op_;
     };
 
+    struct ignore_all_values_t;
+
+    template <class _Sender>
+    struct ignore_all_values_sender
+      : STDEXEC::__facade::__sender<ignore_all_values_t, STDEXEC::__, _Sender>
+    {};
+
+    template <class _Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      ignore_all_values_sender(ignore_all_values_t, STDEXEC::__, _Sender)
+        -> ignore_all_values_sender<_Sender>;
+
     struct ignore_all_values_t
     {
       template <sender _Sender>
       auto operator()(_Sender&& __sndr) const
       {
-        return __facade::__sender{ignore_all_values_t(), __(), static_cast<_Sender&&>(__sndr)};
+        return ignore_all_values_sender{ignore_all_values_t(),
+                                        __(),
+                                        static_cast<_Sender&&>(__sndr)};
       }
 
       STDEXEC_ATTRIBUTE(always_inline)

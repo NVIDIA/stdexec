@@ -32,6 +32,14 @@ namespace nv::execution::_strm
   struct upon_error_t : stream_tag_base
   {};
 
+  template <class Fun, class Sender>
+  struct upon_error_sender : STDEXEC::__facade::__sender<upon_error_t, Fun, Sender>
+  {};
+
+  template <class Fun, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    upon_error_sender(upon_error_t, Fun, Sender) -> upon_error_sender<Fun, Sender>;
+
   namespace _upon_error
   {
     // upon_error(sndr, fn): when the child completes with an error, fn is called with it in a
@@ -67,9 +75,9 @@ namespace nv::execution::_strm
     {
       if constexpr (stream_completing_sender<CvSender, Env>)
       {
-        return STDEXEC::__facade::__sender{_strm::upon_error_t(),
-                                           static_cast<Fun&&>(fun),
-                                           static_cast<CvSender&&>(sndr)};
+        return _strm::upon_error_sender{_strm::upon_error_t(),
+                                        static_cast<Fun&&>(fun),
+                                        static_cast<CvSender&&>(sndr)};
       }
       else
       {

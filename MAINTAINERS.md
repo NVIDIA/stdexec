@@ -141,7 +141,7 @@ struct __facade::__algorithm<then_t> : __upon::__algo<then_t, set_value_t>
 {};
 
 // A sender of then:
-auto sndr = __facade::__sender{then_t(), fn, child};
+auto sndr = __then_sender{then_t(), fn, child};
 ```
 
 The defaults store the sender's data in the state (as `__data_`), connect the
@@ -150,9 +150,15 @@ children, start them all from `start`, and forward every completion.
 A `__facade::__sender` is a product type of its tag, its data, and its
 children, like the senders of the standard algorithms: `auto& [tag, data,
 child] = sndr;` works, and so do `tag_of_t` and `transform_sender`. To give
-its senders a name, an algorithm can derive a type from `__facade::__sender`,
-as `then_t::__sender` does. The algorithm's hooks see such a sender as the
-`__facade::__sender` it derives from.
+its senders a name, an algorithm derives a type from `__facade::__sender`, as
+`__then_sender` does, so that the types of its senders print as `__then_sender<F,
+S>` and not as `__facade::__sender<then_t, F, S>`. (Every algorithm does this,
+with a name of the form `__<algorithm>_sender`, and a deduction guide so that
+the algorithm can write `__then_sender{then_t(), fn, child}`.) The algorithm's
+hooks see such a sender as the `__facade::__sender` it derives from. So code
+that takes senders apart by matching `__facade::__sender<Tag, Data, Child...>`
+with a template specialization must go through `__facade::__facade_sender_t`
+first: a specialization does not match a derived type.
 
 ### Handlers return effect tokens
 

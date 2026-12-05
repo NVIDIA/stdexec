@@ -37,6 +37,14 @@ namespace nv::execution::_strm
   struct let_t : stream_tag_base
   {};
 
+  template <class LetTag, class Fun, class Sender>
+  struct let_sender : STDEXEC::__facade::__sender<let_t<LetTag>, Fun, Sender>
+  {};
+
+  template <class LetTag, class Fun, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    let_sender(let_t<LetTag>, Fun, Sender) -> let_sender<LetTag, Fun, Sender>;
+
   namespace _let
   {
     using namespace STDEXEC;
@@ -316,9 +324,9 @@ namespace nv::execution::_strm
     {
       if constexpr (stream_completing_sender<Sender, Env>)
       {
-        return STDEXEC::__facade::__sender{_strm::let_t<LetTag>(),
-                                           static_cast<Fun&&>(fn),
-                                           static_cast<Sender&&>(sndr)};
+        return _strm::let_sender{_strm::let_t<LetTag>(),
+                                 static_cast<Fun&&>(fn),
+                                 static_cast<Sender&&>(sndr)};
       }
       else
       {

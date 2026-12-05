@@ -841,6 +841,17 @@ namespace STDEXEC
     };
   }  // namespace __spawn_future
 
+  STDEXEC_MODULE_EXPORT
+  struct spawn_future_t;
+
+  template <class _Data>
+  struct __spawn_future_sender : __facade::__sender<spawn_future_t, _Data>
+  {};
+
+  template <class _Data>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __spawn_future_sender(spawn_future_t, _Data) -> __spawn_future_sender<_Data>;
+
   //! @brief A sender consumer that eagerly starts a sender into an async
   //!        scope *and* returns a sender that completes when the spawned
   //!        work completes.
@@ -994,8 +1005,8 @@ namespace STDEXEC
           }
         };
 
-        return __facade::__sender{spawn_future_t(),
-                                  std::unique_ptr<__spawn_future_state_t, __abandoner>(__op)};
+        return __spawn_future_sender{spawn_future_t(),
+                                     std::unique_ptr<__spawn_future_state_t, __abandoner>(__op)};
       }
     }
   };

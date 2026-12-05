@@ -147,14 +147,20 @@ namespace experimental::execution
     };
   }  // namespace __repeat
 
+  template <class _Sender>
+  struct repeat_until_sender : STDEXEC::__facade::__sender<repeat_until_t, STDEXEC::__, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    repeat_until_sender(repeat_until_t, STDEXEC::__, _Sender) -> repeat_until_sender<_Sender>;
+
   struct repeat_until_t
   {
     template <STDEXEC::sender _Sender>
     constexpr auto operator()(_Sender &&__sndr) const -> STDEXEC::__well_formed_sender auto
     {
-      return STDEXEC::__facade::__sender{repeat_until_t(),
-                                         STDEXEC::__(),
-                                         static_cast<_Sender &&>(__sndr)};
+      return repeat_until_sender{repeat_until_t(), STDEXEC::__(), static_cast<_Sender &&>(__sndr)};
     }
 
     STDEXEC_ATTRIBUTE(always_inline)
@@ -166,14 +172,20 @@ namespace experimental::execution
 
   inline constexpr repeat_until_t repeat_until{};
 
+  template <class _Sender>
+  struct repeat_sender : STDEXEC::__facade::__sender<repeat_t, STDEXEC::__, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    repeat_sender(repeat_t, STDEXEC::__, _Sender) -> repeat_sender<_Sender>;
+
   struct repeat_t
   {
     template <STDEXEC::sender _Sender>
     constexpr auto operator()(_Sender &&__sndr) const -> STDEXEC::__well_formed_sender auto
     {
-      return STDEXEC::__facade::__sender{repeat_t(),
-                                         STDEXEC::__(),
-                                         static_cast<_Sender &&>(__sndr)};
+      return repeat_sender{repeat_t(), STDEXEC::__(), static_cast<_Sender &&>(__sndr)};
     }
 
     STDEXEC_ATTRIBUTE(always_inline)

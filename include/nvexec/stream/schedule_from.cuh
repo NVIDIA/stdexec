@@ -37,6 +37,14 @@ namespace nv::execution
     struct schedule_from_t : stream_tag_base
     {};
 
+    template <class Data, class Sender>
+    struct schedule_from_sender : STDEXEC::__facade::__sender<schedule_from_t, Data, Sender>
+    {};
+
+    template <class Data, class Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      schedule_from_sender(schedule_from_t, Data, Sender) -> schedule_from_sender<Data, Sender>;
+
     namespace _schfr
     {
       // schedule_from(sndr): moves the child's completions off the device. The child is
@@ -89,7 +97,7 @@ namespace nv::execution
       {
         if constexpr (stream_completing_sender<Sender, Env>)
         {
-          return STDEXEC::__facade::__sender{_strm::schedule_from_t(),
+          return _strm::schedule_from_sender{_strm::schedule_from_t(),
                                              static_cast<Data&&>(data),
                                              static_cast<Sender&&>(sndr)};
         }
@@ -99,9 +107,9 @@ namespace nv::execution
           // may complete on several), so there is no stream to wait for. Such a sender
           // completes a receiver that is not a stream receiver on the host (when_all does,
           // once its children's streams are done), so schedule_from has nothing to do.
-          return STDEXEC::__facade::__sender{STDEXEC::schedule_from_t(),
-                                             static_cast<Data&&>(data),
-                                             static_cast<Sender&&>(sndr)};
+          return STDEXEC::__schedule_from_sender{STDEXEC::schedule_from_t(),
+                                                 static_cast<Data&&>(data),
+                                                 static_cast<Sender&&>(sndr)};
         }
       }
     };
