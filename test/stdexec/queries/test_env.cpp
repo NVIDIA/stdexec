@@ -163,4 +163,17 @@ namespace
   }
 
 #endif
+
+// The query members are noexcept; the destructor of the environment is not.
+struct env_throwing_dtor {
+  ~env_throwing_dtor() noexcept(false) {
+  }
+
+  constexpr int query(FwdFoo) const noexcept {
+      return 42;
+  }
+};
+
+static_assert(noexcept(fwd_foo(std::declval<const env_throwing_dtor&>())));
+
 }  // namespace

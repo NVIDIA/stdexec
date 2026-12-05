@@ -101,7 +101,7 @@ namespace STDEXEC
       requires __queryable_with<_Env const &, _Qy, _Args...>
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
     constexpr auto operator()(_Env const &__env, _Args &&...__args) const
-      noexcept(__nothrow_queryable_with<_Env, _Qy, _Args...>)
+      noexcept(__nothrow_queryable_with<_Env const &, _Qy, _Args...>)
         -> __mcall1<_Transform, __query_result_t<_Env, _Qy, _Args...>>
     {
       if constexpr (__has_validation<_Query, _Env, _Args...>)
