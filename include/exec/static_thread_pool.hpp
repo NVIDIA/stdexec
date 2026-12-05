@@ -892,9 +892,14 @@ namespace experimental::execution
                           bwos::lifo_queue<_task_base*, numa_allocator<_task_base*>>& local_queue)
     {
       auto const last = local_queue.push_back(pending_queue.begin(), pending_queue.end());
-      __intrusive_queue<&_task_base::next_> tmp{};
-      tmp.splice(tmp.begin(), pending_queue, pending_queue.begin(), last);
-      tmp.clear();
+      // Thieves can steal the tasks that push_back() moved to local_queue, and
+      // run and destroy them, before it returns. So drop them from
+      // pending_queue without touching them: splicing them out would write to
+      // the last one.
+      _task_base* const head = last == pending_queue.end() ? nullptr : *last;
+      _task_base* const tail = head == nullptr ? nullptr : pending_queue.back();
+      pending_queue.clear();
+      pending_queue = __intrusive_queue<&_task_base::next_>(head, tail);
     }
 
     inline auto _static_thread_pool::_thread_state::try_remote(_remote_poll_mode mode)
