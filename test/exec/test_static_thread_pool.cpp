@@ -486,6 +486,34 @@ TEST_CASE("a task on static_thread_pool can wait for a task that it schedules on
   }
 }
 
+// A worker moves the tasks in its remote queues to its local queue, where
+// thieves can steal, run, and destroy them right away when the blocks hold one
+// task each. The worker used to write to the last task it moved after that,
+// which TSan reported as a data race, and which lost tasks when the write hit
+// a new task that reused the memory.
+TEST_CASE("static_thread_pool does not touch a task after a thief can steal it",
+          "[types][static_thread_pool]")
+{
+  constexpr int            num_tasks = 20'000;
+  std::atomic<int>         completed{0};  // outlives the pool
+  exec::static_thread_pool pool{8, exec::bwos_params{.blockSize = 1}};
+  auto                     sched = pool.get_scheduler();
+  for (int i = 0; i < num_tasks; ++i)
+  {
+    exec::start_detached(
+      ex::schedule(sched)
+      | ex::then([&completed] { completed.fetch_add(1, std::memory_order_relaxed); }));
+  }
+
+  auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (completed.load(std::memory_order_relaxed) < num_tasks
+         && std::chrono::steady_clock::now() < deadline)
+  {
+    std::this_thread::yield();
+  }
+  CHECK(completed.load(std::memory_order_relaxed) == num_tasks);
+}
+
 TEST_CASE("tasks that a task on static_thread_pool schedules run in parallel with it",
           "[types][static_thread_pool]")
 {

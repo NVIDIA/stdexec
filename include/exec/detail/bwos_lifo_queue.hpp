@@ -129,6 +129,9 @@ namespace experimental::execution::bwos
 
     auto push_back(Tp value) noexcept -> bool;
 
+    // Pushes items from [first, last) until the queue is full, and returns
+    // where it stopped. Thieves can steal the pushed items before it returns
+    // (see GRANTING BLOCKS).
     template <class Iterator, class Sentinel>
     auto push_back(Iterator first, Sentinel last) noexcept -> Iterator;
 
