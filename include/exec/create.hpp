@@ -176,6 +176,13 @@ namespace experimental::execution
       }
     };
 
+    template <class _Tag, class _Data>
+    struct create_sender : STDEXEC::__facade::__sender<_Tag, _Data>
+    {};
+
+    template <class _Tag, class _Data>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE create_sender(_Tag, _Data) -> create_sender<_Tag, _Data>;
+
     template <__completion_signature... _Sigs>
     struct __create_t
     {
@@ -187,7 +194,7 @@ namespace experimental::execution
       constexpr auto operator()(_Fun __fun, _Args&&... __args) const
       {
         using __data_t = __data<_Fun, __decayed_std_tuple<_Args...>>;
-        return __facade::__sender{
+        return create_sender{
           __create_t(),
           __data_t{static_cast<_Fun&&>(__fun), {static_cast<_Args&&>(__args)...}}
         };

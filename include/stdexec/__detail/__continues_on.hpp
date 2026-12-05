@@ -310,6 +310,14 @@ namespace STDEXEC
     };
   }  // namespace __trnsfr
 
+  template <class _Scheduler, class _Child>
+  struct __continues_on_sender : __facade::__sender<continues_on_t, _Scheduler, _Child>
+  {};
+
+  template <class _Scheduler, class _Child>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __continues_on_sender(continues_on_t, _Scheduler, _Child)
+    -> __continues_on_sender<_Scheduler, _Child>;
+
   //! @brief A pipeable sender adaptor that transfers a predecessor sender's
   //!        completion to a different scheduler's execution resource.
   //!
@@ -412,9 +420,9 @@ namespace STDEXEC
     constexpr auto
     operator()(_Sender&& __sndr, _Scheduler __sched) const -> __well_formed_sender auto
     {
-      return __facade::__sender{continues_on_t(),
-                                static_cast<_Scheduler&&>(__sched),
-                                schedule_from(static_cast<_Sender&&>(__sndr))};
+      return __continues_on_sender{continues_on_t(),
+                                   static_cast<_Scheduler&&>(__sched),
+                                   schedule_from(static_cast<_Sender&&>(__sndr))};
     }
 
     //! @brief Construct a sender-adaptor closure that, when applied to a

@@ -32,6 +32,13 @@ namespace nv::execution::_strm
   struct then_t : stream_tag_base
   {};
 
+  template <class Fun, class Sender>
+  struct then_sender : STDEXEC::__facade::__sender<then_t, Fun, Sender>
+  {};
+
+  template <class Fun, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE then_sender(then_t, Fun, Sender) -> then_sender<Fun, Sender>;
+
   namespace _then
   {
     // then(sndr, fn): when the child completes with values, fn is called with them in a
@@ -67,9 +74,9 @@ namespace nv::execution::_strm
     {
       if constexpr (stream_completing_sender<CvSender, Env>)
       {
-        return STDEXEC::__facade::__sender{_strm::then_t(),
-                                           static_cast<Fn&&>(fun),
-                                           static_cast<CvSender&&>(sndr)};
+        return _strm::then_sender{_strm::then_t(),
+                                  static_cast<Fn&&>(fun),
+                                  static_cast<CvSender&&>(sndr)};
       }
       else
       {

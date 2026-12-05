@@ -72,9 +72,12 @@ namespace STDEXEC
 
 namespace experimental::execution::__empty_sequence
 {
+  struct empty_sequence_sender : STDEXEC::__facade::__sender<empty_sequence_t, STDEXEC::__>
+  {};
+
   inline auto empty_sequence_t::operator()() const noexcept
   {
-    return STDEXEC::__facade::__sender{empty_sequence_t(), STDEXEC::__()};
+    return empty_sequence_sender{empty_sequence_t(), STDEXEC::__()};
   }
 }  // namespace experimental::execution::__empty_sequence
 

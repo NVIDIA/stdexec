@@ -47,6 +47,13 @@ namespace nv::execution::_strm
   struct split_t : stream_tag_base
   {};
 
+  template <class Data>
+  struct split_sender : STDEXEC::__facade::__sender<split_t, Data>
+  {};
+
+  template <class Data>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE split_sender(split_t, Data) -> split_sender<Data>;
+
   namespace _split
   {
     inline auto
@@ -635,7 +642,7 @@ namespace nv::execution::_strm
         sender_t child(static_cast<Sender&&>(sndr));
         auto     sh_state = std::make_shared<_split::sh_state<sender_t>>(child, sched.ctx_);
         auto     attrs    = sh_state->attrs_;
-        return STDEXEC::__facade::__sender{
+        return _strm::split_sender{
           _strm::split_t(),
           _split::handle<sender_t>{std::move(sh_state), std::move(attrs)}
         };

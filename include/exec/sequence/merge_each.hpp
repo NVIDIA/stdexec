@@ -1243,13 +1243,21 @@ namespace experimental::execution
     // remaining sequences.
     //
 
+    template <class _Sequence>
+    struct merge_each_sender : STDEXEC::__facade::__sender<merge_each_t, STDEXEC::__, _Sequence>
+    {};
+
+    template <class _Sequence>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      merge_each_sender(merge_each_t, STDEXEC::__, _Sequence) -> merge_each_sender<_Sequence>;
+
     struct merge_each_t
     {
       template <class _Sequence>
       auto operator()(_Sequence&& __sequence) const noexcept(__nothrow_decay_copyable<_Sequence>)
         -> __well_formed_sequence_sender auto
       {
-        return __facade::__sender{merge_each_t(), __(), static_cast<_Sequence&&>(__sequence)};
+        return merge_each_sender{merge_each_t(), __(), static_cast<_Sequence&&>(__sequence)};
       }
 
       // Concatenates and uniques lists of types (or propagates errors).

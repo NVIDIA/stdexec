@@ -45,7 +45,8 @@ namespace experimental::execution
     inline constexpr bool __is_started_sender_tag_v<__shared::__sender_tag<ensure_started_t>> =
       true;
 
-    template <class _Sender>
+    // (A sender may be of a type derived from a facade sender: see shared_sender.)
+    template <class _FacadeSender>
     inline constexpr bool __is_ensure_started_sender_v = false;
 
     template <class _Tag, class _Data>
@@ -53,7 +54,8 @@ namespace experimental::execution
       __is_started_sender_tag_v<_Tag>;
 
     template <class _CvSender>
-    concept __is_ensure_started_sender = __is_ensure_started_sender_v<__decay_t<_CvSender>>;
+    concept __is_ensure_started_sender =
+      __is_ensure_started_sender_v<STDEXEC::__facade::__facade_sender_t<_CvSender>>;
   }  // namespace __ensure_started
 
   struct ensure_started_t
@@ -72,7 +74,7 @@ namespace experimental::execution
       else
       {
         return STDEXEC::transform_sender(
-          STDEXEC::__facade::__sender{ensure_started_t(),
+          __shared::describing_sender{ensure_started_t(),
                                       __shared::__env_copy(static_cast<_Env&&>(__env)),
                                       static_cast<_CvSender&&>(__sndr)},
           __env);

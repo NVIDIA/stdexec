@@ -123,13 +123,6 @@ namespace STDEXEC
   //!                              sender-returning function
   struct upon_stopped_t
   {
-    template <class _Fun, class _Sender>
-    struct __sender;
-
-    template <class _Fun, class _Sender>
-    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
-      __sender(upon_stopped_t, _Fun, _Sender) -> __sender<_Fun, _Sender>;
-
     //! @brief Construct a sender that handles a stopped completion of @c __sndr
     //!        by invoking @c __fun and delivering its return value.
     //!
@@ -183,8 +176,12 @@ namespace STDEXEC
   {};
 
   template <class _Fun, class _Sender>
-  struct upon_stopped_t::__sender : __facade::__sender<upon_stopped_t, _Fun, _Sender>
+  struct __upon_stopped_sender : __facade::__sender<upon_stopped_t, _Fun, _Sender>
   {};
+
+  template <class _Fun, class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __upon_stopped_sender(upon_stopped_t, _Fun, _Sender) -> __upon_stopped_sender<_Fun, _Sender>;
 
   template <sender _Sender, __movable_value _Fun>
     requires __callable<_Fun>
@@ -192,9 +189,9 @@ namespace STDEXEC
   inline constexpr auto upon_stopped_t::operator()(_Sender && __sndr, _Fun __fun) const
     noexcept(__nothrow_decay_copyable<_Sender, _Fun>) -> __well_formed_sender auto
   {
-    return upon_stopped_t::__sender{upon_stopped_t(),
-                                    static_cast<_Fun&&>(__fun),
-                                    static_cast<_Sender&&>(__sndr)};
+    return __upon_stopped_sender{upon_stopped_t(),
+                                 static_cast<_Fun&&>(__fun),
+                                 static_cast<_Sender&&>(__sndr)};
   }
 
   //! @brief The customization point object for the @c upon_stopped sender

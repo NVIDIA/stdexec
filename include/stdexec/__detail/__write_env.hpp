@@ -65,12 +65,20 @@ namespace STDEXEC
     };
   }  // namespace __write
 
+  template <class _Env, class _Sender>
+  struct __write_env_sender : __facade::__sender<__write_env_t, _Env, _Sender>
+  {};
+
+  template <class _Env, class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __write_env_sender(__write_env_t, _Env, _Sender) -> __write_env_sender<_Env, _Sender>;
+
   struct __write_env_t
   {
     template <sender _Sender, class _Env>
     constexpr auto operator()(_Sender &&__sndr, _Env __env) const
     {
-      return __facade::__sender{__write_env_t(),
+      return __write_env_sender{__write_env_t(),
                                 static_cast<_Env &&>(__env),
                                 static_cast<_Sender &&>(__sndr)};
     }

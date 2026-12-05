@@ -134,12 +134,6 @@ namespace STDEXEC
   {
     using __tag_t = set_value_t;
 
-    template <class... _Ts>
-    struct __sender;
-
-    template <class... _Ts>
-    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __sender(just_t, __tuple<_Ts...>) -> __sender<_Ts...>;
-
     template <__movable_value... _Ts>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto operator()(_Ts&&... __ts) const noexcept(__nothrow_decay_copyable<_Ts...>);
@@ -150,8 +144,12 @@ namespace STDEXEC
   {};
 
   template <class... _Ts>
-  struct just_t::__sender : __facade::__sender<just_t, __tuple<_Ts...>>
+  struct __just_sender : __facade::__sender<just_t, __tuple<_Ts...>>
   {};
+
+  template <class... _Ts>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __just_sender(just_t, __tuple<_Ts...>) -> __just_sender<_Ts...>;
 
   //! @brief Construct a sender that synchronously value-completes with the
   //!        decay-copies of @c __ts....
@@ -168,7 +166,7 @@ namespace STDEXEC
   inline constexpr auto just_t::operator()(_Ts&&... __ts) const
     noexcept(__nothrow_decay_copyable<_Ts...>)
   {
-    return just_t::__sender{just_t(), __tuple{static_cast<_Ts&&>(__ts)...}};
+    return __just_sender{just_t(), __tuple{static_cast<_Ts&&>(__ts)...}};
   }
 
   //! @brief A sender factory that produces a sender which completes
@@ -216,12 +214,6 @@ namespace STDEXEC
   {
     using __tag_t = set_error_t;
 
-    template <class _Error>
-    struct __sender;
-
-    template <class _Error>
-    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __sender(just_error_t, __tuple<_Error>) -> __sender<_Error>;
-
     template <__movable_value _Error>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto operator()(_Error&& __err) const noexcept(__nothrow_decay_copyable<_Error>);
@@ -232,8 +224,12 @@ namespace STDEXEC
   {};
 
   template <class _Error>
-  struct just_error_t::__sender : __facade::__sender<just_error_t, __tuple<_Error>>
+  struct __just_error_sender : __facade::__sender<just_error_t, __tuple<_Error>>
   {};
+
+  template <class _Error>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __just_error_sender(just_error_t, __tuple<_Error>) -> __just_error_sender<_Error>;
 
   //! @brief Construct a sender that synchronously error-completes with the
   //!        decay-copy of @c __err.
@@ -248,7 +244,7 @@ namespace STDEXEC
   inline constexpr auto just_error_t::operator()(_Error && __err) const
     noexcept(__nothrow_decay_copyable<_Error>)
   {
-    return just_error_t::__sender{just_error_t(), __tuple{static_cast<_Error&&>(__err)}};
+    return __just_error_sender{just_error_t(), __tuple{static_cast<_Error&&>(__err)}};
   }
 
   //! @brief A sender factory that produces a sender which completes
@@ -292,7 +288,6 @@ namespace STDEXEC
   struct just_stopped_t
   {
     using __tag_t = set_stopped_t;
-    struct __sender;
 
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto operator()() const noexcept;
@@ -302,7 +297,7 @@ namespace STDEXEC
   struct __facade::__algorithm<just_stopped_t> : __just::__algo<set_stopped_t>
   {};
 
-  struct just_stopped_t::__sender : __facade::__sender<just_stopped_t, __tuple<>>
+  struct __just_stopped_sender : __facade::__sender<just_stopped_t, __tuple<>>
   {};
 
   //! @brief Construct a sender that synchronously stops-completes.
@@ -312,7 +307,7 @@ namespace STDEXEC
   STDEXEC_ATTRIBUTE(host, device)
   inline constexpr auto just_stopped_t::operator()() const noexcept
   {
-    return just_stopped_t::__sender{just_stopped_t(), __tuple{}};
+    return __just_stopped_sender{just_stopped_t(), __tuple{}};
   }
 
   //! @brief The customization point object for the @c just sender factory.

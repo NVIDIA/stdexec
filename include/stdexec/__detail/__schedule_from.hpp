@@ -36,6 +36,14 @@ import stdexec;
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
+  template <class _Sender>
+  struct __schedule_from_sender : __facade::__sender<schedule_from_t, __, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __schedule_from_sender(schedule_from_t, __, _Sender) -> __schedule_from_sender<_Sender>;
+
   //////////////////////////////////////////////////////////////////////////////
   // [exec.schedule.from]
   struct schedule_from_t
@@ -43,7 +51,7 @@ namespace STDEXEC
     template <sender _Sender>
     constexpr auto operator()(_Sender&& __sndr) const
     {
-      return __facade::__sender{schedule_from_t(), __(), static_cast<_Sender&&>(__sndr)};
+      return __schedule_from_sender{schedule_from_t(), __(), static_cast<_Sender&&>(__sndr)};
     }
   };
 

@@ -487,6 +487,14 @@ namespace experimental::execution
     };
   }  // namespace _fork_join
 
+  template <class _Data, class _Sender>
+  struct fork_join_sender : STDEXEC::__facade::__sender<fork_join_t, _Data, _Sender>
+  {};
+
+  template <class _Data, class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    fork_join_sender(fork_join_t, _Data, _Sender) -> fork_join_sender<_Data, _Sender>;
+
   struct fork_join_t
   {
     /// No closure given.
@@ -515,9 +523,9 @@ namespace experimental::execution
       noexcept(STDEXEC::__nothrow_decay_copyable<Sndr, Closures...>)
         -> STDEXEC::__well_formed_sender auto
     {
-      return STDEXEC::__facade::__sender{fork_join_t(),
-                                         STDEXEC::__tuple{static_cast<Closures&&>(closures)...},
-                                         static_cast<Sndr&&>(sndr)};
+      return fork_join_sender{fork_join_t(),
+                              STDEXEC::__tuple{static_cast<Closures&&>(closures)...},
+                              static_cast<Sndr&&>(sndr)};
     }
 
     /// One or more closures.

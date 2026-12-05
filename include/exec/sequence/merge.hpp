@@ -126,6 +126,16 @@ namespace experimental::execution
       connect_result_t<result_sender_t<_Receiver>, __result_receiver<_Receiver>> __op_result_;
     };
 
+    struct merge_t;
+
+    template <class... _Sequences>
+    struct merge_sender : STDEXEC::__facade::__sender<merge_t, STDEXEC::__, _Sequences...>
+    {};
+
+    template <class... _Sequences>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    merge_sender(merge_t, STDEXEC::__, _Sequences...) -> merge_sender<_Sequences...>;
+
     struct merge_t
     {
      private:
@@ -173,7 +183,7 @@ namespace experimental::execution
       auto operator()(_Sequences&&... __sequences) const
         noexcept(__nothrow_decay_copyable<_Sequences...>) -> __well_formed_sequence_sender auto
       {
-        return __facade::__sender{merge_t(), __(), static_cast<_Sequences&&>(__sequences)...};
+        return merge_sender{merge_t(), __(), static_cast<_Sequences&&>(__sequences)...};
       }
 
       template <class _Self, class... _Env>

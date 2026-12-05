@@ -32,6 +32,14 @@ namespace nv::execution::_strm
   struct upon_stopped_t : stream_tag_base
   {};
 
+  template <class Fun, class Sender>
+  struct upon_stopped_sender : STDEXEC::__facade::__sender<upon_stopped_t, Fun, Sender>
+  {};
+
+  template <class Fun, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    upon_stopped_sender(upon_stopped_t, Fun, Sender) -> upon_stopped_sender<Fun, Sender>;
+
   namespace _upon_stopped
   {
     // upon_stopped(sndr, fn): when the child completes with stopped, fn is called in a kernel on
@@ -66,9 +74,9 @@ namespace nv::execution::_strm
     {
       if constexpr (stream_completing_sender<CvSender, Env>)
       {
-        return STDEXEC::__facade::__sender{_strm::upon_stopped_t(),
-                                           static_cast<Fun&&>(fun),
-                                           static_cast<CvSender&&>(sndr)};
+        return _strm::upon_stopped_sender{_strm::upon_stopped_t(),
+                                          static_cast<Fun&&>(fun),
+                                          static_cast<CvSender&&>(sndr)};
       }
       else
       {

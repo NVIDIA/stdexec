@@ -236,6 +236,14 @@ namespace experimental::execution
     };
   }  // namespace __when_any
 
+  template <class... _Senders>
+  struct when_any_sender : STDEXEC::__facade::__sender<when_any_t, STDEXEC::__, _Senders...>
+  {};
+
+  template <class... _Senders>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+  when_any_sender(when_any_t, STDEXEC::__, _Senders...) -> when_any_sender<_Senders...>;
+
   struct when_any_t
   {
     auto operator()() const noexcept = delete;
@@ -244,9 +252,7 @@ namespace experimental::execution
     constexpr auto operator()(_CvSenders&&... __sndrs) const
       noexcept(STDEXEC::__nothrow_decay_copyable<_CvSenders...>)
     {
-      return STDEXEC::__facade::__sender{when_any_t(),
-                                         STDEXEC::__(),
-                                         static_cast<_CvSenders&&>(__sndrs)...};
+      return when_any_sender{when_any_t(), STDEXEC::__(), static_cast<_CvSenders&&>(__sndrs)...};
     }
   };
 

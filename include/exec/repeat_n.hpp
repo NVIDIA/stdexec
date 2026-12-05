@@ -80,13 +80,21 @@ namespace experimental::execution
     };
   }  // namespace __repeat_n
 
+  template <class _Sender>
+  struct repeat_n_sender : STDEXEC::__facade::__sender<repeat_n_t, std::size_t, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+  repeat_n_sender(repeat_n_t, std::size_t, _Sender) -> repeat_n_sender<_Sender>;
+
   struct repeat_n_t
   {
     template <STDEXEC::sender _Sender>
     constexpr auto operator()(_Sender &&__sndr, std::size_t __count) const  //
       -> STDEXEC::__well_formed_sender auto
     {
-      return STDEXEC::__facade::__sender{repeat_n_t(), __count, static_cast<_Sender &&>(__sndr)};
+      return repeat_n_sender{repeat_n_t(), __count, static_cast<_Sender &&>(__sndr)};
     }
 
     STDEXEC_ATTRIBUTE(always_inline)

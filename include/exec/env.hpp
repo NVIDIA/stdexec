@@ -217,15 +217,25 @@ namespace experimental::execution
       }
     };
 
+    struct __read_with_default_t;
+
+    template <class _Data>
+    struct read_with_default_sender : STDEXEC::__facade::__sender<__read_with_default_t, _Data>
+    {};
+
+    template <class _Data>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      read_with_default_sender(__read_with_default_t, _Data) -> read_with_default_sender<_Data>;
+
     struct __read_with_default_t
     {
       template <class _Query, class _Default>
       constexpr auto operator()(_Query, _Default&& __default) const  //
         noexcept(__nothrow_decay_copyable<_Default>)
       {
-        return __facade::__sender{__read_with_default_t(),
-                                  __data<_Query, __decay_t<_Default>>{
-                                    static_cast<_Default&&>(__default)}};
+        return read_with_default_sender{__read_with_default_t(),
+                                        __data<_Query, __decay_t<_Default>>{
+                                          static_cast<_Default&&>(__default)}};
       }
     };
   }  // namespace __read_with_default
@@ -260,13 +270,23 @@ namespace experimental::execution
       }
     };
 
+    struct __write_attrs_t;
+
+    template <class _Attrs, class _Sender>
+    struct write_attrs_sender : STDEXEC::__facade::__sender<__write_attrs_t, _Attrs, _Sender>
+    {};
+
+    template <class _Attrs, class _Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      write_attrs_sender(__write_attrs_t, _Attrs, _Sender) -> write_attrs_sender<_Attrs, _Sender>;
+
     struct __write_attrs_t
     {
       template <class _Sender, class _Attrs>
       STDEXEC_ATTRIBUTE(host, device)
       constexpr auto operator()(_Sender snd, _Attrs __attrs_) const
       {
-        return __facade::__sender{__write_attrs_t(),
+        return write_attrs_sender{__write_attrs_t(),
                                   static_cast<_Attrs&&>(__attrs_),
                                   static_cast<_Sender&&>(snd)};
       }

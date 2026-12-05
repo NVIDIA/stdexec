@@ -59,6 +59,14 @@ STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
+  template <class... _Senders>
+  struct __when_all_sender : __facade::__sender<when_all_t, __, _Senders...>
+  {};
+
+  template <class... _Senders>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+  __when_all_sender(when_all_t, __, _Senders...) -> __when_all_sender<_Senders...>;
+
   //////////////////////////////////////////////////////////////////////////////
   // [exec.when.all]
   //! @brief A variadic sender factory that runs multiple senders concurrently
@@ -202,13 +210,23 @@ namespace STDEXEC
       noexcept(__nothrow_decay_copyable<_Sender0, _Sender1, _Senders...>) -> __well_formed_sender
       auto
     {
-      return __facade::__sender{when_all_t(),
-                                __(),
-                                static_cast<_Sender0&&>(__sndr0),
-                                static_cast<_Sender1&&>(__sndr1),
-                                static_cast<_Senders&&>(__sndrs)...};
+      return __when_all_sender{when_all_t(),
+                               __(),
+                               static_cast<_Sender0&&>(__sndr0),
+                               static_cast<_Sender1&&>(__sndr1),
+                               static_cast<_Senders&&>(__sndrs)...};
     }
   };
+
+  template <class... _Senders>
+  struct __when_all_with_variant_sender
+    : __facade::__sender<when_all_with_variant_t, __, _Senders...>
+  {};
+
+  template <class... _Senders>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+  __when_all_with_variant_sender(when_all_with_variant_t, __, _Senders...)
+    -> __when_all_with_variant_sender<_Senders...>;
 
   //! @brief A variadic sender factory like @c when_all that lifts the
   //!        "exactly one value completion per input" restriction by
@@ -269,9 +287,9 @@ namespace STDEXEC
     template <sender... _Senders>
     constexpr auto operator()(_Senders&&... __sndrs) const -> __well_formed_sender auto
     {
-      return __facade::__sender{when_all_with_variant_t(),
-                                __(),
-                                static_cast<_Senders&&>(__sndrs)...};
+      return __when_all_with_variant_sender{when_all_with_variant_t(),
+                                            __(),
+                                            static_cast<_Senders&&>(__sndrs)...};
     }
 
     template <class _Sender>

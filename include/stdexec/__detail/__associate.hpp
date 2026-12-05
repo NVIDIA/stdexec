@@ -155,6 +155,17 @@ namespace STDEXEC
     template <scope_token _Token, sender _Sender>
     __associate_data(_Token, _Sender&&) -> __associate_data<_Token, _Sender>;
 
+    STDEXEC_MODULE_EXPORT
+    struct associate_t;
+
+    template <class _Data>
+    struct __associate_sender : __facade::__sender<associate_t, _Data>
+    {};
+
+    template <class _Data>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      __associate_sender(associate_t, _Data) -> __associate_sender<_Data>;
+
     ////////////////////////////////////////////////////////////////////////////
     STDEXEC_MODULE_EXPORT
     struct associate_t
@@ -164,7 +175,7 @@ namespace STDEXEC
         noexcept(__nothrow_constructible_from<__associate_data<_Token, _Sender>, _Token, _Sender>)
           -> __well_formed_sender auto
       {
-        return __facade::__sender{associate_t(),
+        return __associate_sender{associate_t(),
                                   __associate_data(static_cast<_Token&&>(__token),
                                                    static_cast<_Sender&&>(__sndr))};
       }

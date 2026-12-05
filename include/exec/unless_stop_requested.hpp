@@ -64,6 +64,16 @@ namespace experimental::execution
     };
   }  // namespace _unless_stop_requested
 
+  template <class _Sender>
+  struct unless_stop_requested_sender
+    : STDEXEC::__facade::__sender<unless_stop_requested_t, STDEXEC::__, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    unless_stop_requested_sender(unless_stop_requested_t, STDEXEC::__, _Sender)
+      -> unless_stop_requested_sender<_Sender>;
+
   struct unless_stop_requested_t : STDEXEC::sender_adaptor_closure<unless_stop_requested_t>
   {
     [[nodiscard]]
@@ -76,9 +86,9 @@ namespace experimental::execution
     [[nodiscard]]
     constexpr auto operator()(Sender&& sndr) const -> STDEXEC::__well_formed_sender auto
     {
-      return STDEXEC::__facade::__sender{unless_stop_requested_t(),
-                                         STDEXEC::__(),
-                                         static_cast<Sender&&>(sndr)};
+      return unless_stop_requested_sender{unless_stop_requested_t(),
+                                          STDEXEC::__(),
+                                          static_cast<Sender&&>(sndr)};
     }
   };
 

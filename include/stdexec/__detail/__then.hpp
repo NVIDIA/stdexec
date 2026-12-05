@@ -122,12 +122,6 @@ namespace STDEXEC
   //!                              sender-returning function
   struct then_t
   {
-    template <class _Fun, class _Sender>
-    struct __sender;
-
-    template <class _Fun, class _Sender>
-    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __sender(then_t, _Fun, _Sender) -> __sender<_Fun, _Sender>;
-
     //! @brief Construct a sender that adapts @c __sndr by invoking @c __fun
     //!        with each value-completion argument pack it produces.
     //!
@@ -183,15 +177,19 @@ namespace STDEXEC
   {};
 
   template <class _Fun, class _Sender>
-  struct then_t::__sender : __facade::__sender<then_t, _Fun, _Sender>
+  struct __then_sender : __facade::__sender<then_t, _Fun, _Sender>
   {};
+
+  template <class _Fun, class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __then_sender(then_t, _Fun, _Sender) -> __then_sender<_Fun, _Sender>;
 
   template <sender _Sender, __movable_value _Fun>
   STDEXEC_ATTRIBUTE(host, device)
   inline constexpr auto then_t::operator()(_Sender && __sndr, _Fun __fun) const
     noexcept(__nothrow_decay_copyable<_Sender, _Fun>) -> __well_formed_sender auto
   {
-    return then_t::__sender{then_t(), static_cast<_Fun&&>(__fun), static_cast<_Sender&&>(__sndr)};
+    return __then_sender{then_t(), static_cast<_Fun&&>(__fun), static_cast<_Sender&&>(__sndr)};
   }
 
   //! @brief The customization point object for the @c then sender adaptor.

@@ -38,6 +38,14 @@ namespace nv::execution::_strm
   struct repeat_n_t : stream_tag_base
   {};
 
+  template <class Count, class Sender>
+  struct repeat_n_sender : STDEXEC::__facade::__sender<repeat_n_t, Count, Sender>
+  {};
+
+  template <class Count, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    repeat_n_sender(repeat_n_t, Count, Sender) -> repeat_n_sender<Count, Sender>;
+
   namespace _repeat_n
   {
     using namespace STDEXEC;
@@ -356,7 +364,7 @@ namespace nv::execution::_strm
     {
       if constexpr (stream_completing_sender<Sender, Env>)
       {
-        return STDEXEC::__facade::__sender{_strm::repeat_n_t(), count, static_cast<Sender&&>(sndr)};
+        return _strm::repeat_n_sender{_strm::repeat_n_t(), count, static_cast<Sender&&>(sndr)};
       }
       else
       {

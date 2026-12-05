@@ -34,6 +34,14 @@ namespace nv::execution::_strm
   struct starts_on_t : stream_tag_base
   {};
 
+  template <class Scheduler, class Sender>
+  struct starts_on_sender : STDEXEC::__facade::__sender<starts_on_t, Scheduler, Sender>
+  {};
+
+  template <class Scheduler, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    starts_on_sender(starts_on_t, Scheduler, Sender) -> starts_on_sender<Scheduler, Sender>;
+
   namespace _starts_on
   {
     // The key of the schedule operation
@@ -179,9 +187,9 @@ namespace nv::execution::_strm
     {
       if constexpr (gpu_stream_scheduler<__decay_t<Scheduler>, Env>)
       {
-        return STDEXEC::__facade::__sender{_strm::starts_on_t(),
-                                           static_cast<Scheduler&&>(sched),
-                                           static_cast<Sender&&>(sndr)};
+        return _strm::starts_on_sender{_strm::starts_on_t(),
+                                       static_cast<Scheduler&&>(sched),
+                                       static_cast<Sender&&>(sndr)};
       }
       else
       {

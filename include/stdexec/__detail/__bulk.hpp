@@ -130,6 +130,14 @@ namespace STDEXEC
     STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
     __data(_Pol const &, _Shape, _Fun) -> __data<_Pol, _Shape, _Fun>;
 
+    template <class _AlgoTag, class _Data, class _Sender>
+    struct __bulk_sender : __facade::__sender<_AlgoTag, _Data, _Sender>
+    {};
+
+    template <class _AlgoTag, class _Data, class _Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      __bulk_sender(_AlgoTag, _Data, _Sender) -> __bulk_sender<_AlgoTag, _Data, _Sender>;
+
     template <class _AlgoTag>
     struct __generic_bulk_t  // NOLINT(bugprone-crtp-constructor-accessibility)
     {
@@ -142,7 +150,7 @@ namespace STDEXEC
       constexpr auto operator()(_Sender&& __sndr, _Policy&& __pol, _Shape __shape, _Fun __fun) const
         -> __well_formed_sender auto
       {
-        return __facade::__sender{
+        return __bulk_sender{
           _AlgoTag(),
           __data{__pol, __shape, static_cast<_Fun&&>(__fun)},
           static_cast<_Sender&&>(__sndr)

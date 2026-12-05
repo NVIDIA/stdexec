@@ -40,7 +40,7 @@ namespace experimental::execution
     operator()(_CvSender&& __sndr, _Env&& __env = {}) const -> STDEXEC::__well_formed_sender auto
     {
       return STDEXEC::transform_sender(
-        STDEXEC::__facade::__sender{split_t(),
+        __shared::describing_sender{split_t(),
                                     __shared::__env_copy(static_cast<_Env&&>(__env)),
                                     static_cast<_CvSender&&>(__sndr)},
         __env);

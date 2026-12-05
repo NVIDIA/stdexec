@@ -134,12 +134,20 @@ namespace STDEXEC
     };
   }  // namespace __read_env
 
+  template <class _Query>
+  struct __read_env_sender : __facade::__sender<__read_env_t, _Query>
+  {};
+
+  template <class _Query>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __read_env_sender(__read_env_t, _Query) -> __read_env_sender<_Query>;
+
   struct __read_env_t
   {
     template <class _Query>
     constexpr auto operator()(_Query) const noexcept
     {
-      return __facade::__sender{__read_env_t(), _Query()};
+      return __read_env_sender{__read_env_t(), _Query()};
     }
   };
 

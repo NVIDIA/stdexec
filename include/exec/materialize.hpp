@@ -118,15 +118,21 @@ namespace experimental::execution
     };
   }  // namespace _dematerialize
 
+  template <class _Sender>
+  struct materialize_sender : STDEXEC::__facade::__sender<materialize_t, STDEXEC::__, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    materialize_sender(materialize_t, STDEXEC::__, _Sender) -> materialize_sender<_Sender>;
+
   struct materialize_t
   {
     template <STDEXEC::sender Sender>
     constexpr auto operator()(Sender&& sndr) const  //
       noexcept(STDEXEC::__nothrow_decay_copyable<Sender>)
     {
-      return STDEXEC::__facade::__sender{materialize_t(),
-                                         STDEXEC::__(),
-                                         static_cast<Sender&&>(sndr)};
+      return materialize_sender{materialize_t(), STDEXEC::__(), static_cast<Sender&&>(sndr)};
     }
 
     STDEXEC_ATTRIBUTE(always_inline)
@@ -138,15 +144,21 @@ namespace experimental::execution
 
   inline constexpr materialize_t materialize{};
 
+  template <class _Sender>
+  struct dematerialize_sender : STDEXEC::__facade::__sender<dematerialize_t, STDEXEC::__, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    dematerialize_sender(dematerialize_t, STDEXEC::__, _Sender) -> dematerialize_sender<_Sender>;
+
   struct dematerialize_t
   {
     template <STDEXEC::sender Sender>
     constexpr auto operator()(Sender&& sndr) const  //
       noexcept(STDEXEC::__nothrow_decay_copyable<Sender>)
     {
-      return STDEXEC::__facade::__sender{dematerialize_t(),
-                                         STDEXEC::__(),
-                                         static_cast<Sender&&>(sndr)};
+      return dematerialize_sender{dematerialize_t(), STDEXEC::__(), static_cast<Sender&&>(sndr)};
     }
 
     STDEXEC_ATTRIBUTE(always_inline)

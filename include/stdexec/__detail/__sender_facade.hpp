@@ -1498,9 +1498,9 @@ namespace STDEXEC
            && __callable<transform_sender_t, __decay_t<_Sender>, _Env const &>
     struct __customized_algo<_Sender, _Env>
     {
-      using __t =
-        __retag<__facade_sender_t<_Sender>,
-                __decay_t<transform_sender_result_t<__decay_t<_Sender>, _Env const &>>>::__t;
+      using __t = __retag<
+        __facade_sender_t<_Sender>,
+        __facade_sender_t<transform_sender_result_t<__decay_t<_Sender>, _Env const &>>>::__t;
     };
 
     template <class _Sender, class... _Env>

@@ -64,15 +64,21 @@ namespace STDEXEC
     template <class _SetTag, class _Sender, class _Env>
     using __result_env_t = __join_env_t<__env2_t<_SetTag, _Sender, _Env>, _Env>;
 
+    template <class _LetTag, class _Fun, class _Sender>
+    struct __let_sender : __facade::__sender<_LetTag, _Fun, _Sender>
+    {};
+
+    template <class _LetTag, class _Fun, class _Sender>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      __let_sender(_LetTag, _Fun, _Sender) -> __let_sender<_LetTag, _Fun, _Sender>;
+
     template <class _LetTag>
     struct __let_t
     {
       template <sender _Sender, __movable_value _Fun>
       constexpr auto operator()(_Sender&& __sndr, _Fun __fn) const -> __well_formed_sender auto
       {
-        return __facade::__sender{_LetTag(),
-                                  static_cast<_Fun&&>(__fn),
-                                  static_cast<_Sender&&>(__sndr)};
+        return __let_sender{_LetTag(), static_cast<_Fun&&>(__fn), static_cast<_Sender&&>(__sndr)};
       }
 
       template <class _Fun>

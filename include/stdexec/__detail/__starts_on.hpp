@@ -264,6 +264,14 @@ namespace STDEXEC
   //////////////////////////////////////////////////////////////////////////////
   // [exec.starts.on]
 
+  template <class _Scheduler, class _Sender>
+  struct __starts_on_sender : __facade::__sender<starts_on_t, _Scheduler, _Sender>
+  {};
+
+  template <class _Scheduler, class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __starts_on_sender(starts_on_t, _Scheduler, _Sender) -> __starts_on_sender<_Scheduler, _Sender>;
+
   //! @brief A sender adaptor that runs a sender starting on the execution
   //!        resource associated with a given scheduler.
   //!
@@ -367,7 +375,7 @@ namespace STDEXEC
     constexpr auto
     operator()(_Scheduler&& __sched, _Sender&& __sndr) const -> __well_formed_sender auto
     {
-      return __facade::__sender{starts_on_t(),
+      return __starts_on_sender{starts_on_t(),
                                 static_cast<_Scheduler&&>(__sched),
                                 static_cast<_Sender&&>(__sndr)};
     }

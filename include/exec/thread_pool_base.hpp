@@ -358,6 +358,16 @@ namespace experimental::execution
       State* state_;
     };
 
+    struct _bulk_t;
+
+    template <class _Data, class _Child>
+    struct bulk_sender : STDEXEC::__facade::__sender<_bulk_t, _Data, _Child>
+    {};
+
+    template <class _Data, class _Child>
+    STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+      bulk_sender(_bulk_t, _Data, _Child) -> bulk_sender<_Data, _Child>;
+
     // The tag of the senders of the pool's bulk algorithm, to which the pool's domain
     // transforms bulk_chunked and bulk_unchunked senders that complete on the pool (see
     // _domain::transform_sender)
@@ -700,7 +710,7 @@ namespace experimental::execution
           if constexpr (sender_for<Sender, bulk_chunked_t>)
           {
             using data_t = _bulk_data<Pool, shape_t, __decay_t<fun_t>>;
-            return __facade::__sender{
+            return _pool::bulk_sender{
               _bulk_t(),
               data_t{&pool, shape, STDEXEC::__forward_like<Sender>(fun), parallelize},
               STDEXEC::__forward_like<Sender>(child)
@@ -710,7 +720,7 @@ namespace experimental::execution
           {
             using chunked_fun_t = __bulk::__as_bulk_chunked_fn<fun_t>;
             using data_t        = _bulk_data<Pool, shape_t, chunked_fun_t>;
-            return __facade::__sender{
+            return _pool::bulk_sender{
               _bulk_t(),
               data_t{&pool,
                      shape, chunked_fun_t{STDEXEC::__forward_like<Sender>(fun)},
@@ -1074,6 +1084,14 @@ namespace experimental::execution
     };
   }  // namespace _pool
 
+  template <class _Data>
+  struct schedule_all_sender : STDEXEC::__facade::__sender<schedule_all_t, _Data>
+  {};
+
+  template <class _Data>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    schedule_all_sender(schedule_all_t, _Data) -> schedule_all_sender<_Data>;
+
   //! `schedule_all(pool, range)` is a sequence sender whose items send the elements of
   //! `range`, each from one of `pool`'s threads. It is a facade sender (see
   //! `__sequence_algorithm`) whose operation is its own.
@@ -1083,7 +1101,7 @@ namespace experimental::execution
     auto operator()(Pool& pool, Range&& range) const
     {
       using data_t = _pool::_schedule_all::_data<STDEXEC::__decay_t<Range>, Pool>;
-      return STDEXEC::__facade::__sender{
+      return schedule_all_sender{
         schedule_all_t(),
         data_t{static_cast<Range&&>(range), &pool}
       };

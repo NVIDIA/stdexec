@@ -53,16 +53,27 @@ namespace STDEXEC
   struct _INVALID_ARGUMENT_TO_THE_FINALLY_ALGORITHM_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
+  struct __finally_t;
+
+  template <class _Initial, class _Final>
+  struct __finally_sender : __facade::__sender<__finally_t, __, _Initial, _Final>
+  {};
+
+  template <class _Initial, class _Final>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __finally_sender(__finally_t, __, _Initial, _Final) -> __finally_sender<_Initial, _Final>;
+
+  STDEXEC_MODULE_EXPORT_AUTHORING
   struct __finally_t
   {
     template <sender _Initial, sender _Final>
     constexpr auto operator()(_Initial&& __initial, _Final&& __final) const  //
       -> __well_formed_sender auto
     {
-      return __facade::__sender{__finally_t(),
-                                __(),
-                                static_cast<_Initial&&>(__initial),
-                                static_cast<_Final&&>(__final)};
+      return __finally_sender{__finally_t(),
+                              __(),
+                              static_cast<_Initial&&>(__initial),
+                              static_cast<_Final&&>(__final)};
     }
 
     template <sender _Final>

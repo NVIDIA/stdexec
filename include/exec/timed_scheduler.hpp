@@ -58,6 +58,14 @@ namespace experimental::execution::__timed_scheduler_fallback
       __call_result_t<get_completion_scheduler_t<set_value_t>, env_of_t<_NativeSender>>,
       __decay_t<_Scheduler>>;
 
+  template <class _Data, class _Child>
+  struct fallback_sender : STDEXEC::__facade::__sender<__tag, _Data, _Child>
+  {};
+
+  template <class _Data, class _Child>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    fallback_sender(__tag, _Data, _Child) -> fallback_sender<_Data, _Child>;
+
   template <class _Scheduler, class _NativeSender>
   struct __data
   {
@@ -248,7 +256,7 @@ namespace experimental::execution
         using __native_sender_t =
           __call_result_t<__schedule_at_base_t, __sched_t const &, time_point_of_t<_Scheduler>>;
 
-        return __facade::__sender{
+        return __timed_scheduler_fallback::fallback_sender{
           __timed_scheduler_fallback::__tag(),
           __timed_scheduler_fallback::__data<__sched_t, __native_sender_t>{__sched},
           let_value(
@@ -317,7 +325,7 @@ namespace experimental::execution
         using __native_sender_t =
           __call_result_t<__schedule_after_base_t, __sched_t const &, duration_of_t<_Scheduler>>;
 
-        return __facade::__sender{
+        return __timed_scheduler_fallback::fallback_sender{
           __timed_scheduler_fallback::__tag(),
           __timed_scheduler_fallback::__data<__sched_t, __native_sender_t>{__sched},
           let_value(just(),

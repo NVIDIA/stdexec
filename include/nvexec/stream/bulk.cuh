@@ -41,6 +41,14 @@ namespace nv::execution::_strm
   struct bulk_t : stream_tag_base
   {};
 
+  template <class Data, class Sender>
+  struct bulk_sender : STDEXEC::__facade::__sender<bulk_t, Data, Sender>
+  {};
+
+  template <class Data, class Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    bulk_sender(bulk_t, Data, Sender) -> bulk_sender<Data, Sender>;
+
   namespace _bulk
   {
     template <int BlockThreads, std::integral Shape, class Fun, class... Args>
@@ -305,9 +313,9 @@ namespace nv::execution::_strm
     {
       if constexpr (stream_completing_sender<Sender, Env>)
       {
-        return STDEXEC::__facade::__sender{_strm::bulk_t(),
-                                           static_cast<Data&&>(data),
-                                           static_cast<Sender&&>(sndr)};
+        return _strm::bulk_sender{_strm::bulk_t(),
+                                  static_cast<Data&&>(data),
+                                  static_cast<Sender&&>(sndr)};
       }
       else
       {

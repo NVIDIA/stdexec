@@ -140,6 +140,14 @@ namespace STDEXEC
     };
   }  // namespace __into_variant
 
+  template <class _Sender>
+  struct __into_variant_sender : __facade::__sender<into_variant_t, __, _Sender>
+  {};
+
+  template <class _Sender>
+  STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
+    __into_variant_sender(into_variant_t, __, _Sender) -> __into_variant_sender<_Sender>;
+
   //! @brief A pipeable sender adaptor that collapses a sender's multiple
   //!        value-completion signatures into a single
   //!        @c std::variant-of-tuples value completion.
@@ -233,7 +241,7 @@ namespace STDEXEC
     template <sender _Sender>
     constexpr auto operator()(_Sender &&__sndr) const -> __well_formed_sender auto
     {
-      return __facade::__sender{into_variant_t(), __(), static_cast<_Sender &&>(__sndr)};
+      return __into_variant_sender{into_variant_t(), __(), static_cast<_Sender &&>(__sndr)};
     }
 
     //! @brief Returns @c *this, so that the older spelling
