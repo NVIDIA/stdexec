@@ -93,8 +93,7 @@ namespace STDEXEC
     // function, the static one taking precedence. Senders defined in stdexec can
     // use this to behave as sequence senders without depending on exec. (Its return type
     // is not deduced: deducing it would build its body, and so, in Clang, the bodies of the
-    // constexpr functions that it calls, which can use types that are incomplete then. See
-    // the comment on STDEXEC::__facade::__nested_receiver.)
+    // constexpr functions that it calls, which can use types that are incomplete then.)
     struct __subscribe_t
     {
       template <class _Sender, class _Receiver>

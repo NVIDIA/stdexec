@@ -626,7 +626,7 @@ namespace STDEXEC
       // The type of the operation state that connect returns. (Its return type is not
       // deduced: deducing it would build the body, and so, in Clang, the bodies of the
       // constexpr functions it calls, such as the receiver's get_env, which can use types
-      // that are incomplete then. See the comment on STDEXEC::__facade::__nested_receiver.)
+      // that are incomplete then.)
       template <class _Rcvr>
       static constexpr auto __opstate_type(_Sndr& __sndr) noexcept
       {
