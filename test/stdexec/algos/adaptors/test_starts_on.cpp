@@ -20,6 +20,7 @@
 #include <exec/sender_for.hpp>
 #include <exec/start_detached.hpp>
 #include <exec/static_thread_pool.hpp>
+#include <test_common/constexpr.hpp>
 #include <test_common/non_completion_query.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
@@ -43,6 +44,12 @@ STDEXEC_PRAGMA_IGNORE_GNU("-Wunneeded-internal-declaration")
 
 namespace
 {
+#if STDEXEC_TEST_CONSTEXPR_NESTED_OPERATIONS()
+  // starts_on's schedule operation completes through a receiver that points into the
+  // starts_on operation
+  static_assert(constexpr_connect_and_start(ex::starts_on(ex::inline_scheduler{}, ex::just(3)))
+                == 3);
+#endif
 
   TEST_CASE("starts_on returns a sender", "[adaptors][starts_on]")
   {
@@ -349,7 +356,7 @@ namespace
     };
 
     template <class Receiver>
-    static auto connect(Receiver rcvr)
+    static auto connect(Receiver rcvr) -> ex::connect_result_t<decltype(ex::just()), Receiver>
     {
       return ex::connect(ex::just(), static_cast<Receiver &&>(rcvr));
     }

@@ -246,7 +246,7 @@ namespace STDEXEC
         }
       }
 
-      constexpr void set_stopped() noexcept final
+      void set_stopped() noexcept final
       {
         if constexpr (_Infallible && unstoppable_token<__stop_token_t>)
         {
@@ -261,7 +261,7 @@ namespace STDEXEC
       }
 
      protected:
-      constexpr void
+      void
       __query_env(__type_index __query_id, __type_index __value, void* __dest) const noexcept final
       {
         if (__query_id == __mtypeid<get_stop_token_t>)
@@ -347,7 +347,7 @@ namespace STDEXEC
     {
       using __receiver_proxy::__receiver_proxy_base::__receiver_proxy_base;
 
-      constexpr void set_value() noexcept final
+      void set_value() noexcept final
       {
         this->__unregister_stop_callback();
         STDEXEC::set_value(std::move(this->__rcvr_));

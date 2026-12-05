@@ -20,6 +20,7 @@
 
 #include <exec/env.hpp>
 #include <exec/sender_for.hpp>
+#include <test_common/constexpr.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/type_helpers.hpp>
@@ -36,6 +37,13 @@ using namespace std::chrono_literals;
 
 namespace
 {
+#if STDEXEC_TEST_CONSTEXPR_NESTED_OPERATIONS()
+  // let_stopped's second operation completes through a receiver that points into the
+  // let_stopped operation, and is stored in a __variant
+  static_assert(constexpr_connect_and_start(
+                  ex::just_stopped() | ex::let_stopped([]() noexcept { return ex::just(6); }))
+                == 6);
+#endif
 
   TEST_CASE("let_stopped returns a sender", "[adaptors][let_stopped]")
   {

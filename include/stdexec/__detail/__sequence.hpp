@@ -256,20 +256,24 @@ namespace STDEXEC
         , __env2s_(__later_t::__mk_env2s(__sndr, STDEXEC::get_env(__rcvr_)))
         , __sndrs_(__later_t::__take_senders(static_cast<_Sender &&>(__sndr)))
       {
-        if constexpr (__nbr != 0 && !__walking())
+        if constexpr (__nbr != 0)
         {
           if constexpr (__attaches<0>())
           {
-            __ops_.__emplace_from(__attach_t<0>(),
-                                  *this,
-                                  __facade::__get_child<0>(static_cast<_Sender &&>(__sndr)),
-                                  __receiver_t<0>{this});
+            __facade::__emplace_state_op<_Receiver>(__ops_,
+                                                    __attach_t<0>(),
+                                                    *this,
+                                                    __facade::__get_child<0>(
+                                                      static_cast<_Sender &&>(__sndr)),
+                                                    __receiver_t<0>{this});
           }
           else
           {
-            __ops_.__emplace_from(STDEXEC::connect,
-                                  __facade::__get_child<0>(static_cast<_Sender &&>(__sndr)),
-                                  __receiver_t<0>{this});
+            __facade::__emplace_state_op<_Receiver>(__ops_,
+                                                    STDEXEC::connect,
+                                                    __facade::__get_child<0>(
+                                                      static_cast<_Sender &&>(__sndr)),
+                                                    __receiver_t<0>{this});
           }
         }
       }

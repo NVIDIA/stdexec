@@ -60,10 +60,9 @@ namespace STDEXEC
         // Not static_cast<decltype(__state.__data_)&&>(__state.__data_): nvcc's cudafe++
         // drops the && when it hands the code to the host compiler, which then copies the
         // data instead of moving it.
-        return STDEXEC::__apply(
-          [&]<class... _Ts>(_Ts&&... __vs) noexcept
-          { return __facade::__send(__state.__rcvr_, _SetTag(), static_cast<_Ts&&>(__vs)...); },
-          static_cast<_State&&>(__state).__data_);
+        return __facade::__send_tuple(__state.__rcvr_,
+                                      _SetTag(),
+                                      static_cast<_State&&>(__state).__data_);
       }
     };
   }  // namespace __just

@@ -126,16 +126,10 @@ namespace experimental::execution::__repeat
     // themselves afterward.) If the state is for a walk, __body_op_ is a placeholder.
     constexpr auto __connect_body() noexcept(__nothrow_connect) -> __body_op_t &
     {
-      if constexpr (__facade::__walking_receiver<_Receiver>)
-      {
-        return __body_op_.emplace();
-      }
-      else
-      {
-        return __body_op_.__emplace_from(STDEXEC::connect,
-                                         __child_t(__child_),
-                                         __body_rcvr_t{this});
-      }
+      return __facade::__emplace_state_op<_Receiver>(__body_op_,
+                                                     STDEXEC::connect,
+                                                     __child_t(__child_),
+                                                     __body_rcvr_t{this});
     }
 
     // Destroys the operations, before the operation completes

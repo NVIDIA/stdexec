@@ -229,7 +229,7 @@ namespace experimental::execution
         }
       }
 
-      constexpr void __start_next() noexcept final
+      void __start_next() noexcept final
       {
         STDEXEC_TRY
         {

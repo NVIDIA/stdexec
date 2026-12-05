@@ -21,6 +21,7 @@
 #include <exec/sender_for.hpp>
 #include <exec/start_detached.hpp>
 #include <exec/static_thread_pool.hpp>
+#include <test_common/constexpr.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/type_helpers.hpp>
@@ -40,6 +41,13 @@ using namespace std::chrono_literals;
 
 namespace
 {
+#if STDEXEC_TEST_CONSTEXPR_NESTED_OPERATIONS()
+  // let_value's second operation completes through a receiver that points into the
+  // let_value operation, and is stored in a __variant
+  static_assert(constexpr_connect_and_start(
+                  ex::just(1) | ex::let_value([](int i) noexcept { return ex::just(i + 1); }))
+                == 2);
+#endif
 
   TEST_CASE("let_value returns a sender", "[adaptors][let_value]")
   {
@@ -521,6 +529,7 @@ namespace
     template <class Receiver>
     [[nodiscard]]
     auto connect(Receiver r) const & noexcept
+      -> ::STDEXEC::connect_result_t<decltype(::STDEXEC::just()), Receiver>
     {
       return ::STDEXEC::connect(::STDEXEC::just(), std::move(r));
     }
