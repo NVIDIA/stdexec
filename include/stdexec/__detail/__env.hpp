@@ -403,7 +403,8 @@ namespace STDEXEC
       return {};
     }
 
-#  if STDEXEC_CLANG()
+// If we have a lifetimebound attribute available, provide an overload that uses it.
+#  if STDEXEC_PP_NOT(STDEXEC_PP_IS_EMPTY(STDEXEC_ATTRIBUTE(lifetimebound)))
     //! @overload
     //! @note If the provider deleted its rvalue get_env, tell the compiler
     //! that the environment refers back to it, so that
@@ -413,13 +414,13 @@ namespace STDEXEC
             && __detail::__env_refers_to_provider<_EnvProvider>
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
     constexpr auto
-    operator()(_EnvProvider const &__env_provider [[clang::lifetimebound]]) const noexcept
+    operator()(_EnvProvider const &__env_provider STDEXEC_ATTRIBUTE(lifetimebound)) const noexcept
       -> __detail::__get_env_member_result_t<_EnvProvider const &>
     {
       static_assert(noexcept(__env_provider.get_env()), "get_env() members must be noexcept");
       return __env_provider.get_env();
     }
-#  endif  // STDEXEC_CLANG()
+#  endif
   };
 
   //! @brief The customization point object for obtaining a sender's or
