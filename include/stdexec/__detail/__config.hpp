@@ -355,7 +355,24 @@ namespace STDEXEC::__std
 //   STDEXEC_ATTRIBUTE(attr1, attr2, ...)
 //   void foo() { ... }
 #define STDEXEC_ATTRIBUTE_I(_ATTR)                       STDEXEC_PP_SWITCH(STDEXEC_ATTRIBUTE, _ATTR)
-#define STDEXEC_ATTRIBUTE(...)                           STDEXEC_PP_FOR_EACH(STDEXEC_ATTRIBUTE_I, __VA_ARGS__)
+
+// Dispatch on the number of attributes. Specifying more than 4 attributes
+// expands to an undeclared identifier whose name explains the problem.
+#define STDEXEC_ATTRIBUTE(...)                                                                     \
+  STDEXEC_PP_CAT(STDEXEC_ATTRIBUTE_N_, STDEXEC_ATTRIBUTE_COUNT(__VA_ARGS__))(__VA_ARGS__)
+#define STDEXEC_ATTRIBUTE_COUNT(...)                                                               \
+  STDEXEC_ATTRIBUTE_PICK(__VA_ARGS__ __VA_OPT__(, ) many, 4, 3, 2, 1, 0)
+#define STDEXEC_ATTRIBUTE_PICK(_1, _2, _3, _4, _5, _N, ...) _N
+#define STDEXEC_ATTRIBUTE_N_0()
+#define STDEXEC_ATTRIBUTE_N_1(_A1)                       STDEXEC_ATTRIBUTE_I(_A1)
+#define STDEXEC_ATTRIBUTE_N_2(_A1, _A2)                  STDEXEC_ATTRIBUTE_I(_A1) STDEXEC_ATTRIBUTE_I(_A2)
+#define STDEXEC_ATTRIBUTE_N_3(_A1, _A2, _A3)                                                       \
+  STDEXEC_ATTRIBUTE_I(_A1) STDEXEC_ATTRIBUTE_I(_A2) STDEXEC_ATTRIBUTE_I(_A3)
+#define STDEXEC_ATTRIBUTE_N_4(_A1, _A2, _A3, _A4)                                                  \
+  STDEXEC_ATTRIBUTE_I(_A1) STDEXEC_ATTRIBUTE_I(_A2) STDEXEC_ATTRIBUTE_I(_A3)                       \
+    STDEXEC_ATTRIBUTE_I(_A4)
+#define STDEXEC_ATTRIBUTE_N_many(...)                                                              \
+  STDEXEC_ATTRIBUTE_error_too_many_attributes_the_limit_is_4
 
 #define STDEXEC_ATTRIBUTE_SWITCH_no_unique_address       STDEXEC_PP_CASE(NO_UNIQUE_ADDRESS)
 #define STDEXEC_ATTRIBUTE_SWITCH_always_inline           STDEXEC_PP_CASE(ALWAYS_INLINE)

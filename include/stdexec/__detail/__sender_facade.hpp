@@ -1000,8 +1000,7 @@ namespace STDEXEC
     STDEXEC_MODULE_EXPORT_AUTHORING
     struct __no_env_receiver : __receiver_archetype_base
     {
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device) constexpr auto get_env() const noexcept -> env<>
+      STDEXEC_ATTRIBUTE(nodiscard, host, device) constexpr auto get_env() const noexcept -> env<>
       {
         return {};
       }

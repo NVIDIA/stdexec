@@ -306,30 +306,26 @@ namespace STDEXEC
         return *this;
       }
 
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device, always_inline)  //
-        constexpr auto __data() noexcept -> void *
+      STDEXEC_ATTRIBUTE(nodiscard, host, device, always_inline)
+      constexpr auto __data() noexcept -> void *
       {
         return std::addressof(__storage_);
       }
 
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device, always_inline)  //
-        constexpr auto __data() const noexcept -> void const *
+      STDEXEC_ATTRIBUTE(nodiscard, host, device, always_inline)
+      constexpr auto __data() const noexcept -> void const *
       {
         return std::addressof(__storage_);
       }
 
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device, always_inline)  //
-        constexpr auto index() const noexcept -> std::size_t
+      STDEXEC_ATTRIBUTE(nodiscard, host, device, always_inline)
+      constexpr auto index() const noexcept -> std::size_t
       {
         return __index_;
       }
 
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device, always_inline)  //
-        constexpr auto __is_valueless() const noexcept -> bool
+      STDEXEC_ATTRIBUTE(nodiscard, host, device, always_inline)
+      constexpr auto __is_valueless() const noexcept -> bool
       {
         return __index_ == __variant_npos;
       }
