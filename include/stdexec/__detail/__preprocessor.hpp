@@ -77,38 +77,6 @@
 
 #define STDEXEC_PP_WHEN(_XP, ...)    STDEXEC_PP_IF(_XP, STDEXEC_PP_EXPAND, STDEXEC_PP_EAT)(__VA_ARGS__)
 
-////////////////////////////////////////////////////////////////////////////////
-// STDEXEC_PP_FOR_EACH
-//   Inspired by "Recursive macros with C++20 __VA_OPT__", by David Mazières
-//   https://www.scs.stanford.edu/~dm/blog/va-opt.html
-#define STDEXEC_PP_EXPAND_R3(...)                                                                  \
-  STDEXEC_PP_EXPAND(STDEXEC_PP_EXPAND(STDEXEC_PP_EXPAND(STDEXEC_PP_EXPAND(__VA_ARGS__))))
-#define STDEXEC_PP_EXPAND_R2(...)                                                                  \
-  STDEXEC_PP_EXPAND_R3(                                                                            \
-    STDEXEC_PP_EXPAND_R3(STDEXEC_PP_EXPAND_R3(STDEXEC_PP_EXPAND_R3(__VA_ARGS__))))
-#define STDEXEC_PP_EXPAND_R1(...)                                                                  \
-  STDEXEC_PP_EXPAND_R2(                                                                            \
-    STDEXEC_PP_EXPAND_R2(STDEXEC_PP_EXPAND_R2(STDEXEC_PP_EXPAND_R2(__VA_ARGS__))))
-#define STDEXEC_PP_EXPAND_R(...)                                                                   \
-  STDEXEC_PP_EXPAND_R1(                                                                            \
-    STDEXEC_PP_EXPAND_R1(STDEXEC_PP_EXPAND_R1(STDEXEC_PP_EXPAND_R1(__VA_ARGS__))))
-
-#define STDEXEC_PP_FOR_EACH_AGAIN() STDEXEC_PP_FOR_EACH_HELPER
-#define STDEXEC_PP_FOR_EACH_HELPER(_MACRO, _A1, ...)                                               \
-  _MACRO(_A1) __VA_OPT__(STDEXEC_PP_FOR_EACH_AGAIN STDEXEC_PP_PARENS()(_MACRO, __VA_ARGS__)) /**/
-#define STDEXEC_PP_FOR_EACH(_MACRO, ...)                                                           \
-  __VA_OPT__(STDEXEC_PP_EXPAND_R(STDEXEC_PP_FOR_EACH_HELPER(_MACRO, __VA_ARGS__)))
-
-////////////////////////////////////////////////////////////////////////////////
-
-#define STDEXEC_PP_BACK_AGAIN()      STDEXEC_PP_BACK_I
-#define STDEXEC_PP_BACK_I(_A1, ...)                                                                \
-  STDEXEC_PP_FRONT(__VA_OPT__(, ) _A1, )                                                           \
-  __VA_OPT__(STDEXEC_PP_BACK_AGAIN STDEXEC_PP_PARENS()(__VA_ARGS__))
-#define STDEXEC_PP_BACK(...)                 __VA_OPT__(STDEXEC_PP_EXPAND_R(STDEXEC_PP_BACK_I(__VA_ARGS__)))
-
-#define STDEXEC_PP_TAIL(_IGN, ...)           __VA_ARGS__
-
 #define STDEXEC_PP_REPEAT_I(_N, _MACRO, ...) STDEXEC_PP_REPEAT_##_N(_MACRO, __VA_ARGS__)
 #define STDEXEC_PP_REPEAT_0(_MACRO, ...)
 #define STDEXEC_PP_REPEAT_1(_MACRO, ...) _MACRO(0 __VA_OPT__(, ) __VA_ARGS__)

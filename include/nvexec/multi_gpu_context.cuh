@@ -43,8 +43,7 @@ namespace nv::execution
         return ctx_.hub_ == other.ctx_.hub_ && ctx_.priority_ == other.ctx_.priority_;
       }
 
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device) auto schedule() const noexcept
+      STDEXEC_ATTRIBUTE(nodiscard, host, device) auto schedule() const noexcept
       {
         return sender{num_devices_, ctx_};
       }

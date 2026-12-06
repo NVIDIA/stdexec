@@ -196,9 +196,8 @@ namespace STDEXEC
         STDEXEC_TERMINATE();
       }
 
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(always_inline, host, device) constexpr auto get_env() const noexcept
-        -> env_of_t<_Child>
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto get_env() const noexcept -> env_of_t<_Child>
       {
         return STDEXEC::get_env(__child_);
       }
@@ -240,10 +239,8 @@ namespace STDEXEC
       template <class _Query, class _Env>
         requires __completion_query<_Query> && __can_return_v<_Sender, _Env>
               && __queryable_with<env_of_t<__lowered_proxy_t<_Sender, _Env>>, _Query, _Env const &>
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device) constexpr auto query(_Query,
-                                                           _Env const & __env) const noexcept
-        -> decltype(auto)
+      STDEXEC_ATTRIBUTE(nodiscard, host, device)
+      constexpr auto query(_Query, _Env const & __env) const noexcept -> decltype(auto)
       {
         auto __lowered = __on::__lower_proxy(__sndr_, __env);
         return STDEXEC::get_env(__lowered).query(_Query(), __env);
@@ -252,9 +249,8 @@ namespace STDEXEC
       template <__forwarding_query _Query, class... _Args>
         requires(!__completion_query<_Query>)
              && __queryable_with<env_of_t<__user_child_t<_Sender>>, _Query, _Args...>
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(always_inline, host, device) constexpr auto query(_Query,
-                                                                          _Args&&... __args) const
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto query(_Query, _Args&&... __args) const
         noexcept(__nothrow_queryable_with<env_of_t<__user_child_t<_Sender>>, _Query, _Args...>)
           -> decltype(auto)
       {
