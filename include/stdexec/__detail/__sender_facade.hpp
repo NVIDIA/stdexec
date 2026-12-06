@@ -1524,18 +1524,26 @@ namespace STDEXEC
     template <class _Sender, class... _Env>
     using __customized_algo_t = __customized_algo<_Sender, _Env...>::__t;
 
-    // The attributes of the child or nested operation keyed by _Key: those of its sender,
-    // as its domain customizes it if that is a re-tagging, unless the algorithm says
-    // otherwise with a __nested_attrs hook
-    template <class _Algo, class _Key, class _Sender, class... _Env>
+    // Asks the attributes of the child or nested operation keyed by _Key a
+    // query and returns the answer. The attributes are those of its sender, as
+    // its domain customizes it if that is a re-tagging, unless the algorithm
+    // says otherwise with a __nested_attrs hook. The query is called as
+    // __query(attrs, __env_for(_Key(), __sndr, __env)...).
+    //
+    // (The attributes are not returned because they can refer to the nested
+    // sender, which can be a temporary: it and the attributes live until the
+    // end of the call.)
+    template <class _Algo, class _Query, class _Key, class _Sender, class... _Env>
     STDEXEC_ATTRIBUTE(always_inline, host, device)
-    constexpr auto __nested_attrs_of(_Key           __key,
-                                     _Sender const &__sndr,
-                                     _Env const &...__env) noexcept -> decltype(auto)
+    constexpr auto __query_nested_attrs_of(_Query         __query,
+                                           _Key           __key,
+                                           _Sender const &__sndr,
+                                           _Env const &...__env) noexcept
     {
       if constexpr (requires { _Algo::__nested_attrs(__key, __sndr, __env...); })
       {
-        return _Algo::__nested_attrs(__key, __sndr, __env...);
+        return __query(_Algo::__nested_attrs(__key, __sndr, __env...),
+                       _Algo::__env_for(__key, __sndr, __env)...);
       }
       else
       {
@@ -1548,19 +1556,43 @@ namespace STDEXEC
           if constexpr (!__same_as<__algo2_t, void>)
           {
             using __base_t = __facade_sender_t<__nested_t>;
-            return __attrs<__algo2_t, __base_t>{_Algo::__nested_sender(__key, __sndr, __env...)};
+            return __query(
+              __attrs<__algo2_t, __base_t>{_Algo::__nested_sender(__key, __sndr, __env...)},
+              _Algo::__env_for(__key, __sndr, __env)...);
           }
           else
           {
-            return STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...));
+            return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
+                           _Algo::__env_for(__key, __sndr, __env)...);
           }
         }
         else
         {
-          return STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...));
+          return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
+                         _Algo::__env_for(__key, __sndr, __env)...);
         }
       }
     }
+
+    // A query that answers with the type of the attributes that it is asked
+    struct __attrs_type_query
+    {
+      template <class _Attrs, class... _QEnv>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      constexpr auto
+      operator()(_Attrs const &, _QEnv const &...) const noexcept -> __mtype<__decay_t<_Attrs>>
+      {
+        return {};
+      }
+    };
+
+    // The type of the attributes of the child or nested operation keyed by _Key
+    template <class _Algo, class _Key, class _Sender, class... _Env>
+    using __nested_attrs_t =
+      decltype(__facade::__query_nested_attrs_of<_Algo>(__attrs_type_query(),
+                                                        _Key(),
+                                                        __declval<_Sender const &>(),
+                                                        __declval<_Env const &>()...))::__t;
 
     // Scheduler expressions, evaluated when the attributes are queried
     struct __start_scheduler
@@ -1580,10 +1612,10 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __eval(_Sender const &__sndr, _Env const &...__env) noexcept
       {
-        return STDEXEC::get_completion_scheduler<_Tag>(__facade::__nested_attrs_of<_Algo>(_Key(),
-                                                                                          __sndr,
-                                                                                          __env...),
-                                                       _Algo::__env_for(_Key(), __sndr, __env)...);
+        return __facade::__query_nested_attrs_of<_Algo>(STDEXEC::get_completion_scheduler<_Tag>,
+                                                        _Key(),
+                                                        __sndr,
+                                                        __env...);
       }
     };
 
@@ -1680,10 +1712,7 @@ namespace STDEXEC
       // A nested sender that is created at run time has only the attributes of its type.
       using __attrs_t = __if_c<__type_only_v<__algo_t, __sndr_t, _Key, _QEnv...>,
                                env_of_t<typename _Ctx::template __nested_sender_t<_Key>>,
-                               __decay_t<decltype(__facade::__nested_attrs_of<__algo_t>(
-                                 _Key(),
-                                 __declval<__decay_t<__sndr_t> const &>(),
-                                 __declval<_QEnv const &>()...))>>;
+                               __nested_attrs_t<__algo_t, _Key, __decay_t<__sndr_t>, _QEnv...>>;
 
       // (The nested operation's environment is computed from _QEnv, as the walk computes it
       // and as connect does, not from _QEnv const &. An algorithm that joins the environment
@@ -2476,10 +2505,13 @@ namespace STDEXEC
       }
 
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
-      constexpr auto get_env() const noexcept -> decltype(auto)
+      constexpr auto get_env() const & noexcept -> decltype(auto)
       {
         return __facade::__attrs_of<__algorithm<_Tag>>(*this);
       }
+
+      // the attributes refer back to the sender
+      constexpr auto get_env() const && = delete;
 
       template <class _Self, class... _Env>
       static consteval auto get_completion_signatures()

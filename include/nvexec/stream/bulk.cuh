@@ -227,13 +227,11 @@ namespace nv::execution::_strm
     {
       // The scheduler on which the child completes
       template <class Sender, class Receiver>
-      using _sched_t = decltype(STDEXEC::get_completion_scheduler<set_value_t>(
-        STDEXEC::__facade::__nested_attrs_of<algo>(STDEXEC::__facade::__child<0>(),
-                                                   __declval<__decay_t<Sender> const &>(),
-                                                   __declval<env_of_t<Receiver> const &>()),
-        algo::__env_for(STDEXEC::__facade::__child<0>(),
-                        __declval<__decay_t<Sender> const &>(),
-                        __declval<env_of_t<Receiver>>())));
+      using _sched_t = decltype(STDEXEC::__facade::__query_nested_attrs_of<algo>(
+        STDEXEC::get_completion_scheduler<set_value_t>,
+        STDEXEC::__facade::__child<0>(),
+        __declval<__decay_t<Sender> const &>(),
+        __declval<env_of_t<Receiver> const &>()));
 
       template <class Sender, class Receiver>
       static constexpr bool _multi_gpu = requires {
@@ -251,11 +249,11 @@ namespace nv::execution::_strm
       template <class Sender, class Receiver>
       static auto __get_state(Sender&& sndr, Receiver rcvr) -> _state_t<Sender, Receiver>
       {
-        auto sched = STDEXEC::get_completion_scheduler<set_value_t>(
-          STDEXEC::__facade::__nested_attrs_of<algo>(STDEXEC::__facade::__child<0>(),
-                                                     sndr,
-                                                     STDEXEC::get_env(rcvr)),
-          algo::__env_for(STDEXEC::__facade::__child<0>(), sndr, STDEXEC::get_env(rcvr)));
+        auto sched = STDEXEC::__facade::__query_nested_attrs_of<algo>(
+          STDEXEC::get_completion_scheduler<set_value_t>,
+          STDEXEC::__facade::__child<0>(),
+          sndr,
+          STDEXEC::get_env(rcvr));
         context ctx = sched.ctx_;
         if constexpr (_multi_gpu<Sender, Receiver>)
         {

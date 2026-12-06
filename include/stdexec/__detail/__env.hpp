@@ -299,6 +299,24 @@ namespace STDEXEC
 
     template <class _EnvProvider>
     concept __has_get_env_member = requires { typename __get_env_member_result_t<_EnvProvider>; };
+
+    // A provider opts in to lifetime checking of its environment by deleting
+    // the rvalue overload of its get_env member:
+    //
+    //   auto get_env() const & noexcept -> my_env;
+    //   auto get_env() const && = delete;
+    //
+    // It says that the environment refers back to the provider, so it must not
+    // outlive it.
+    template <class _EnvProvider>
+    using __get_env_rvalue_result_t = decltype(__declval<_EnvProvider const &&>().get_env());
+
+    // (A type requirement, not an expression: discarding the result would
+    // require it to be complete.)
+    template <class _EnvProvider>
+    concept __env_refers_to_provider = !requires {
+      typename __get_env_rvalue_result_t<_EnvProvider>;
+    };
   }  // namespace __detail
 
   //! @brief Customization point object that obtains the *environment* of a
@@ -378,11 +396,31 @@ namespace STDEXEC
       return __env_provider.get_env();
     }
 
+    //! @overload
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
     constexpr auto operator()(__ignore) const noexcept -> env<>
     {
       return {};
     }
+
+// If we have a lifetimebound attribute available, provide an overload that uses it.
+#  if STDEXEC_PP_NOT(STDEXEC_PP_IS_EMPTY(STDEXEC_ATTRIBUTE(lifetimebound)))
+    //! @overload
+    //! @note If the provider deleted its rvalue get_env, tell the compiler
+    //! that the environment refers back to it, so that
+    //! `auto env = get_env(some_prvalue)` is diagnosed.
+    template <class _EnvProvider>
+      requires __detail::__has_get_env_member<_EnvProvider const &>
+            && __detail::__env_refers_to_provider<_EnvProvider>
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    constexpr auto
+    operator()(_EnvProvider const &__env_provider STDEXEC_ATTRIBUTE(lifetimebound)) const noexcept
+      -> __detail::__get_env_member_result_t<_EnvProvider const &>
+    {
+      static_assert(noexcept(__env_provider.get_env()), "get_env() members must be noexcept");
+      return __env_provider.get_env();
+    }
+#  endif
   };
 
   //! @brief The customization point object for obtaining a sender's or

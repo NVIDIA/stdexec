@@ -382,11 +382,11 @@ namespace nv::execution::_strm
       template <std::size_t I, class Sender, class Receiver>
       static auto _child_context(Sender const & sndr, Receiver const & rcvr) -> context
       {
-        return STDEXEC::get_completion_scheduler<set_value_t>(
-                 STDEXEC::__facade::__nested_attrs_of<algo>(STDEXEC::__facade::__child<I>(),
-                                                            sndr,
-                                                            STDEXEC::get_env(rcvr)),
-                 algo::__env_for(STDEXEC::__facade::__child<I>(), sndr, STDEXEC::get_env(rcvr)))
+        return STDEXEC::__facade::__query_nested_attrs_of<algo>(
+                 STDEXEC::get_completion_scheduler<set_value_t>,
+                 STDEXEC::__facade::__child<I>(),
+                 sndr,
+                 STDEXEC::get_env(rcvr))
           .ctx_;
       }
 

@@ -382,6 +382,7 @@ namespace STDEXEC::__std
 #define STDEXEC_ATTRIBUTE_SWITCH_preferred_name          STDEXEC_PP_CASE(PREFERRED_NAME)
 #define STDEXEC_ATTRIBUTE_SWITCH_musttail                STDEXEC_PP_CASE(MUSTTAIL)
 #define STDEXEC_ATTRIBUTE_SWITCH___musttail__            STDEXEC_PP_CASE(MUSTTAIL)
+#define STDEXEC_ATTRIBUTE_SWITCH_lifetimebound           STDEXEC_PP_CASE(LIFETIMEBOUND)
 #define STDEXEC_ATTRIBUTE_SWITCH_host                    STDEXEC_PP_CASE(HOST)
 #define STDEXEC_ATTRIBUTE_SWITCH___host__                STDEXEC_PP_CASE(HOST)
 #define STDEXEC_ATTRIBUTE_SWITCH_device                  STDEXEC_PP_CASE(DEVICE)
@@ -454,6 +455,15 @@ namespace STDEXEC::__std
 #  define STDEXEC_ATTRIBUTE_CASE_MUSTTAIL                [[gnu::musttail]]
 #else
 #  define STDEXEC_ATTRIBUTE_CASE_MUSTTAIL
+#endif
+
+// [[lifetimebound]]
+#if STDEXEC_MSVC()
+#  define STDEXEC_ATTRIBUTE_CASE_LIFETIMEBOUND           [[msvc::lifetimebound]]
+#elif STDEXEC_HAS_CPP_ATTRIBUTE(clang::lifetimebound)
+#  define STDEXEC_ATTRIBUTE_CASE_LIFETIMEBOUND           [[clang::lifetimebound]]
+#else
+#  define STDEXEC_ATTRIBUTE_CASE_LIFETIMEBOUND
 #endif
 
 // __host__ and __device__

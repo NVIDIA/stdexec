@@ -376,10 +376,13 @@ namespace STDEXEC
       }
 
       [[nodiscard]]
-      constexpr auto get_env() const noexcept -> __sched_attrs<_TaskSched> const &
+      constexpr auto get_env() const & noexcept -> __sched_attrs<_TaskSched> const &
       {
         return __attrs_;
       }
+
+      // the environment refers back to this object
+      constexpr auto get_env() const && = delete;
 
      private:
       __sched_attrs<_TaskSched> __attrs_;
@@ -669,10 +672,13 @@ namespace STDEXEC
       }
 
       [[nodiscard]]
-      constexpr auto get_env() const noexcept -> __sched_attrs<_TaskSched> const &
+      constexpr auto get_env() const & noexcept -> __sched_attrs<_TaskSched> const &
       {
         return __attrs_;
       }
+
+      // the environment refers back to this object
+      constexpr auto get_env() const && = delete;
 
      private:
       _Sndr                     __sndr_;

@@ -125,10 +125,13 @@ namespace experimental::execution
         }
 
         [[nodiscard]]
-        constexpr auto get_env() const noexcept -> _interface_ const &
+        constexpr auto get_env() const & noexcept -> _interface_ const &
         {
           return *this;
         }
+
+        // the environment refers back to this object
+        constexpr auto get_env() const && = delete;
       };
     };
 
