@@ -109,6 +109,31 @@ namespace
     CHECK(std::same_as<decltype(sch), ex::inline_scheduler>);
   }
 
+  // get_env on a prvalue sender is fine when the environment is used within
+  // the full expression. Where a sender's environment refers back to the
+  // sender, clang diagnoses keeping it past the end of the expression (see
+  // test_get_env_fail1.cpp); this checks that the valid uses are not diagnosed.
+  TEST_CASE("get_env of a prvalue provider can be used within the full expression",
+            "[queries][env]")
+  {
+    ex::run_loop loop;
+    auto         sch = loop.get_scheduler();
+
+    auto sch2 = ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(ex::schedule(sch)),
+                                                              ex::env{});
+    CHECK(sch2 == sch);
+
+    auto sch3 = ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(
+                                                                ex::then(ex::schedule(sch), [] {})),
+                                                              ex::env{});
+    CHECK(sch3 == sch);
+
+    // The environment of a sender that is an lvalue can outlive the expression.
+    auto sndr = ex::then(ex::schedule(sch), [] {});
+    auto env  = ex::get_env(sndr);
+    CHECK(ex::get_completion_scheduler<ex::set_value_t>(env, ex::env{}) == sch);
+  }
+
   // Before v19, clang could not compile this test because of the large number
   // of nested envs.
 #if !STDEXEC_CLANG() || STDEXEC_CLANG_VERSION >= 1900

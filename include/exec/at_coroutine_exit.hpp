@@ -101,10 +101,16 @@ namespace experimental::execution
             exec::ignore_completion());
         }
 
-        auto get_env() const noexcept -> env_of_t<_Sender>
+        auto get_env() const & noexcept -> env_of_t<_Sender>
         {
           return STDEXEC::get_env(__sender_);
         }
+
+        // if the sender's environment refers back to the sender, this one
+        // refers back to us
+        auto get_env() const &&
+          requires STDEXEC::__detail::__env_refers_to_provider<_Sender>
+        = delete;
 
         _Sender __sender_;
       };
@@ -267,10 +273,13 @@ namespace experimental::execution
         }
 
         [[nodiscard]]
-        auto get_env() const noexcept -> __env
+        auto get_env() const & noexcept -> __env
         {
           return {*this};
         }
+
+        // the environment refers back to this object
+        auto get_env() const && = delete;
 
         bool                __is_stopped_{false};
         std::tuple<_Ts&...> __args_{};

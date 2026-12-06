@@ -335,6 +335,15 @@ if(NOT STDEXEC_BUILD_MODULES)
     endif()
   endif()
 
+  # get_env on a prvalue sender whose environment refers back to the sender is
+  # diagnosed by clang's -Wdangling when the environment is kept in a variable.
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    stdexec_add_build_failure_test(
+      NAME test_get_env_fail1 SOURCE stdexec/queries/test_get_env_fail1.cpp
+      LIBRARIES stdexec)
+    target_compile_options(test_get_env_fail1 PRIVATE -Werror=dangling)
+  endif()
+
   if(STDEXEC_BUILD_RELACY_TESTS)
     add_subdirectory(rrd)
   endif()

@@ -368,7 +368,8 @@ namespace nv::execution
     // The base of the tags of the stream algorithms that are facade algorithms. The
     // stream_domain customizes a facade sender by re-tagging it: it gives the sender's data
     // and children to the stream algorithm. (So the facade computes the attributes of the
-    // customized sender from the uncustomized one; see __facade::__nested_attrs_of.)
+    // customized sender from the uncustomized one; see
+    // __facade::__query_nested_attrs_of.)
     struct stream_tag_base
     {};
 

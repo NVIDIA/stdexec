@@ -340,16 +340,22 @@ namespace nv::execution::_strm
       {
         using child_t = STDEXEC::__facade::__nth_child_of_t<Sender, 0>;
         using env_t   = terminal_stream_env_t<env_of_t<Receiver>>;
-        auto attrs    = STDEXEC::__facade::__nested_attrs_of<algo>(STDEXEC::__facade::__child<0>(),
-                                                                sndr,
-                                                                STDEXEC::get_env(rcvr));
-        auto env = algo::__env_for(STDEXEC::__facade::__child<0>(), sndr, STDEXEC::get_env(rcvr));
+        using attrs_t = STDEXEC::__facade::__nested_attrs_t<algo,
+                                                            STDEXEC::__facade::__child<0>,
+                                                            Sender,
+                                                            env_of_t<Receiver>>;
+        using nested_env_t =
+          decltype(algo::__env_for(STDEXEC::__facade::__child<0>(), sndr, STDEXEC::get_env(rcvr)));
         if constexpr (stream_sender<child_t, env_t>
                       && __callable<get_completion_scheduler_t<set_value_t>,
-                                    decltype(attrs) const &,
-                                    decltype(env) const &>)
+                                    attrs_t const &,
+                                    nested_env_t const &>)
         {
-          auto src_sched = get_completion_scheduler<set_value_t>(attrs, env);
+          auto src_sched =
+            STDEXEC::__facade::__query_nested_attrs_of<algo>(get_completion_scheduler<set_value_t>,
+                                                             STDEXEC::__facade::__child<0>(),
+                                                             sndr,
+                                                             STDEXEC::get_env(rcvr));
           if constexpr (gpu_stream_scheduler<decltype(src_sched), env_t>)
           {
             if (src_sched != STDEXEC::__facade::__get_data(sndr))

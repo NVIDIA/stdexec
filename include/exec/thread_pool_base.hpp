@@ -267,10 +267,13 @@ namespace experimental::execution
         return {};
       }
 
-      auto get_env() const noexcept -> _sender const &
+      auto get_env() const & noexcept -> _sender const &
       {
         return *this;
       }
+
+      // the environment refers back to this object
+      auto get_env() const && = delete;
 
       template <class Receiver>
       auto connect(Receiver rcvr) const -> _opstate<Pool, Receiver>
@@ -654,7 +657,7 @@ namespace experimental::execution
           else
           {
             using result_t =
-              __facade::__union_t<decltype(run(__declval<values_t&>())),
+              __facade::__union_t<decltype(run(STDEXEC::__declval<values_t&>())),
                                   __facade::__effects<set_error_t(std::exception_ptr)>>;
             STDEXEC_TRY
             {

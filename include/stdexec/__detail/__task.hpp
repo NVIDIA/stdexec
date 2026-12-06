@@ -924,10 +924,13 @@ namespace STDEXEC
     }
 
     [[nodiscard]]
-    constexpr auto get_env() const noexcept -> __env
+    constexpr auto get_env() const & noexcept -> __env
     {
       return __env{this};
     }
+
+    // the environment refers back to this object
+    constexpr auto get_env() const && = delete;
 
     // When no allocator passed to the coroutine:
     static void* operator new(size_t __bytes)

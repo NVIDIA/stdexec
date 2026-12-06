@@ -106,11 +106,11 @@ namespace nv::execution::_strm
       -> adaptor_state<__decay_t<STDEXEC::__facade::__data_of_t<Sender>>, Receiver>
     {
       using state_t = adaptor_state<__decay_t<STDEXEC::__facade::__data_of_t<Sender>>, Receiver>;
-      auto sched    = STDEXEC::get_completion_scheduler<set_value_t>(
-        STDEXEC::__facade::__nested_attrs_of<Derived>(STDEXEC::__facade::__child<0>(),
-                                                      sndr,
-                                                      STDEXEC::get_env(rcvr)),
-        Derived::__env_for(STDEXEC::__facade::__child<0>(), sndr, STDEXEC::get_env(rcvr)));
+      auto sched    = STDEXEC::__facade::__query_nested_attrs_of<Derived>(
+        STDEXEC::get_completion_scheduler<set_value_t>,
+        STDEXEC::__facade::__child<0>(),
+        sndr,
+        STDEXEC::get_env(rcvr));
       context ctx = sched.ctx_;
       return state_t(STDEXEC::__facade::__get_data(static_cast<Sender&&>(sndr)),
                      static_cast<Receiver&&>(rcvr),

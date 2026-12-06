@@ -69,9 +69,10 @@ namespace nv::execution::_strm
     template <class Sender, class Env>
     auto _sched_of(Sender const & sndr, Env const & env) noexcept
     {
-      return get_completion_scheduler<set_value_t>(
-        __facade::__nested_attrs_of<algo>(__facade::__child<0>(), sndr, env),
-        _strm::make_stream_env(env, static_cast<stream_provider*>(nullptr)));
+      return __facade::__query_nested_attrs_of<algo>(get_completion_scheduler<set_value_t>,
+                                                     __facade::__child<0>(),
+                                                     sndr,
+                                                     env);
     }
 
     template <class Sender, class Env>

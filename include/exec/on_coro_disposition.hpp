@@ -189,10 +189,13 @@ namespace experimental::execution
                               *this);
         }
 
-        auto get_env() const noexcept -> __env
+        auto get_env() const & noexcept -> __env
         {
           return {*this};
         }
+
+        // the environment refers back to this object
+        auto get_env() const && = delete;
 
         bool                __is_stopped_{false};
         std::tuple<_Ts&...> __args_{};

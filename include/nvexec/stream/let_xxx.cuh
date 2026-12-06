@@ -212,9 +212,10 @@ namespace nv::execution::_strm
       static auto
       __get_state(Sender&& sndr, Receiver rcvr) -> state<LetTag, SetTag, Sender, Receiver>
       {
-        auto sched = get_completion_scheduler<set_value_t>(
-          __facade::__nested_attrs_of<algo>(__facade::__child<0>(), sndr, STDEXEC::get_env(rcvr)),
-          algo::__env_for(__facade::__child<0>(), sndr, STDEXEC::get_env(rcvr)));
+        auto sched  = __facade::__query_nested_attrs_of<algo>(get_completion_scheduler<set_value_t>,
+                                                             __facade::__child<0>(),
+                                                             sndr,
+                                                             STDEXEC::get_env(rcvr));
         context ctx = sched.ctx_;
         return state<LetTag, SetTag, Sender, Receiver>(static_cast<Sender&&>(sndr),
                                                        static_cast<Receiver&&>(rcvr),
