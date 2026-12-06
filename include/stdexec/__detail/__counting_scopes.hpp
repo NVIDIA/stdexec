@@ -139,14 +139,18 @@ namespace STDEXEC
       using __sched_sender_t = __call_result_t<schedule_t, __scheduler_of_t<env_of_t<_Rcvr>>>;
       using __sched_rcvr_t =
         __facade::__receiver_t<__join_algo, __sched_op, __join_state, _Sender, _Rcvr>;
-      using __op_t = connect_result_t<__sched_sender_t, __sched_rcvr_t>;
+      // (A walk's state holds a placeholder for the operation: see __facade::__state_op_t.)
+      using __op_t =
+        __facade::__state_op_t<_Rcvr, connect_result_t, __sched_sender_t, __sched_rcvr_t>;
 
       explicit __join_state(__base_scope* __scope, _Rcvr __rcvr)
         noexcept(__nothrow_connectable<__sched_sender_t, __sched_rcvr_t>)
         : __join_state_base(__scope, &__join_state::__notify)
         , __rcvr_(std::move(__rcvr))
-        , __op_(STDEXEC::connect(schedule(get_start_scheduler(STDEXEC::get_env(__rcvr_))),
-                                 __sched_rcvr_t{this}))
+        , __op_(__facade::__make_state_op<_Rcvr>(STDEXEC::connect,
+                                                 schedule(
+                                                   get_start_scheduler(STDEXEC::get_env(__rcvr_))),
+                                                 __sched_rcvr_t{this}))
       {}
 
       __join_state(__join_state&&) = delete;

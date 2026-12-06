@@ -101,38 +101,40 @@ namespace STDEXEC
       constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr) noexcept(__nothrow_v)
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
         , __env2_(STDEXEC::__mk_sch_env(__facade::__get_data(__sndr), STDEXEC::get_env(__rcvr_)))
-        , __sched_op_(STDEXEC::connect(STDEXEC::schedule(static_cast<__scheduler_t const &>(
-                                         __facade::__get_data(__sndr))),
-                                       __sched_rcvr_t{this}))
+        , __sched_op_(__facade::__make_state_op<_Receiver>(
+            STDEXEC::connect,
+            STDEXEC::schedule(static_cast<__scheduler_t const &>(__facade::__get_data(__sndr))),
+            __sched_rcvr_t{this}))
         , __child_op_(__attach_child(__facade::__get_child<0>(static_cast<_Sender&&>(__sndr))))
       {}
 
       STDEXEC_IMMOVABLE(__state);
 
-      _Receiver                                        __rcvr_;
-      __env2_t const                                   __env2_;
-      connect_result_t<__sched_sndr_t, __sched_rcvr_t> __sched_op_;
-      __child_op_t                                     __child_op_;
+      _Receiver      __rcvr_;
+      __env2_t const __env2_;
+      __facade::__state_op_t<_Receiver, connect_result_t, __sched_sndr_t, __sched_rcvr_t>
+                   __sched_op_;
+      __child_op_t __child_op_;
 
      private:
-      // Connects the child, or attaches it (see __facade::__attaches_child), unless the state
-      // is for a walk: then __child_op_ is a placeholder.
+      // Connects the child, or attaches it (see __facade::__attaches_child)
       STDEXEC_ATTRIBUTE(always_inline)
       constexpr auto __attach_child(__child_t&& __child) noexcept(__nothrow_v) -> __child_op_t
       {
-        if constexpr (__facade::__walking_receiver<_Receiver>)
-        {
-          return {};
-        }
-        else if constexpr (__facade::__attaches_child<__algo, _Sender, 0>)
+        if constexpr (__facade::__attaches_child<__algo, _Sender, 0>)
         {
           using __attach_t =
             __facade::__attach_child_t<__algo, _Sender, 0, __child_rcvr_t, _Subscribing...>;
-          return __attach_t()(*this, static_cast<__child_t&&>(__child), __child_rcvr_t{this});
+          return __facade::__make_state_op<_Receiver>(__attach_t(),
+                                                      *this,
+                                                      static_cast<__child_t&&>(__child),
+                                                      __child_rcvr_t{this});
         }
         else
         {
-          return STDEXEC::connect(static_cast<__child_t&&>(__child), __child_rcvr_t{this});
+          return __facade::__make_state_op<_Receiver>(STDEXEC::connect,
+                                                      static_cast<__child_t&&>(__child),
+                                                      __child_rcvr_t{this});
         }
       }
     };

@@ -196,9 +196,9 @@ namespace STDEXEC
     ////////////////////////////////////////////////////////////////////////////////////////
     // 2. Completing. __send is the only way an algorithm completes: it sends a completion to
     // the algorithm's receiver, and returns the token that records the completion.
-    // __start_nested is the only way it starts a child or nested operation. (Call these
-    // with qualified names, so that argument-dependent lookup does not look in the
-    // receiver's namespaces.)
+    // (__send_tuple sends the elements of a tuple.) __start_nested is the only way it starts
+    // a child or nested operation. (Call these with qualified names, so that
+    // argument-dependent lookup does not look in the receiver's namespaces.)
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Receiver, class _Tag, class... _As>
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
@@ -216,6 +216,29 @@ namespace STDEXEC
     {
       STDEXEC::start(__op);
       return {};
+    }
+
+    // Sends its arguments as the arguments of a completion (for __send_tuple)
+    struct __send_fn
+    {
+      template <class _Receiver, class _Tag, class... _As>
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto operator()(_Receiver &__rcvr, _Tag, _As &&...__as) const noexcept  //
+        -> __effects<_Tag(_As...)>
+      {
+        return __facade::__send(__rcvr, _Tag(), static_cast<_As &&>(__as)...);
+      }
+    };
+
+    // Sends the elements of a tuple (an STDEXEC::__tuple) as the arguments of a completion,
+    // as __send(__rcvr, _Tag(), __elements...) would
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Receiver, class _Tag, class _Tuple>
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    constexpr auto __send_tuple(_Receiver &__rcvr, _Tag, _Tuple &&__tupl) noexcept
+      -> __apply_result_t<__send_fn, _Tuple, _Receiver &, _Tag>
+    {
+      return STDEXEC::__apply(__send_fn(), static_cast<_Tuple &&>(__tupl), __rcvr, _Tag());
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////
@@ -729,6 +752,86 @@ namespace STDEXEC
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Rcvr, template <class...> class _Fn, class... _Args>
     using __state_op_t = __op_or_walk_op<__walking_receiver<_Rcvr>>::template __f<_Fn, _Args...>;
+
+    template <bool _Walking>
+    struct __state_op_maker
+    {
+      template <class _Fn, class... _Args>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __make(_Fn &&__fn, _Args &&...__args)
+        noexcept(__nothrow_callable<_Fn, _Args...>) -> __call_result_t<_Fn, _Args...>
+      {
+        return static_cast<_Fn &&>(__fn)(static_cast<_Args &&>(__args)...);
+      }
+
+      template <std::size_t... _Idx, class _Storage, class _Fn, class... _Args>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __emplace(_Storage &__storage, _Fn &&__fn, _Args &&...__args)
+        noexcept(__nothrow_callable<_Fn, _Args...>) -> decltype(auto)
+      {
+        return __storage.template __emplace_from<_Idx...>(static_cast<_Fn &&>(__fn),
+                                                          static_cast<_Args &&>(__args)...);
+      }
+    };
+
+    template <>
+    struct __state_op_maker<true>
+    {
+      template <class _Fn, class... _Args>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __make(_Fn &&, _Args &&...) noexcept -> __walk_op
+      {
+        return {};
+      }
+
+      template <std::size_t... _Idx, class _Storage, class _Fn, class... _Args>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __emplace(_Storage &__storage, _Fn &&, _Args &&...) noexcept
+        -> decltype(auto)
+      {
+        return __storage.template __emplace_from<_Idx...>([]() noexcept { return __walk_op(); });
+      }
+    };
+
+    // Makes an operation for a member of an algorithm's state whose type is
+    // __state_op_t<_Rcvr, ...>, as __fn(__args...) does (__fn is usually STDEXEC::connect),
+    // unless the state is for a walk: then it returns the placeholder without calling __fn,
+    // so the operation's type is never computed. (The arguments are still written, but a
+    // walk's state is never constructed, so they are never evaluated.)
+    //
+    //   , __op_(__facade::__make_state_op<_Receiver>(STDEXEC::connect,
+    //                                                STDEXEC::schedule(__sch),
+    //                                                __sched_rcvr_t{this}))
+    //
+    // __emplace_state_op does the same for a member that holds the operation in an
+    // __optional or a __variant (with __emplace_from), and returns a reference to it. To
+    // emplace a __variant's alternative by its index, give the index after _Rcvr.
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Rcvr, class _Fn, class... _Args>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __make_state_op(_Fn &&__fn, _Args &&...__args) noexcept(noexcept(
+      __state_op_maker<__walking_receiver<_Rcvr>>::__make(static_cast<_Fn &&>(__fn),
+                                                          static_cast<_Args &&>(__args)...)))
+      -> decltype(auto)
+    {
+      return __state_op_maker<__walking_receiver<_Rcvr>>::__make(static_cast<_Fn &&>(__fn),
+                                                                 static_cast<_Args &&>(__args)...);
+    }
+
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Rcvr, std::size_t... _Idx, class _Storage, class _Fn, class... _Args>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __emplace_state_op(_Storage &__storage, _Fn &&__fn, _Args &&...__args)
+      noexcept(noexcept(__state_op_maker<__walking_receiver<_Rcvr>>::template __emplace<_Idx...>(
+        __storage,
+        static_cast<_Fn &&>(__fn),
+        static_cast<_Args &&>(__args)...))) -> decltype(auto)
+    {
+      return __state_op_maker<__walking_receiver<_Rcvr>>::template __emplace<_Idx...>(
+        __storage,
+        static_cast<_Fn &&>(__fn),
+        static_cast<_Args &&>(__args)...);
+    }
 
     // The type of the operations that a state holds, as _Lazy::__t (a class that names it, so
     // that it is not instantiated unless used), or _Walk if the state is for a walk.

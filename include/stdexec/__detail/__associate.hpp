@@ -216,14 +216,12 @@ namespace STDEXEC
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
         , __assoc_(STDEXEC::__allocator_aware_forward(std::move(__parts.first), __rcvr_))
       {
-        if constexpr (!__facade::__walking_receiver<_Receiver>)
+        if (__assoc_)
         {
-          if (__assoc_)
-          {
-            __op_.__emplace_from(STDEXEC::connect,
-                                 std::move(*__parts.second),
-                                 __wrapped_rcvr_t{this});
-          }
+          __facade::__emplace_state_op<_Receiver>(__op_,
+                                                  STDEXEC::connect,
+                                                  std::move(*__parts.second),
+                                                  __wrapped_rcvr_t{this});
         }
       }
 
