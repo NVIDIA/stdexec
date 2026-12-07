@@ -84,7 +84,8 @@ set(exec_test_sources
     test_storage_for_completion_signatures.cpp
     test_storage_for_completion_signatures_facade.cpp
     test_exit_scope_sender.cpp
-    test_enter_scope_sender.cpp)
+    test_enter_scope_sender.cpp
+    test_enter_scopes.cpp)
 
 set_source_files_properties(
   test_any_sender.cpp PROPERTIES COMPILE_FLAGS
