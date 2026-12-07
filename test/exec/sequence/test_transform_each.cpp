@@ -237,4 +237,20 @@ namespace
     // ...but not connected: that would not apply the adaptor to the item.
     STATIC_REQUIRE(!ex::__connectable_to<decltype(transformed), expect_value_receiver<>>);
   }
+
+  // A closure that cannot be applied to the sequence's item senders.
+  struct not_callable_closure : ex::sender_adaptor_closure<not_callable_closure>
+  {
+    template <class _Sender>
+      requires(!ex::sender<_Sender>)
+    auto operator()(_Sender) const -> _Sender;
+  };
+
+  TEST_CASE("transform_each - an adaptor that cannot be applied to an item is diagnosed",
+            "[sequence_senders][transform_each]")
+  {
+    auto transformed = exec::transform_each(exec::iterate(std::array{1, 2}),
+                                            not_callable_closure{});
+    STATIC_REQUIRE(!exec::sequence_sender_in<decltype(transformed), ex::env<>>);
+  }
 }  // namespace

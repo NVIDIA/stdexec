@@ -474,6 +474,24 @@ namespace STDEXEC
     using __f = __minvoke_if_c<__minvocable<_Try, _Args...>, _Try, _Catch, _Args...>;
   };
 
+  //! @brief Adds error propagation to a metafunction.
+  //!
+  //! `__mcall<__mtry<_Fn>, _Args...>` is the first of the `_Args` that is an
+  //! error (see `__merror`) if there is one, and `__mcall<_Fn, _Args...>`
+  //! otherwise. An error is itself a variadic template specialization, so a
+  //! metafunction that treats its arguments as lists or types to be spliced
+  //! would otherwise swallow it.
+  STDEXEC_MODULE_EXPORT_META
+  template <class _Fn>
+  struct __mtry
+  {
+    template <class... _Args>
+    using __f = __minvoke_if_c<__merror<__mfind_error<_Args...>>,
+                               __mconst<__mfind_error<_Args...>>,
+                               _Fn,
+                               _Args...>;
+  };
+
   STDEXEC_MODULE_EXPORT_META
   template <class _Fn, class _Default>
   using __mwith_default = __mtry_catch<_Fn, __mconst<_Default>>;

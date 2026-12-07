@@ -50,6 +50,22 @@ namespace experimental::execution
   {
     using namespace STDEXEC;
 
+    // The item sender wrapped by a per-item result. With constexpr exceptions a
+    // failure is thrown when the result is evaluated, but its placeholder type
+    // must still type-check in the reducer, so anything that is not an
+    // `__mtype` maps to itself.
+    template <class _Result>
+    struct __item_sender_of
+    {
+      using __t = _Result;
+    };
+
+    template <class _ItemSender>
+    struct __item_sender_of<__mtype<_ItemSender>>
+    {
+      using __t = _ItemSender;
+    };
+
     // transform_each(sequence, adaptor): the items of the sequence, transformed by the adaptor.
     // It is a sequence sender even when the sequence is a plain sender (whose only item is
     // itself), and it can only be subscribed: connecting it would not apply the adaptor.
@@ -98,9 +114,12 @@ namespace experimental::execution
 
       static consteval auto __collect_item_types()
       {
-        return []<class... _Senders>(STDEXEC::__mtype<_Senders>...)
+        // Each argument is either an `__mtype<_ItemSender>` or an error (the
+        // adaptor could not be applied to that item sender).
+        return []<class... _Results>(_Results...)
         {
-          return STDEXEC::__mcall<STDEXEC::__munique<STDEXEC::__qq<item_types>>, _Senders...>();
+          return STDEXEC::__mcall<STDEXEC::__mtry<STDEXEC::__munique<STDEXEC::__qq<item_types>>>,
+                                  typename __item_sender_of<_Results>::__t...>();
         };
       }
 

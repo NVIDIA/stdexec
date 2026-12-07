@@ -422,94 +422,62 @@ namespace experimental::execution
   concept sequence_sender = STDEXEC::sender_in<_Sequence, _Env...>
                          && enable_sequence_sender<STDEXEC::__decay_t<_Sequence>>;
 
-  struct _SEQUENCE_ITEM_IS_NOT_A_WELL_FORMED_SENDER_
-  {};
+  // The result of get_item_types is a list of well-formed item senders. Modeled
+  // on __constant_completion_signatures_v: the call must be a constant
+  // expression (with constexpr exceptions, a failure is a throw) and must not
+  // return an error.
+  template <class _Items>
+  inline constexpr bool __well_formed_items_v = false;
 
-  template <class _Sequence, class _Item>
-  constexpr auto __check_item(_Item*)
-    -> STDEXEC::__mexception<STDEXEC::_WHAT_(_SEQUENCE_ITEM_IS_NOT_A_WELL_FORMED_SENDER_),
-                             STDEXEC::_WITH_SENDER_<_Item>,
-                             _WITH_SEQUENCE_<_Sequence>>;
+  template <class... _Items>
+  inline constexpr bool __well_formed_items_v<item_types<_Items...>> =
+    (STDEXEC::__well_formed_sender<_Items> && ...);
 
-  template <class _Sequence, class _Item>
-    requires STDEXEC::__well_formed_sender<_Item>
-  auto __check_item(_Item*) -> STDEXEC::__msuccess;
+  template <auto _Items>
+  inline constexpr bool __constant_item_types_v =
+    __well_formed_items_v<STDEXEC::__decay_t<decltype(_Items)>>;
 
-  struct _SEQUENCE_GET_ITEM_TYPES_RESULT_IS_NOT_WELL_FORMED_
-  {};
-
-  template <template <class...> class _Class>
-  struct _EXPECTED_A_SPECIALIZATION_OF_
-  {};
-
-  template <class _Sequence, class _Items>
-    requires STDEXEC::__merror<_Items>
-  auto __check_items(_Items*) -> _Items;
-
-  template <class _Sequence, class _Items>
-    requires(!STDEXEC::__merror<_Items>)
-  auto __check_items(_Items*)
-    -> STDEXEC::__mexception<STDEXEC::_WHAT_(_SEQUENCE_GET_ITEM_TYPES_RESULT_IS_NOT_WELL_FORMED_),
-                             STDEXEC::_WHY_(_EXPECTED_A_SPECIALIZATION_OF_<item_types>),
-                             STDEXEC::_WITH_TYPE_<_Items>,
-                             _WITH_SEQUENCE_<_Sequence>>;
-
-  template <class _Sequence, class... _Items>
-  auto __check_items(exec::item_types<_Items...>*)
-    -> decltype((STDEXEC::__msuccess(),
-                 ...,
-                 exec::__check_item<_Sequence>(static_cast<_Items*>(nullptr))));
-
-  template <class _ItemTypes, class _Sequence>
-  concept __well_formed_item_types = requires(STDEXEC::__decay_t<_ItemTypes>* __item_types) {
-    { exec::__check_items<_Sequence>(__item_types) } -> STDEXEC::__ok;
-  };
+#  if STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS()
+  template <class _Sequence>
+  concept __dependent_item_types =
+    STDEXEC::__minvocable_q<__item_types_of_t, _Sequence>
+    && STDEXEC::__std::derived_from<__item_types_of_t<_Sequence>, STDEXEC::dependent_sender_error>;
+#  else   // ^^^ no constexpr exceptions ^^^ / vvv constexpr exceptions vvv
+  // Without an environment, a sequence whose item types depend on one throws an
+  // exception derived from dependent_sender_error (as
+  // __is_dependent_sender_helper does for senders).
+  template <class _Sequence>
+  [[nodiscard]]
+  consteval bool __dependent_item_types_helper() noexcept
+  try
+  {
+    (void) exec::get_item_types<_Sequence>();
+    return false;
+  }
+  catch (STDEXEC::dependent_sender_error&)
+  {
+    return true;
+  }
+  catch (...)
+  {
+    return false;
+  }
 
   template <class _Sequence>
-    requires STDEXEC::__merror<_Sequence>
-  auto __check_sequence(_Sequence*) -> _Sequence;
-
-  struct _ERROR_WHILE_COMPUTING_THE_SEQUENCE_ITEM_TYPES_
-  {};
-  struct _THE_CALL_TO_GET_ITEM_TYPES_IS_ILL_FORMED_
-  {};
-
-  template <class _Sequence>
-    requires(!STDEXEC::__merror<_Sequence>)
-         && (!STDEXEC::__minvocable_q<__item_types_of_t, _Sequence>)
-  auto __check_sequence(_Sequence*)
-    -> STDEXEC::__mexception<STDEXEC::_WHAT_(_ERROR_WHILE_COMPUTING_THE_SEQUENCE_ITEM_TYPES_),
-                             STDEXEC::_WHY_(_THE_CALL_TO_GET_ITEM_TYPES_IS_ILL_FORMED_),
-                             _WITH_SEQUENCE_<_Sequence>>;
-
-  template <class _Sequence>
-    requires(!STDEXEC::__merror<_Sequence>) && STDEXEC::__minvocable_q<__item_types_of_t, _Sequence>
-  auto __check_sequence(_Sequence*) -> decltype(exec::__check_items<_Sequence>(
-    static_cast<__item_types_of_t<_Sequence>*>(nullptr)));
-
-  template <class _Ty>
-  concept __ok_or_dependent = STDEXEC::__ok<_Ty>
-                           || STDEXEC::__std::derived_from<_Ty, STDEXEC::dependent_sender_error>;
-
-  template <class _Sequence>
-  concept __well_formed_item_senders = requires(STDEXEC::__decay_t<_Sequence>* __sequence) {
-    { exec::__check_sequence(__sequence) } -> __ok_or_dependent;
-  };
+  concept __dependent_item_types =
+    STDEXEC::__mbool<exec::__dependent_item_types_helper<_Sequence>()>::value;
+#  endif  // ^^^ constexpr exceptions ^^^
 
   template <class _Sequence>
   concept __well_formed_sequence_sender =  //
     STDEXEC::__well_formed_sender<_Sequence>
     && enable_sequence_sender<STDEXEC::__decay_t<_Sequence>>
-    && (__well_formed_item_senders<_Sequence> || STDEXEC::dependent_sender<_Sequence>);
+    && (__constant_item_types_v<exec::get_item_types<_Sequence>()>
+        || __dependent_item_types<_Sequence> || STDEXEC::dependent_sender<_Sequence>);
 
   template <class _Sequence, class... _Env>
   concept sequence_sender_in = sequence_sender<_Sequence, _Env...>
-                            && requires(_Sequence&& __sequence, _Env&&... __env) {
-                                 {
-                                   get_item_types(static_cast<_Sequence&&>(__sequence),
-                                                  static_cast<_Env&&>(__env)...)
-                                 } -> __well_formed_item_types<_Sequence>;
-                               };
+                            && __constant_item_types_v<exec::get_item_types<_Sequence, _Env...>()>;
 
   namespace __debug
   {
@@ -1031,7 +999,9 @@ namespace experimental::execution
     }
     else
     {
-      using __items_t = __item_types_of_t<_Sequence, _Env...>;
+      // This is a hard error if get_item_types throws:
+      constexpr auto __items = exec::get_item_types<_Sequence, _Env...>();
+      using __items_t        = STDEXEC::__decay_t<decltype(__items)>;
       if constexpr (STDEXEC::__same_as<__items_t,
                                        __unrecognized_sequence_error_t<_Sequence, _Env...>>)
       {
@@ -1043,9 +1013,10 @@ namespace experimental::execution
         static_assert(!STDEXEC::__merror<__items_t>,
                       STDEXEC_ERROR_GET_ITEM_TYPES_RETURNED_AN_ERROR);
       }
-      else if constexpr (!__well_formed_item_senders<_Sequence>)
+      else if constexpr (!__constant_item_types_v<__items>)
       {
-        static_assert(__well_formed_item_senders<_Sequence>,
+        // Either not a list of item types, or one of the items is not a sender.
+        static_assert(__constant_item_types_v<__items>,
                       STDEXEC_ERROR_GET_ITEM_TYPES_HAS_INVALID_RETURN_TYPE);
       }
       else

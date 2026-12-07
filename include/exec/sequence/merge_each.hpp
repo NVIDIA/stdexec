@@ -1265,8 +1265,9 @@ namespace experimental::execution
       {
         return []<class... _Lists>(_Lists...)
         {
-          return STDEXEC::__mcall<STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__qq<__types>>>,
-                                  _Lists...>();
+          return STDEXEC::__mcall<
+            STDEXEC::__mtry<STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__qq<__types>>>>,
+            _Lists...>();
         };
       }
 
