@@ -153,8 +153,8 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
   concept stoppable_token =
     requires(_Token const __token) {
       requires __has_stop_callback_v<_Token>;
-      { __token.stop_requested() } noexcept -> STDEXEC::__boolean_testable_;
-      { __token.stop_possible() } noexcept -> STDEXEC::__boolean_testable_;
+      { __token.stop_requested() } noexcept -> STDEXEC::__same_as<bool>;
+      { __token.stop_possible() } noexcept -> STDEXEC::__same_as<bool>;
       { _Token(__token) } noexcept;
     } && STDEXEC::__std::copyable<_Token>  //
     && STDEXEC::__std::equality_comparable<_Token>;

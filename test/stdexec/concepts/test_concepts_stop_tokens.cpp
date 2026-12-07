@@ -79,6 +79,36 @@ namespace
 #endif
   }
 
+  struct potentially_throwing_bool_proxy
+  {
+    operator bool() const noexcept(false)
+    {
+      return false;
+    }
+  };
+
+  struct requested_proxy_token : ::STDEXEC::never_stop_token
+  {
+    auto stop_requested() const noexcept -> potentially_throwing_bool_proxy
+    {
+      return {};
+    }
+  };
+
+  struct possible_proxy_token : ::STDEXEC::never_stop_token
+  {
+    auto stop_possible() const noexcept -> std::false_type
+    {
+      return {};
+    }
+  };
+
+  TEST_CASE("stoppable_token requires both queries to return bool", "[concepts]")
+  {
+    STATIC_REQUIRE(!::STDEXEC::stoppable_token<requested_proxy_token>);
+    STATIC_REQUIRE(!::STDEXEC::stoppable_token<possible_proxy_token>);
+  }
+
   struct runtime_stop_possible_token
   {
     template <class Fun>
