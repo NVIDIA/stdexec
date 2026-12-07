@@ -2428,6 +2428,11 @@ namespace STDEXEC
     // The completion signatures of a sender: the ones that the facade derives, unless the
     // algorithm gives them itself with a hook `__get_completion_signatures<Sender, Env...>()`.
     // If the sender does not type-check, this throws (or returns) the walk's error.
+    //
+    // Like a sender's get_completion_signatures (see STDEXEC::get_completion_signatures), the
+    // hook may instead return a std::meta::info reflecting a completion_signatures
+    // specialization (P4357). It is returned unchanged, so that get_completion_signatures
+    // splices it, and propagates what its evaluation throws.
     template <class _Algo, class _Sender, class... _Env>
     consteval auto __completion_signatures_of()
     {
