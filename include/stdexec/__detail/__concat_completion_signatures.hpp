@@ -58,7 +58,7 @@ namespace STDEXEC
 
       template <class... Errors>
       [[nodiscard]]
-      consteval auto operator()(Errors...) const noexcept
+      consteval auto operator()(Errors...) const
       {
         // NB: this uses an overloaded comma operator on the _ERROR_ type to
         // find an error in a pack of types.
