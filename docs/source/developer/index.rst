@@ -314,6 +314,10 @@ the stop token, allocator, preferred scheduler, etc. The
       // ... set_value, set_error, set_stopped
     };
 
+A custom stop token supplied this way must satisfy ``stoppable_token``.
+Both ``stop_requested()`` and ``stop_possible()`` must be ``noexcept`` and
+return exactly ``bool``, not a type convertible to ``bool``.
+
 The same CPO is used to query a *sender*'s attributes (e.g. its
 completion scheduler) — the only difference is which member the
 sender or receiver implements. A sender that has no attributes to

@@ -325,14 +325,14 @@ namespace
     template <class>
     using callback_type = __callback_type;
 
-    static auto stop_requested() noexcept -> std::true_type
+    static auto stop_requested() noexcept -> bool
     {
-      return {};
+      return true;
     }
 
-    static auto stop_possible() noexcept -> std::true_type
+    static auto stop_possible() noexcept -> bool
     {
-      return {};
+      return true;
     }
 
     auto operator==(stopped_token const &) const noexcept -> bool = default;
