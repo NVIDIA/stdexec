@@ -33,11 +33,8 @@ import stdexec;
 #  include "__sender_adaptor_closure.hpp"
 #  include "__sender_facade.hpp"
 #  include "__senders.hpp"  // IWYU pragma: keep for __well_formed_sender
-#  include "__transform_completion_signatures.hpp"
 
 #  include "__prologue.hpp"
-
-STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC

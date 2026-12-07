@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-#include <exec/__frame_allocator.hpp>
+#include <exec/detail/frame_allocator.hpp>
 
 #include <catch2/catch_all.hpp>
 

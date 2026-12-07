@@ -77,7 +77,7 @@ namespace STDEXEC
       using __scheduler_t  = __decay_t<__data_of<_Sender>>;
       using __child_t      = __facade::__nth_child_of_t<_Sender, 0>;
       using __env2_t       = decltype(STDEXEC::__mk_sch_env(__declval<__scheduler_t>(),
-                                                      __declval<__decay_t<__env_t> const &>()));
+                                                      __declval<__cref_t<__env_t>>()));
       using __sched_sndr_t = schedule_result_t<__scheduler_t const &>;
       using __sched_rcvr_t =
         __facade::__receiver_t<__algo, __sched_op, __state, _Sender, _Receiver>;

@@ -20,8 +20,6 @@
 
 #include "../../stdexec/execution.hpp"
 
-#include "../../exec/completion_signatures.hpp"
-
 #include "../detail/variant.cuh"
 
 #include "common.cuh"
@@ -30,7 +28,6 @@
 
 #include <cstddef>
 #include <memory>
-#include <optional>
 #include <utility>
 
 #include "../../stdexec/__detail/__prologue.hpp"

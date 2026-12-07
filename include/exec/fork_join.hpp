@@ -89,7 +89,7 @@ namespace experimental::execution
     {};
 
     template <class Tag, class... Args>
-    using _cref_sig_t = Tag(STDEXEC::__decay_t<Args> const &...);
+    using _cref_sig_t = Tag(STDEXEC::__cref_t<Args>...);
 
     // Given a set of async results, each of the form `tuple<Tag, Args...>`,
     // compute the corresponding completion signatures, where each signature is
@@ -230,7 +230,7 @@ namespace experimental::execution
         STDEXEC::__facade::__receiver_t<_algo, STDEXEC::__facade::__child<0>, _state, Sndr, Rcvr>;
       using _fork_rcvr_t = STDEXEC::__facade::__receiver_t<_algo, _fork_op, _state, Sndr, Rcvr>;
       using _env2_t      = decltype(STDEXEC::__trnsfr::__mk_env2(
-        STDEXEC::__declval<STDEXEC::__decay_t<_child_t> const &>(),
+        STDEXEC::__declval<STDEXEC::__cref_t<_child_t>>(),
         STDEXEC::__declval<STDEXEC::__decay_t<STDEXEC::env_of_t<Rcvr>> const &>()));
       static constexpr bool _child_stays_put =
         STDEXEC::__trnsfr::__child_stays_put_v<_child_t, STDEXEC::env_of_t<Rcvr>>;
@@ -426,7 +426,7 @@ namespace experimental::execution
         else
         {
           return __mexception<INVALID_ARGUMENTS_TO_FORK_JOIN,
-                              _WITH_SENDERS_<__facade::__nth_child_of_t<Sndr, 0>>,
+                              _WITH_SENDERS_(__facade::__nth_child_of_t<Sndr, 0>),
                               _WITH_ENVIRONMENT_(env_of_t<Rcvr>)>();
         }
       }

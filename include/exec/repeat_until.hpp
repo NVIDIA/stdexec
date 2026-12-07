@@ -71,7 +71,7 @@ namespace experimental::execution
             __mexception<_WHAT_(_INVALID_ARGUMENT_),
                          _WHERE_(_IN_ALGORITHM_, repeat_until_t),
                          _WHY_(_EXPECTING_A_SENDER_OF_ONE_VALUE_THAT_IS_CONVERTIBLE_TO_BOOL_),
-                         _WITH_SENDER_<typename _State::__child_t &>>());
+                         _WITH_SENDER_(typename _State::__child_t &)>());
         }
         else if constexpr ((__is_bool_constant<_Booleans, true> && ...))
         {
@@ -137,7 +137,7 @@ namespace experimental::execution
           return __facade::__type_error(
             __mexception<_WHAT_(_INVALID_ARGUMENT_, _EXPECTING_A_SENDER_OF_VOID_),
                          _WHERE_(_IN_ALGORITHM_, repeat_t),
-                         _WITH_SENDER_<typename _State::__child_t &>>());
+                         _WITH_SENDER_(typename _State::__child_t &)>());
         }
         else
         {

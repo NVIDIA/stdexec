@@ -34,9 +34,7 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
-STDEXEC_PRAGMA_IGNORE_EDG(expr_has_no_effect)
 STDEXEC_PRAGMA_IGNORE_EDG(type_qualifiers_ignored_on_reference)
-STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 STDEXEC_PRAGMA_IGNORE_GNU("-Wunused-value")
 
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
@@ -206,7 +204,7 @@ namespace STDEXEC
       }
 
       template <std::size_t _Idx>
-      using __env2_t = decltype(__seq::__env2_for<_Idx>(__declval<__decay_t<_Sender> const &>(),
+      using __env2_t = decltype(__seq::__env2_for<_Idx>(__declval<__cref_t<_Sender>>(),
                                                         __declval<__env_t const &>()));
 
       // Does the _Idx-th sender start where the sequence started? (See __env_of.)
@@ -224,7 +222,7 @@ namespace STDEXEC
         using __env2s_t   = __tuple<__env2_t<_Js + 1>...>;
 
         static constexpr auto
-        __mk_env2s(__decay_t<_Sender> const &__sndr, __env_t const &__env) noexcept -> __env2s_t
+        __mk_env2s(__cref_t<_Sender> __sndr, __env_t const &__env) noexcept -> __env2s_t
         {
           return __env2s_t{__seq::__env2_for<_Js + 1>(__sndr, __env)...};
         }
@@ -418,7 +416,7 @@ namespace STDEXEC
             __mexception<_WHAT_(_INVALID_ARGUMENT_),
                          _WHERE_(_IN_ALGORITHM_, __sequence_t),
                          _WHY_(_ALL_SENDERS_BUT_THE_LAST_MUST_BE_SENDERS_OF_VOID_),
-                         _WITH_SENDER_<typename _State::template __sender_t<_Idx>>>());
+                         _WITH_SENDER_(typename _State::template __sender_t<_Idx>)>());
         }
         else
         {

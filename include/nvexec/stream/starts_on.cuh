@@ -20,7 +20,7 @@
 #include "../../stdexec/execution.hpp"
 #include "../../stdexec/functional.hpp"
 
-#include "let_xxx.cuh"
+#include "let_xxx.cuh"  // IWYU pragma: keep
 
 #include "common.cuh"
 

@@ -36,6 +36,9 @@ STDEXEC_PRAGMA_IGNORE_GNU("-Wunused-template")
 STDEXEC_PRAGMA_IGNORE_GNU("-Wc++23-extensions")
 STDEXEC_PRAGMA_IGNORE_GNU("-Wc++26-extensions")
 
+// Don't warn about missing braces during brace initialization in GNU compilers
+STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
+
 // STDEXEC_ASSERT in non-constexpr context trips this warning on EDG-based compilers
 STDEXEC_PRAGMA_IGNORE_EDG(is_constant_evaluated_in_nonconstexpr_context)
 
@@ -60,6 +63,8 @@ STDEXEC_PRAGMA_IGNORE_EDG(20013)  // calling a constexpr __host__ function("f") 
 STDEXEC_PRAGMA_IGNORE_EDG(20014)  // calling a __host__ function from a __host__ __device__
                                   // function is not allowed
 #endif
+
+STDEXEC_PRAGMA_IGNORE_MSVC(4714)  // marked as __forceinline not inlined
 
 // Windows.h macros:
 

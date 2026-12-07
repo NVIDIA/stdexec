@@ -22,7 +22,6 @@
 
 #include <cstddef>
 #include <type_traits>
-#include <utility>
 
 #include <cuda/std/utility>
 
@@ -68,7 +67,8 @@ namespace nv::execution::_strm
     {
       memory = state.ctx_.managed_resource_->allocate(size);
     }
-    STDEXEC_CATCH_ALL {}
+    STDEXEC_CATCH_ALL {}  // NOLINT(bugprone-branch-clone)
+
     if (memory != nullptr)
     {
       state.temp_storage_ = memory;

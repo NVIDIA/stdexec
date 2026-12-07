@@ -378,7 +378,7 @@ namespace STDEXEC
               __mexception<_WHAT_(_FUNCTION_RETURNS_A_SENDER_THAT_CANNOT_BE_CONNECTED_),
                            _WHERE_(_IN_ALGORITHM_, _LetTag),
                            _WITH_FUNCTION_(__fn_t),
-                           _WITH_SENDER_<__sender2_t>>());
+                           _WITH_SENDER_(__sender2_t)>());
         }
         else
         {

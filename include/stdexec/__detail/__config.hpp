@@ -192,7 +192,7 @@ import std;
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
-#if STDEXEC_CLANG() && STDEXEC_CUDA_COMPILATION() && !STDEXEC_NVCC()
+#if STDEXEC_CLANG() && STDEXEC_CLANG_VERSION < 2200 && STDEXEC_CUDA_COMPILATION() && !STDEXEC_NVCC()
 #  define STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE __host__ __device__
 #else
 #  define STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE

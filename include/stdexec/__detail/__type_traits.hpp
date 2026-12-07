@@ -175,23 +175,11 @@ namespace STDEXEC
   using __remove_rvalue_reference_t = decltype(__tt::__remove_rvalue_reference_fn(
     __declval<_Ty>()));
 
-  // Implemented as a class instead of a free function
-  // because of a bizarre nvc++ compiler bug:
-  struct __cref_fn
-  {
-    template <class _Ty>
-    constexpr auto operator()(_Ty const &) -> _Ty const &;
-  };
   template <class _Ty>
-  using __cref_t = decltype(__cref_fn{}(__declval<_Ty>()));
+  using __cref_t = STDEXEC_REMOVE_REFERENCE(_Ty) const &;
 
-  // Because of nvc++ nvbugs#4679848, we can't make __mbool a simple alias for
-  // __mconstant, and because of nvc++ nvbugs#4668709 it can't be a simple alias
-  // for std::bool_constant, either. :-(
-  //
-  // template <bool _Bp>
-  // using __mbool = __mconstant<_Bp>;
-
+  // Because of nvc++ nvbugs#4668709 __mbool can't be a simple alias
+  // for std::bool_constant.
   STDEXEC_MODULE_EXPORT_META
   template <bool _Bp>
   struct __mbool : std::bool_constant<_Bp>

@@ -37,7 +37,6 @@
 
 #include "../stdexec/__detail/__prologue.hpp"
 
-STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wundefined-inline")
 
 namespace experimental::execution
@@ -734,7 +733,5 @@ namespace STDEXEC
   template <class _Ty, class _Context>
   inline constexpr bool enable_sender<exec::basic_task<_Ty, _Context>> = true;
 }  // namespace STDEXEC
-
-STDEXEC_PRAGMA_POP()
 
 #include "../stdexec/__detail/__epilogue.hpp"

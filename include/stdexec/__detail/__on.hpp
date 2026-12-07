@@ -46,8 +46,6 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
-STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
-
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
@@ -147,7 +145,7 @@ namespace STDEXEC
                    _THE_PREDECESSOR_SENDER_DOES_NOT_KNOW_THE_SCHEDULER_ON_WHICH_IT_WILL_COMPLETE_,
                    _THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_>),
       _WHERE_(_IN_ALGORITHM_, on_t),
-      _WITH_SENDER_<__decay_t<__user_child_t<_Sender>>>,
+      _WITH_SENDER_(__decay_t<__user_child_t<_Sender>>),
       _WITH_ENVIRONMENT_(_Env)>;
 
     // `on` is lowered (see on_t::transform_sender) to the senders it is made of:
@@ -548,7 +546,7 @@ namespace STDEXEC
     template <class _Sender, class _Env>
     static constexpr auto transform_sender(set_value_t, _Sender&&, _Env const &)
     {
-      return __not_a_sender<_WHAT_(_SENDER_TYPE_IS_NOT_DECAY_COPYABLE_), _WITH_SENDER_<_Sender>>{};
+      return __not_a_sender<_WHAT_(_SENDER_TYPE_IS_NOT_DECAY_COPYABLE_), _WITH_SENDER_(_Sender)>{};
     }
   };
 

@@ -72,6 +72,10 @@ namespace nv::execution
       {
         return {};
       }
+
+     private:
+      friend StreamScheduler;
+      stream_scheduler_attrs() = default;
     };
 
     struct stream_scheduler : private stream_scheduler_attrs<stream_scheduler>

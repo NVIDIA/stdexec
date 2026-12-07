@@ -15,7 +15,7 @@
  */
 #pragma once
 
-#include "../stdexec/__detail/__concepts.hpp"
+#include "../../stdexec/__detail/__concepts.hpp"
 
 #include <cstddef>
 #include <cstring>
@@ -24,7 +24,7 @@
 #include <memory_resource>
 #include <new>
 
-#include "../stdexec/__detail/__prologue.hpp"
+#include "../../stdexec/__detail/__prologue.hpp"
 
 //! Defines template <class _Adaptee> exec::__memory_resource_adaptor_t
 //!
@@ -163,6 +163,7 @@ namespace experimental::execution
           static_assert(__same_as<__traits, __rebound_traits>);
         }
 
+        // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
         constexpr void *
         allocate(std::size_t __bytes, std::size_t __align = alignof(std::max_align_t))
         {
@@ -203,11 +204,13 @@ namespace experimental::execution
           // put the address we got from __alloc_ at the end of the buffer
           // we're going to return
           auto *__as_bytes = new (__ret) std::byte[__upstreamSize];
+          // NOLINTNEXTLINE(bugprone-multi-level-implicit-pointer-conversion)
           std::memcpy(__as_bytes + __bytes, &__buffer, sizeof(__buffer));
 
           return __ret;
         }
 
+        // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
         constexpr void deallocate(void       *__p,
                                   std::size_t __bytes,
                                   std::size_t __align = alignof(std::max_align_t)) noexcept
@@ -215,6 +218,7 @@ namespace experimental::execution
           // we have to undo the bit-banging we did in allocate
 
           void *__address_to_free;
+          // NOLINTNEXTLINE(bugprone-multi-level-implicit-pointer-conversion)
           std::memcpy(&__address_to_free, static_cast<std::byte *>(__p) + __bytes, sizeof(void *));
 
           std::size_t __size_to_free = __bytes + __align - 1 + sizeof(void *);
@@ -248,6 +252,7 @@ namespace experimental::execution
           deallocate(__p, __bytes, __align);
         }
 
+        [[nodiscard]]
         constexpr bool do_is_equal(std::pmr::memory_resource const &__other) const noexcept override
         {
           if (auto *__ptr = dynamic_cast<type const *>(&__other))
@@ -321,4 +326,4 @@ namespace experimental::execution
 
 namespace exec = experimental::execution;
 
-#include "../stdexec/__detail/__epilogue.hpp"
+#include "../../stdexec/__detail/__epilogue.hpp"

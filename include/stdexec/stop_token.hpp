@@ -37,7 +37,6 @@ import stdexec;
 #    include <version>
 #  endif
 
-STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Warray-bounds")
 
 #  if defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))
@@ -644,8 +643,6 @@ namespace STDEXEC
   STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
   __forward_stop_request(_StopSource&) -> __forward_stop_request<_StopSource>;
 }  // namespace STDEXEC
-
-STDEXEC_PRAGMA_POP()
 
 #  include "__detail/__epilogue.hpp"
 

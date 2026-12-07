@@ -38,8 +38,6 @@ import stdexec;
 // document it:
 #  if !defined(STDEXEC_DOXYGEN_INVOKED)
 
-STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
-
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
@@ -68,7 +66,7 @@ namespace STDEXEC
       }
       else
       {
-        return __not_a_sender<_SENDER_TYPE_IS_NOT_DECAY_COPYABLE_, _WITH_SENDER_<_Sender>>();
+        return __not_a_sender<_SENDER_TYPE_IS_NOT_DECAY_COPYABLE_, _WITH_SENDER_(_Sender)>();
       }
     }
   };

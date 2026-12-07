@@ -25,13 +25,9 @@ import stdexec;
 
 #  include "__execution_fwd.hpp"
 
-#  include "__meta.hpp"
-#  include "__queries.hpp"
 #  include "__sender_adaptor_closure.hpp"
 #  include "__sender_facade.hpp"
-#  include "__sender_introspection.hpp"
 #  include "__senders.hpp"
-#  include "__transform_completion_signatures.hpp"
 #  include "__upon.hpp"
 
 #  include "__prologue.hpp"

@@ -16,28 +16,16 @@
  */
 #pragma once
 
-#include <exception>
-
-#include "../../stdexec/concepts.hpp"
 #include "../../stdexec/execution.hpp"
+
 #include "../completion_signatures.hpp"
+#include "../detail/sequence_algorithm.hpp"
+#include "../sender_for.hpp"
 #include "../sequence_senders.hpp"
 #include "../stoppable_base.hpp"
 
-#include "../../stdexec/__detail/__completion_signatures_of.hpp"
-#include "../../stdexec/__detail/__concepts.hpp"
-#include "../../stdexec/__detail/__config.hpp"
-#include "../../stdexec/__detail/__diagnostics.hpp"
-#include "../../stdexec/__detail/__execution_fwd.hpp"
-#include "../../stdexec/__detail/__gather_completion_signatures.hpp"
-#include "../../stdexec/__detail/__meta.hpp"
-#include "../../stdexec/__detail/__sender_introspection.hpp"
-#include "../../stdexec/__detail/__stop_token.hpp"
-#include "../../stdexec/__detail/__variant.hpp"
-#include "../detail/sequence_algorithm.hpp"
-#include "../sender_for.hpp"
-
 #include <atomic>
+#include <exception>
 
 #include "../../stdexec/__detail/__prologue.hpp"
 
@@ -782,12 +770,12 @@ namespace experimental::execution
       template <class... _Args>
       using __f = std::conditional_t<
         sizeof...(_Env) == 0 && sizeof...(_Args) == 1 && (dependent_sender<_Args> && ...),
-        STDEXEC::__mexception<dependent_sender_error, _WITH_SENDER_<_Args>...>,
+        STDEXEC::__mexception<dependent_sender_error, __fn_t<_WITH_SENDER_, _Args>...>,
         STDEXEC::__mexception<_WHAT_(_INVALID_ARGUMENT_),
                               _WHERE_(_IN_ALGORITHM_, merge_each_t),
                               _WHY_(_MERGE_WITH_REQUIRES_A_SEQUENCE_OF_SEQUENCES_),
                               _WITH_SEQUENCE_<_Sequence>,
-                              _WITH_SENDER_<_Sender>,
+                              _WITH_SENDER_(_Sender),
                               __fn_t<_WITH_ENVIRONMENT_, _Env>...,
                               _WITH_ARGUMENTS_(_Args...)>>;
     };
@@ -1287,7 +1275,7 @@ namespace experimental::execution
                              && (dependent_sender<_Args> && ...))
           {
             return STDEXEC::__throw_compile_time_error<dependent_sender_error,
-                                                       _WITH_SENDER_<_Args>...>();
+                                                       __fn_t<_WITH_SENDER_, _Args>...>();
           }
           else
           {

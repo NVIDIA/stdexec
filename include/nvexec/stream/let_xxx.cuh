@@ -83,7 +83,7 @@ namespace nv::execution::_strm
       using child_rcvr_t =
         __facade::__receiver_t<algo_t, __facade::__child<0>, state, Sender, Receiver>;
       using env2_t = decltype(__mk_secondary_env_t<SetTag>()(
-        __declval<__decay_t<child_t> const &>(),
+        __declval<__cref_t<child_t>>(),
         __declval<__decay_t<env_of_t<Receiver>> const &>()));
 
       template <class... Ts>
@@ -266,7 +266,7 @@ namespace nv::execution::_strm
                 __mexception<_WHAT_(_FUNCTION_RETURNS_A_SENDER_THAT_CANNOT_BE_CONNECTED_),
                              _WHERE_(_IN_ALGORITHM_, LetTag),
                              _WITH_FUNCTION_(fn_t),
-                             _WITH_SENDER_<sndr2_t>>());
+                             _WITH_SENDER_(sndr2_t)>());
           }
           else
           {

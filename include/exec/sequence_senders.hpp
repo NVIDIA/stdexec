@@ -33,7 +33,6 @@ import stdexec;
 #  include "../stdexec/__detail/__meta.hpp"
 #  include "../stdexec/__detail/__normalize_completion_signature.hpp"
 #  include "../stdexec/__detail/__receivers.hpp"
-#  include "../stdexec/__detail/__sender_facade.hpp"
 #  include "../stdexec/__detail/__senders.hpp"
 #  include "../stdexec/__detail/__stop_token.hpp"
 #  include "../stdexec/__detail/__subscribe.hpp"
@@ -45,9 +44,6 @@ import stdexec;
 #  include "completion_signatures.hpp"
 
 #  include "../stdexec/__detail/__prologue.hpp"
-
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
 
 ////////////////////////////////////////////////////////////////////////////////
 #  define STDEXEC_ERROR_SEQUENCE_SENDER_DEFINITION                                                   \
@@ -103,12 +99,10 @@ STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
 namespace experimental::execution
 {
   template <class _Sequence>
-  struct _WITH_SEQUENCE_
-  {};
+  struct _WITH_SEQUENCE_;
 
   template <class... _Sequences>
-  struct _WITH_SEQUENCES_
-  {};
+  struct _WITH_SEQUENCES_;
 
   STDEXEC_MODULE_EXPORT
   struct sequence_sender_tag : STDEXEC::__sequence_sender_tag
@@ -252,9 +246,7 @@ namespace experimental::execution
   }  // namespace __debug
 
   struct _UNRECOGNIZED_SEQUENCE_TYPE_;
-
-  struct _FAILED_TO_COMPUTE_SEQUENCE_ITEM_TYPES_
-  {};
+  struct _FAILED_TO_COMPUTE_SEQUENCE_ITEM_TYPES_;
 
   template <class _Sequence, class... _Env>
   using __unrecognized_sequence_error_t =
@@ -626,7 +618,7 @@ namespace experimental::execution
   template <class _Receiver, class _Item>
   constexpr auto
   __try_item(_Item*) -> STDEXEC::__mexception<STDEXEC::_WHAT_(_MISSING_SET_NEXT_OVERLOAD_FOR_ITEM_),
-                                              STDEXEC::_WITH_SENDER_<_Item>,
+                                              STDEXEC::_WITH_SENDER_(_Item),
                                               STDEXEC::_WITH_RECEIVER_(_Receiver)>;
 
   template <class _Receiver, class _Item>
@@ -1045,10 +1037,8 @@ namespace experimental::execution
     }
   }
 
-  struct THE_SEQUENCE_SENDER_CALLED_SET_NEXT_WITH_AN_ITEM_TYPE_NOT_LISTED_IN_ITS_GET_ITEM_TYPES_RESULT
-  {};
-  struct GET_ITEM_TYPES_RESULT
-  {};
+  struct THE_SEQUENCE_SENDER_CALLED_SET_NEXT_WITH_AN_ITEM_TYPE_NOT_LISTED_IN_ITS_GET_ITEM_TYPES_RESULT;
+  struct GET_ITEM_TYPES_RESULT;
 
   namespace __debug
   {
@@ -1134,8 +1124,6 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
-
-STDEXEC_PRAGMA_POP()
 
 #  include "../stdexec/__detail/__epilogue.hpp"
 #endif
