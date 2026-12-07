@@ -230,7 +230,7 @@ namespace nv::execution::_strm
       using _sched_t = decltype(STDEXEC::__facade::__query_nested_attrs_of<algo>(
         STDEXEC::get_completion_scheduler<set_value_t>,
         STDEXEC::__facade::__child<0>(),
-        __declval<__decay_t<Sender> const &>(),
+        __declval<__cref_t<Sender>>(),
         __declval<env_of_t<Receiver> const &>()));
 
       template <class Sender, class Receiver>

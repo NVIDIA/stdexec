@@ -43,41 +43,27 @@ namespace STDEXEC
   struct sender_tag;
   struct scheduler_tag;
 
-  struct _WHAT_
-  {};
-
-  struct _WHERE_
-  {};
-
-  struct _WHY_
-  {};
-
-  struct _IN_ALGORITHM_
-  {};
-
+  struct _WHAT_;
+  struct _WHERE_;
+  struct _WHY_;
+  struct _IN_ALGORITHM_;
   struct _UNRECOGNIZED_SENDER_TYPE_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  template <class _Sender>
-  struct _WITH_SENDER_
-  {};
+  struct _WITH_SENDER_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  template <class... _Senders>
-  struct _WITH_SENDERS_
-  {};
+  struct _WITH_SENDERS_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  struct _WITH_ENVIRONMENT_
-  {};
+  struct _WITH_ENVIRONMENT_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Ty>
   struct _WITH_TYPE_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  struct _WITH_RECEIVER_
-  {};
+  struct _WITH_RECEIVER_;
 
   template <class _Sig>
   struct _UNHANDLED_COMPLETION_SIGNAL_;
@@ -86,71 +72,52 @@ namespace STDEXEC
   template <class _Sig>
   struct _WITH_COMPLETION_SIGNATURE_;
 
-  struct _WITH_COMPLETION_SIGNATURES_
-  {};
+  struct _WITH_COMPLETION_SIGNATURES_;
 
-  struct _WITH_FUNCTION_
-  {};
+  struct _WITH_FUNCTION_;
 
-  struct _WITH_ARGUMENTS_
-  {};
+  struct _WITH_ARGUMENTS_;
 
-  struct _WITH_QUERY_
-  {};
+  struct _WITH_QUERY_;
 
-  struct _WITH_SCHEDULER_
-  {};
+  struct _WITH_SCHEDULER_;
 
-  struct _WITH_ALLOCATOR_
-  {};
+  struct _WITH_ALLOCATOR_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  struct _TO_FIX_THIS_ERROR_
-  {};
+  struct _TO_FIX_THIS_ERROR_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  struct _SENDER_TYPE_IS_NOT_DECAY_COPYABLE_
-  {};
+  struct _SENDER_TYPE_IS_NOT_DECAY_COPYABLE_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  struct _PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_
-  {};
+  struct _PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_;
 
-  struct _TYPE_IS_NOT_DECAY_COPYABLE_
-  {};
+  struct _TYPE_IS_NOT_DECAY_COPYABLE_;
 
-  struct _WITH_METAFUNCTION_
-  {};
+  struct _WITH_METAFUNCTION_;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  struct _INVALID_ARGUMENT_
-  {};
+  struct _INVALID_ARGUMENT_;
 
-  struct _FUNCTION_IS_NOT_CALLABLE_WITH_THE_GIVEN_ARGUMENTS_
-  {};
+  struct _FUNCTION_IS_NOT_CALLABLE_WITH_THE_GIVEN_ARGUMENTS_;
 
-  struct _CANNOT_PIPE_ONE_SENDER_INTO_ANOTHER_
-  {};
+  struct _CANNOT_PIPE_ONE_SENDER_INTO_ANOTHER_;
 
-  struct _DOMAIN_ERROR_
-  {};
+  struct _DOMAIN_ERROR_;
 
-  struct _INVALID_EXPRESSION_
-  {};
+  struct _INVALID_EXPRESSION_;
 
-  struct _CONCEPT_CHECK_FAILURE_
-  {};
+  struct _CONCEPT_CHECK_FAILURE_;
 
-  struct _THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_
-  {};
+  struct _THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_;
 
-  struct _THE_PREDECESSOR_SENDER_DOES_NOT_KNOW_THE_SCHEDULER_ON_WHICH_IT_WILL_COMPLETE_
-  {};
+  struct _THE_PREDECESSOR_SENDER_DOES_NOT_KNOW_THE_SCHEDULER_ON_WHICH_IT_WILL_COMPLETE_;
 
   template <class _Sender>
   using __bad_pipe_sink_t = __mexception<_WHAT_(_INVALID_EXPRESSION_),
                                          _WHY_(_CANNOT_PIPE_ONE_SENDER_INTO_ANOTHER_),
-                                         _WITH_SENDER_<_Sender>>;
+                                         _WITH_SENDER_(_Sender)>;
 
   template <class _Tag, class _Fun, class... _Args>
   using __callable_error_t =
@@ -160,14 +127,13 @@ namespace STDEXEC
                  _WITH_FUNCTION_(_Fun),
                  _WITH_ARGUMENTS_(_Args...)>;
 
-  struct _UNABLE_TO_COMPUTE_THE_SENDER_COMPLETION_SIGNATURES_
-  {};
+  struct _UNABLE_TO_COMPUTE_THE_SENDER_COMPLETION_SIGNATURES_;
 
   template <class _Sender, class... _Env>
   using __unrecognized_sender_error_t =
     __mexception<_WHAT_(_UNRECOGNIZED_SENDER_TYPE_),
                  _WHY_(_UNABLE_TO_COMPUTE_THE_SENDER_COMPLETION_SIGNATURES_),
-                 _WITH_SENDER_<_Sender>,
+                 _WITH_SENDER_(_Sender),
                  _WITH_ENVIRONMENT_(_Env)...>;
 
 #  if __cpp_lib_constexpr_exceptions >= 202502L
@@ -248,24 +214,6 @@ namespace STDEXEC
   template <class... _What>
   struct _ERROR_<dependent_sender_error, _What...> : dependent_sender_error
   {
-    using __t           = _ERROR_;
-    using __partitioned = _ERROR_;
-
-    template <class, class>
-    using __value_types = _ERROR_;
-
-    template <class, class>
-    using __error_types = _ERROR_;
-
-    template <class, class>
-    using __stopped_types = _ERROR_;
-
-    using __decay_copyable         = _ERROR_;
-    using __nothrow_decay_copyable = _ERROR_;
-    using __values                 = _ERROR_;
-    using __errors                 = _ERROR_;
-    using __all                    = _ERROR_;
-
     constexpr _ERROR_()  = default;
     constexpr ~_ERROR_() = default;
 
@@ -292,7 +240,7 @@ namespace STDEXEC
   // By making __dependent_sender_error_t an alias for _ERROR_<...>, we ensure
   // that it will get propagated correctly through various metafunctions.
   template <class _Sender>
-  using __dependent_sender_error_t = _ERROR_<dependent_sender_error, _WITH_SENDER_<_Sender>>;
+  using __dependent_sender_error_t = _ERROR_<dependent_sender_error, _WITH_SENDER_(_Sender)>;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class... _What>

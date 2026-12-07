@@ -16,18 +16,11 @@
  */
 #pragma once
 
-#include "../../stdexec/concepts.hpp"
 #include "../../stdexec/execution.hpp"
-#include "../sender_for.hpp"
+
 #include "../sequence_senders.hpp"
 
-#include "stdexec/__detail/__diagnostics.hpp"
-#include "stdexec/__detail/__meta.hpp"
-
 #include "../../stdexec/__detail/__prologue.hpp"
-
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
 
 namespace experimental::execution
 {
@@ -204,7 +197,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::transform_each_t> : exec::__transform_each::__algo
   {};
 }  // namespace STDEXEC
-
-STDEXEC_PRAGMA_POP()
 
 #include "../../stdexec/__detail/__epilogue.hpp"

@@ -25,8 +25,8 @@
 #include "../stdexec/__detail/__utility.hpp"
 #include "../stdexec/functional.hpp"
 
-#include "__frame_allocator.hpp"
-#include "__memory_resource_adaptor.hpp"
+#include "detail/frame_allocator.hpp"
+#include "detail/memory_resource_adaptor.hpp"
 // TODO: split this header into pieces
 #include "any_sender_of.hpp"
 #include "get_frame_allocator.hpp"

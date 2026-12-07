@@ -76,24 +76,6 @@ namespace STDEXEC
   template <class _Tp>
   using __midentity = _Tp;
 
-  template <auto _Np>
-  struct __mconstant
-  {
-    using type                        = __mconstant;
-    using value_type                  = __mtypeof<_Np>;
-    static constexpr value_type value = _Np;
-
-    constexpr operator value_type() const noexcept
-    {
-      return value;
-    }
-
-    constexpr auto operator()() const noexcept -> value_type
-    {
-      return value;
-    }
-  };
-
   template <std::size_t _Np>
   using __msize_t = std::integral_constant<std::size_t, _Np>;
 
@@ -802,8 +784,6 @@ namespace STDEXEC
   };
 
 #  if !STDEXEC_NO_STDCPP_PACK_INDEXING()
-  STDEXEC_PRAGMA_PUSH()
-  STDEXEC_PRAGMA_IGNORE_GNU("-Wc++26-extensions")
 
   template <bool>
   struct __m_at_
@@ -818,7 +798,6 @@ namespace STDEXEC
   template <std::size_t _Np, class... _Ts>
   using __m_at_c = __minvoke<__m_at_<_Np == ~0ul>, __msize_t<_Np>, _Ts...>;
 
-  STDEXEC_PRAGMA_POP()
 #  elif STDEXEC_HAS_BUILTIN(__type_pack_element)
   template <bool>
   struct __m_at_

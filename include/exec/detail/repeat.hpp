@@ -224,14 +224,14 @@ namespace experimental::execution::__repeat
         return __mexception<_WHAT_(_INVALID_ARGUMENT_),
                             _WHERE_(_IN_ALGORITHM_, __tag_t),
                             _WHY_(_THE_INPUT_SENDER_MUST_BE_COPYABLE_),
-                            _WITH_SENDER_<__child_t<_Sender>>>();
+                            _WITH_SENDER_(__child_t<_Sender>)>();
       }
       else
       {
         return __mexception<_WHAT_(_INVALID_ARGUMENT_),
                             _WHERE_(_IN_ALGORITHM_, __tag_t),
                             _WHY_(_THE_SENDER_CANNOT_BE_CONNECTED_),
-                            _WITH_SENDER_<__child_t<_Sender>>>();
+                            _WITH_SENDER_(__child_t<_Sender>)>();
       }
     }
 

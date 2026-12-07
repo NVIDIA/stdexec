@@ -740,7 +740,7 @@ namespace experimental::execution
             _WHERE_(_IN_ALGORITHM_, tag_t),
             _TO_FIX_THIS_ERROR_(
               ADD_A_CONTINUES_ON_TRANSITION_TO_THE_POOL_SCHEDULER_BEFORE_THE_BULK_ALGORITHM),
-            _WITH_SENDER_<Sender>,
+            _WITH_SENDER_(Sender),
             _WITH_ENVIRONMENT_(Env)>();
         }
       }

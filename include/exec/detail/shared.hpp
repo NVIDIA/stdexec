@@ -788,7 +788,7 @@ namespace experimental::execution::__shared
   constexpr auto __env_copy(_Env &&__env) -> __decay_t<_Env>
   {
     if constexpr (__std::copy_constructible<__decay_t<_Env>>)
-      return static_cast<__decay_t<_Env> const &>(__env);
+      return static_cast<__cref_t<_Env>>(__env);
     else
       return static_cast<_Env &&>(__env);
   }

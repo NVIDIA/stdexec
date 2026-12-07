@@ -29,7 +29,7 @@ import stdexec;
 
 #  if !STDEXEC_USE_MODULES()
 #    include <memory>
-#    include <new>
+#    include <new>  // IWYU pragma: keep for placement new
 #    include <type_traits>
 #  endif
 

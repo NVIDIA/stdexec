@@ -24,7 +24,6 @@
 
 #include "../../stdexec/__detail/__prologue.hpp"
 
-STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_GNU("-Wdeprecated-declarations")
 STDEXEC_PRAGMA_IGNORE_MSVC(4996)  // warning C4996: 'function': was declared deprecated
 STDEXEC_PRAGMA_IGNORE_EDG(deprecated_entity)
@@ -81,8 +80,6 @@ namespace experimental::execution
       STDEXEC::parallel_scheduler_replacement::bulk_item_receiver_proxy;
   }  // namespace system_context_replaceability
 }  // namespace experimental::execution
-
-STDEXEC_PRAGMA_POP()
 
 namespace exec = experimental::execution;
 

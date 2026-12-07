@@ -1966,7 +1966,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
         return;
 
       if constexpr (!__is_value || !__ptr_convertible)  // compile-time condition
-      {                                                 // NOLINT(bugprone-branch-clone)
+      {
         return __other.__slice_to_(*this);
       }
       else if (__other.__in_situ_())  // runtime condition
@@ -2064,7 +2064,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     constexpr void __proxy_assign(_CvValueProxy *__proxy_ptr) noexcept
     {
       static_assert(_CvValueProxy::__box_kind == __box_kind::__proxy);
-      constexpr bool __is_const_ = std::is_const_v<_CvValueProxy>;
+      constexpr bool __is_const_ = STDEXEC_IS_CONST(_CvValueProxy);
 
       if (__proxy_ptr == nullptr || __empty(*__proxy_ptr))
         return;
@@ -2083,7 +2083,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     constexpr void __proxy_assign(_CvReferenceProxy *__proxy_ptr) noexcept
     {
       static_assert(_CvReferenceProxy::__box_kind == __box_kind::__proxy);
-      constexpr bool __is_const_ = std::is_const_v<_CvReferenceProxy>;
+      constexpr bool __is_const_ = STDEXEC_IS_CONST(_CvReferenceProxy);
 
       if (__proxy_ptr == nullptr || __empty(*__proxy_ptr))
         return;

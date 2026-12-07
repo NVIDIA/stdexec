@@ -87,7 +87,7 @@ namespace STDEXEC
         return __mexception<
           _WHAT_(_SENDER_MUST_HAVE_EXACTLY_ONE_VALUE_COMPLETION_WITH_AT_LEAST_ONE_ARGUMENT_),
           _WHERE_(_IN_ALGORITHM_, stopped_as_optional_t),
-          _WITH_SENDER_<__facade::__nth_child_of_t<_Sender, 0>>>();
+          _WITH_SENDER_(__facade::__nth_child_of_t<_Sender, 0>)>();
       }
 
       template <class _State, class _Tag, class... _Args>

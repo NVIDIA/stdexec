@@ -31,7 +31,6 @@ import stdexec;
 #  include "../stdexec/__detail/__receivers.hpp"
 #  include "../stdexec/__detail/__schedulers.hpp"
 #  include "../stdexec/__detail/__stop_token.hpp"
-#  include "../stdexec/__detail/__transform_sender.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <algorithm>
@@ -172,7 +171,7 @@ namespace experimental::execution
             STDEXEC::_WHERE_(STDEXEC::_IN_ALGORITHM_, STDEXEC::tag_of_t<Sender>),
             STDEXEC::_TO_FIX_THIS_ERROR_(
               ADD_A_CONTINUES_ON_TRANSITION_TO_THE_LIBDISPATCH_SCHEDULER_BEFORE_THE_BULK_ALGORITHM),
-            STDEXEC::_WITH_SENDER_<Sender>,
+            STDEXEC::_WITH_SENDER_(Sender),
             STDEXEC::_WITH_ENVIRONMENT_(Env)>();
         }
       }
@@ -356,7 +355,7 @@ namespace experimental::execution
                                                       _PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_),
                                                     _WHERE_(_IN_ALGORITHM_, bulk_tag_t),
                                                     _WITH_ARGUMENTS_(Args...),
-                                                    _WITH_SENDER_<__copy_cvref_t<Self, Sender>>,
+                                                    _WITH_SENDER_(__copy_cvref_t<Self, Sender>),
                                                     _WITH_ENVIRONMENT_(Env...)>();
             }
             else if constexpr (__nothrow_applicable<Fun &, arg_pack_t>

@@ -19,10 +19,9 @@
 
 #include <stdexec/execution.hpp>
 
-#include <exec/__memory_resource_adaptor.hpp>
+#include <exec/detail/memory_resource_adaptor.hpp>
 
 #include <bit>
-#include <concepts>
 #include <limits>
 #include <memory>
 

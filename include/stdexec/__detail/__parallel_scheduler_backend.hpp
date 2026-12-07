@@ -116,8 +116,8 @@ namespace STDEXEC
 
       //! Schedule work on parallel scheduler, calling `__rcvr` when done and
       //! using `__scratch` for preallocated memory.
-      virtual constexpr void
-      schedule(receiver_proxy& __rcvr, std::span<std::byte> __scratch) noexcept
+      virtual constexpr void schedule(parallel_scheduler_replacement::receiver_proxy& __rcvr,
+                                      std::span<std::byte> __scratch) noexcept
       {
         __any::__value(*this).schedule(__rcvr, __scratch);
       }
@@ -125,18 +125,20 @@ namespace STDEXEC
       //! Schedule bulk work of size `__count` on parallel scheduler, calling
       //! `__rcvr` for different subranges of [0, __count), and using
       //! `__scratch` for preallocated memory.
-      virtual constexpr void schedule_bulk_chunked(std::size_t               __count,
-                                                   bulk_item_receiver_proxy& __rcvr,
-                                                   std::span<std::byte>      __scratch) noexcept
+      virtual constexpr void
+      schedule_bulk_chunked(std::size_t                                               __count,
+                            parallel_scheduler_replacement::bulk_item_receiver_proxy& __rcvr,
+                            std::span<std::byte> __scratch) noexcept
       {
         __any::__value(*this).schedule_bulk_chunked(__count, __rcvr, __scratch);
       }
 
       //! Schedule bulk work of size `__count` on parallel scheduler, calling
       //! `__rcvr` for each item, and using `__scratch` for preallocated memory.
-      virtual constexpr void schedule_bulk_unchunked(std::size_t               __count,
-                                                     bulk_item_receiver_proxy& __rcvr,
-                                                     std::span<std::byte>      __scratch) noexcept
+      virtual constexpr void
+      schedule_bulk_unchunked(std::size_t                                               __count,
+                              parallel_scheduler_replacement::bulk_item_receiver_proxy& __rcvr,
+                              std::span<std::byte> __scratch) noexcept
       {
         __any::__value(*this).schedule_bulk_unchunked(__count, __rcvr, __scratch);
       }

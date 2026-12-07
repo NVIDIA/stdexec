@@ -54,4 +54,6 @@ namespace exec = experimental::execution;
 
 #include "../../stdexec/__detail/__epilogue.hpp"
 
-#include "detail/memory_mapped_region.hpp"
+#include "detail/memory_mapped_region.hpp"  // IWYU pragma: keep for
+                                            // memory_mapped_region
+                                            // implementation details

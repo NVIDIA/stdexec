@@ -25,9 +25,6 @@
 
 #include "../stdexec/__detail/__prologue.hpp"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
-
 namespace experimental::execution
 {
   struct when_any_t;
@@ -268,7 +265,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::when_any_t> : exec::__when_any::__algo
   {};
 }  // namespace STDEXEC
-
-STDEXEC_PRAGMA_POP()
 
 #include "../stdexec/__detail/__epilogue.hpp"

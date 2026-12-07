@@ -27,7 +27,6 @@
 #  include "../timed_scheduler.hpp"
 
 #  include "../detail/atomic_intrusive_queue.hpp"
-#  include "../detail/bit_cast.hpp"
 
 #  include "./memory_mapped_region.hpp"
 #  include "./safe_file_descriptor.hpp"

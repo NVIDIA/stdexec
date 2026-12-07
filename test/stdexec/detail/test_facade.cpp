@@ -828,7 +828,7 @@ namespace
     ex::_WHAT_(ex::_CANNOT_RESTORE_EXECUTION_CONTEXT_AFTER_ON_),
     ex::_WHY_(ex::_THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_),
     ex::_WHERE_(ex::_IN_ALGORITHM_, ex::on_t),
-    ex::_WITH_SENDER_<just_sender_t>,
+    ex::_WITH_SENDER_(just_sender_t),
     ex::_WITH_ENVIRONMENT_(ex::env<>)>;
 
   static_assert(reports<on_sndr_t, cannot_return_error_t>());

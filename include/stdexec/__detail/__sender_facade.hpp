@@ -57,8 +57,6 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
-STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
-
 // The sender facade: a way to write a sender algorithm so that its completion
 // signatures and its completion attributes (domain, behavior, scheduler) are
 // derived from the code that performs its completions, rather than computed
@@ -448,7 +446,7 @@ namespace STDEXEC
 
     template <class _Algo, class _Key, class _Sender, class _Env>
     using __env_t = decltype(_Algo::__env_for(_Key(),
-                                              __declval<__decay_t<_Sender> const &>(),
+                                              __declval<__cref_t<_Sender>>(),
                                               __declval<__env_arg_t<_Env>>()));
 
     ////////////////////////////////////////////////////////////////////////////////////////
@@ -1074,10 +1072,10 @@ namespace STDEXEC
     template <class _Algo, class _Sender, class _Key, class... _Env>
     struct __nested_sender_of
     {
-      using __t = __unwrap_type<
-        decltype(_Algo::__nested_sender(_Key(),
-                                        __declval<__decay_t<_Sender> const &>(),
-                                        __declval<__decay_t<_Env> const &>()...))>::__t;
+      using __t =
+        __unwrap_type<decltype(_Algo::__nested_sender(_Key(),
+                                                      __declval<__cref_t<_Sender>>(),
+                                                      __declval<__cref_t<_Env>>()...))>::__t;
     };
 
     template <class _Algo, class _Sender, std::size_t _Idx, class... _Env>
@@ -1091,8 +1089,8 @@ namespace STDEXEC
     template <class _Algo, class _Sender, class _Key, class... _Env>
     inline constexpr bool __type_only_v =
       __is_instance_of<decltype(_Algo::__nested_sender(_Key(),
-                                                       __declval<__decay_t<_Sender> const &>(),
-                                                       __declval<__decay_t<_Env> const &>()...)),
+                                                       __declval<__cref_t<_Sender>>(),
+                                                       __declval<__cref_t<_Env>>()...)),
                        __mtype>;
 
     template <class _Algo, class _Sender, std::size_t _Idx, class... _Env>
@@ -1461,10 +1459,10 @@ namespace STDEXEC
     };
 
     template <class _Sender>
-      requires requires { __facade::__as_facade_sender(__declval<__decay_t<_Sender> const &>()); }
+      requires requires { __facade::__as_facade_sender(__declval<__cref_t<_Sender>>()); }
     struct __facade_sender_of<_Sender>
     {
-      using __t = decltype(__facade::__as_facade_sender(__declval<__decay_t<_Sender> const &>()));
+      using __t = decltype(__facade::__as_facade_sender(__declval<__cref_t<_Sender>>()));
     };
 
     template <class _Sender>
@@ -2561,12 +2559,13 @@ namespace STDEXEC
           return __subscribe_opstate_t<_Self, _Receiver>::__nothrow_v;
       }
 
-      // A sequence sender is subscribed like this, by exec::subscribe (via STDEXEC::__subscribe)
+      // NOT TO SPEC: A sequence sender is subscribed like this, by
+      // exec::subscribe (via STDEXEC::__subscribe)
       template <class _Self, receiver _Receiver>
         requires __sequence_sender_tagged<_Self>
               && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
       STDEXEC_ATTRIBUTE(nodiscard, always_inline)
-      static constexpr auto __static_subscribe(_Self &&__self, _Receiver __rcvr)
+      constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(subscribe)(this _Self &&__self, _Receiver __rcvr)
         noexcept(__nothrow_subscribe<_Self, _Receiver>()) -> __subscribe_result_t<_Self, _Receiver>
       {
         if constexpr (__algorithm<_Tag>::__own_subscribe)
@@ -2582,6 +2581,7 @@ namespace STDEXEC
                                                          static_cast<_Receiver &&>(__rcvr));
         }
       }
+      STDEXEC_EXPLICIT_THIS_END(subscribe)
     };
 
     template <class _Tag, class _Data = __, class... _Child>

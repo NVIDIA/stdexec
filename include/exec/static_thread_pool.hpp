@@ -67,9 +67,6 @@ import stdexec;
 
 #include "../stdexec/__detail/__prologue.hpp"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(is_constant_evaluated_in_nonconstexpr_context)
-
 namespace experimental::execution
 {
   struct CANNOT_DISPATCH_THE_ITERATE_ALGORITHM_TO_THE_STATIC_THREAD_POOL_SCHEDULER;
@@ -220,7 +217,7 @@ namespace experimental::execution
               _WHERE_(_IN_ALGORITHM_, exec::iterate_t),
               _TO_FIX_THIS_ERROR_(
                 ADD_A_CONTINUES_ON_TRANSITION_TO_THE_STATIC_THREAD_POOL_SCHEDULER_BEFORE_THE_ITERATE_ALGORITHM),
-              _WITH_SENDER_<Sender>,
+              _WITH_SENDER_(Sender),
               _WITH_ENVIRONMENT_(Env)>();
           }
         }
@@ -1275,7 +1272,5 @@ namespace experimental::execution
 
 STDEXEC_MODULE_EXPORT
 namespace exec = experimental::execution;
-
-STDEXEC_PRAGMA_POP()
 
 #include "../stdexec/__detail/__epilogue.hpp"

@@ -16,7 +16,6 @@
 #pragma once
 
 #include "../stdexec/execution.hpp"
-#include "completion_signatures.hpp"
 
 #include "../stdexec/__detail/__prologue.hpp"
 
@@ -59,7 +58,7 @@ namespace experimental::execution
                             _WHY_(
                               THE_INPUT_SENDER_MUST_HAVE_AT_EXACTLY_ONE_POSSIBLE_VALUE_COMPLETION),
                             _WHERE_(_IN_ALGORITHM_, into_tuple_t),
-                            _WITH_SENDER_<__decay_t<Sender>>,
+                            _WITH_SENDER_(__decay_t<Sender>),
                             _WITH_ENVIRONMENT_(env_of_t<Receiver>)>();
       }
 

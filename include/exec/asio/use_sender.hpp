@@ -38,7 +38,7 @@ import stdexec;
 #  include "../../stdexec/__detail/__type_traits.hpp"
 
 #  include <exception>
-#  include <system_error>
+#  include <system_error>  // IWYU pragma: keep for std::system_error
 #  include <type_traits>
 #endif
 

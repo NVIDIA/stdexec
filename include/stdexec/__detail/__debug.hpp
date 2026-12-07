@@ -53,20 +53,16 @@ namespace STDEXEC
 
   namespace __debug
   {
-    struct _COMPLETION_SIGNATURES_MISMATCH_
-    {};
+    struct _COMPLETION_SIGNATURES_MISMATCH_;
 
     template <class _Sig>
-    struct _COMPLETION_SIGNATURE_
-    {};
+    struct _COMPLETION_SIGNATURE_;
 
     template <class... _Sigs>
-    struct _IS_NOT_ONE_OF_
-    {};
+    struct _IS_NOT_ONE_OF_;
 
     template <class _Sender>
-    struct _SIGNAL_SENT_BY_SENDER_
-    {};
+    struct _SIGNAL_SENT_BY_SENDER_;
 
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Warning>

@@ -15,14 +15,14 @@
  */
 #pragma once
 
-#include "../stdexec/__detail/__concepts.hpp"
+#include "../../stdexec/__detail/__concepts.hpp"
 
 #include <cstddef>
 #include <memory>
 #include <memory_resource>
 #include <type_traits>
 
-#include "../stdexec/__detail/__prologue.hpp"
+#include "../../stdexec/__detail/__prologue.hpp"
 
 //! Defines template <class _Delegate> exec::__frame_allocator_t
 //!
@@ -187,4 +187,4 @@ namespace experimental::execution
 
 namespace exec = experimental::execution;
 
-#include "../stdexec/__detail/__epilogue.hpp"
+#include "../../stdexec/__detail/__epilogue.hpp"

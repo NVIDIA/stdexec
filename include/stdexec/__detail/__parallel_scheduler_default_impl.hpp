@@ -263,8 +263,8 @@ namespace STDEXEC::__parallel_scheduler_default_impl
                                          __declval<__bulk_unchunked_functor>()))>;
 
    public:
-    void schedule(parallel_scheduler_replacement::receiver_proxy& __rcvr,
-                  std::span<std::byte>                            __storage) noexcept override
+    constexpr void schedule(parallel_scheduler_replacement::receiver_proxy& __rcvr,
+                            std::span<std::byte> __storage) noexcept override
     {
       STDEXEC_TRY
       {
@@ -280,9 +280,10 @@ namespace STDEXEC::__parallel_scheduler_default_impl
       }
     }
 
-    void schedule_bulk_chunked(size_t                                                    __size,
-                               parallel_scheduler_replacement::bulk_item_receiver_proxy& __rcvr,
-                               std::span<std::byte> __storage) noexcept override
+    constexpr void
+    schedule_bulk_chunked(size_t                                                    __size,
+                          parallel_scheduler_replacement::bulk_item_receiver_proxy& __rcvr,
+                          std::span<std::byte> __storage) noexcept override
     {
       STDEXEC_TRY
       {
@@ -313,9 +314,10 @@ namespace STDEXEC::__parallel_scheduler_default_impl
       }
     }
 
-    void schedule_bulk_unchunked(size_t                                                    __size,
-                                 parallel_scheduler_replacement::bulk_item_receiver_proxy& __rcvr,
-                                 std::span<std::byte> __storage) noexcept override
+    constexpr void
+    schedule_bulk_unchunked(size_t                                                    __size,
+                            parallel_scheduler_replacement::bulk_item_receiver_proxy& __rcvr,
+                            std::span<std::byte> __storage) noexcept override
     {
       STDEXEC_TRY
       {

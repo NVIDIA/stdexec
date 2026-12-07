@@ -30,13 +30,11 @@ import stdexec;
 
 #  include "__prologue.hpp"
 
+STDEXEC_PRAGMA_IGNORE_GNU("-Wunused-value")
+
 // NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
 namespace STDEXEC
 {
-  STDEXEC_PRAGMA_PUSH()
-  STDEXEC_PRAGMA_IGNORE_EDG(expr_has_no_effect)
-  STDEXEC_PRAGMA_IGNORE_GNU("-Wunused-value")
-
   //////////////////////////////////////////////////////////////////////////////
   // concat_completion_signatures
   STDEXEC_MODULE_EXPORT_AUTHORING
@@ -71,8 +69,6 @@ namespace STDEXEC
 
   inline constexpr auto __concat_completion_signatures =
     __detail::__concat_completion_signatures_fn{};
-
-  STDEXEC_PRAGMA_POP()
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

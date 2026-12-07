@@ -138,8 +138,8 @@ namespace STDEXEC
       using __env_t       = env_of_t<_Receiver>;
       using __child_t     = __child_of<_Sender>;
       using __scheduler_t = __decay_t<__data_of<_Sender>>;
-      using __env2_t      = decltype(__trnsfr::__mk_env2(__declval<__decay_t<__child_t> const &>(),
-                                                    __declval<__decay_t<__env_t> const &>()));
+      using __env2_t      = decltype(__trnsfr::__mk_env2(__declval<__cref_t<__child_t>>(),
+                                                    __declval<__cref_t<__env_t>>()));
       using __storage_t =
         __mapply_q<__results_storage,
                    __facade::__completions_of_t<__algo, __facade::__child<0>, _Sender, _Receiver>>;

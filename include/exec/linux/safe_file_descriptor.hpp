@@ -52,4 +52,6 @@ namespace exec = experimental::execution;
 
 #include "../../stdexec/__detail/__epilogue.hpp"
 
-#include "detail/safe_file_descriptor.hpp"
+#include "detail/safe_file_descriptor.hpp"  // IWYU pragma: keep for
+                                            // safe_file_descriptor
+                                            // implementation details

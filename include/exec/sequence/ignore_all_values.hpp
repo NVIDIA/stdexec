@@ -16,17 +16,10 @@
  */
 #pragma once
 
+#include "../../stdexec/__detail/__atomic.hpp"
 #include "../../stdexec/execution.hpp"
 
-// include these after execution.hpp
-#include "../../stdexec/__detail/__continues_on.hpp"
-#include "../../stdexec/__detail/__sender_facade.hpp"
-#include "../../stdexec/__detail/__senders.hpp"
-#include "../../stdexec/__detail/__tuple.hpp"
-#include "../sender_for.hpp"
 #include "../sequence_senders.hpp"
-
-#include "../../stdexec/__detail/__atomic.hpp"
 
 #include "../../stdexec/__detail/__prologue.hpp"
 

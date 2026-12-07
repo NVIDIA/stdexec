@@ -26,9 +26,6 @@
 
 #include "../../stdexec/__detail/__prologue.hpp"
 
-STDEXEC_PRAGMA_PUSH()
-STDEXEC_PRAGMA_IGNORE_EDG(not_used_in_template_function_params)
-
 namespace experimental::execution
 {
   namespace __merge
@@ -230,7 +227,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::merge_t> : exec::__sequence_algorithm<exec::merge_t>
   {};
 }  // namespace STDEXEC
-
-STDEXEC_PRAGMA_POP()
 
 #include "../../stdexec/__detail/__epilogue.hpp"

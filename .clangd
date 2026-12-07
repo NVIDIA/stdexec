@@ -30,6 +30,22 @@ CompileFlags:
 
 ---
 
+# Headers have no compile_commands.json entry, so clangd borrows the command of
+# a "similar" file, which may be compiled as plain C++ (`-x c++`). Force CUDA
+# mode for the nvexec headers so STDEXEC_CUDA_COMPILATION() is always 1.
+If:
+  PathMatch: include/nvexec/.*\.cuh?$
+CompileFlags:
+  Add:
+    - "-x"
+    - "cuda"
+  Remove:
+    - "-x"
+    - "c++-header"
+    - "c++"
+
+---
+
 # Use clang++ in CUDA mode to provide intellisense for files with `nvexec` in their path
 If:
   PathMatch: [test/nvexec/.*, examples/nvexec/.*]

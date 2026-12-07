@@ -16,7 +16,6 @@
 #pragma once
 
 #include "../stdexec/execution.hpp"
-#include "exec/completion_signatures.hpp"
 
 #include "../stdexec/__detail/__prologue.hpp"
 

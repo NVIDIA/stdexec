@@ -22,14 +22,12 @@
 
 // include these after execution.hpp
 #include "../../exec/completion_signatures.hpp"
-#include "../../exec/env.hpp"
 #include "../../exec/split.hpp"
 #include "../../exec/stoppable_base.hpp"
 #include "../detail/cuda_atomic.cuh"  // IWYU pragma: keep
 #include "../detail/throw_on_cuda_error.cuh"
 #include "common.cuh"
 
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <type_traits>
@@ -463,9 +461,6 @@ namespace nv::execution::_strm
         }
       }
     };
-
-    template <class Ty>
-    using _decayed_cref_t = __decay_t<Ty> const &;
   }  // namespace _split
 
   namespace _split
@@ -483,8 +478,8 @@ namespace nv::execution::_strm
         using env_t = STDEXEC::prop<get_stop_token_t, inplace_stop_token>;
         return exec::transform_completion_signatures(
           STDEXEC::get_completion_signatures<Sender, env_t>(),
-          exec::transform_arguments<STDEXEC::set_value_t, _split::_decayed_cref_t, exec::split_t>(),
-          exec::transform_arguments<STDEXEC::set_error_t, _split::_decayed_cref_t, exec::split_t>(),
+          exec::transform_arguments<STDEXEC::set_value_t, STDEXEC::__cref_t, exec::split_t>(),
+          exec::transform_arguments<STDEXEC::set_error_t, STDEXEC::__cref_t, exec::split_t>(),
           exec::keep_completion<STDEXEC::set_stopped_t>(),
           STDEXEC::completion_signatures<set_error_t(cudaError_t const &), set_stopped_t()>());
       }

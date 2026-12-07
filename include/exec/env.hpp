@@ -25,7 +25,6 @@ import stdexec;
 
 #include "../stdexec/__detail/__prologue.hpp"
 
-STDEXEC_PRAGMA_PUSH()
 STDEXEC_PRAGMA_IGNORE_EDG(1302)
 
 namespace experimental::execution
@@ -318,7 +317,5 @@ namespace STDEXEC
   struct __facade::__algorithm<exec::__write_attrs::__write_attrs_t> : exec::__write_attrs::__algo
   {};
 }  // namespace STDEXEC
-
-STDEXEC_PRAGMA_POP()
 
 #include "../stdexec/__detail/__epilogue.hpp"

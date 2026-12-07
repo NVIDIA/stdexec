@@ -118,8 +118,8 @@ namespace STDEXEC
       using __env_t     = env_of_t<_Receiver>;
       using __initial_t = __facade::__nth_child_of_t<_Sender, 0>;
       using __final_t   = __facade::__nth_child_of_t<_Sender, 1>;
-      using __env2_t    = decltype(__trnsfr::__mk_env2(__declval<__decay_t<__initial_t> const &>(),
-                                                    __declval<__decay_t<__env_t> const &>()));
+      using __env2_t    = decltype(__trnsfr::__mk_env2(__declval<__cref_t<__initial_t>>(),
+                                                    __declval<__cref_t<__env_t>>()));
       using __initial_rcvr_t =
         __facade::__receiver_t<__algo, __facade::__child<0>, __state, _Sender, _Receiver>;
       using __final_rcvr_t =
@@ -281,7 +281,7 @@ namespace STDEXEC
             __mexception<_WHAT_(_INVALID_ARGUMENT_TO_THE_FINALLY_ALGORITHM_),
                          _WHERE_(_IN_ALGORITHM_, __finally_t),
                          _WHY_(_THE_FINAL_SENDER_MUST_BE_A_SENDER_OF_VOID_),
-                         _WITH_SENDER_<__decay_t<typename _State::__final_t>>>());
+                         _WITH_SENDER_(__decay_t<typename _State::__final_t>)>());
         }
         else
         {

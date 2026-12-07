@@ -76,7 +76,7 @@ namespace nv::execution::_strm
     }
 
     template <class Sender, class Env>
-    using sched_t = decltype(_repeat_n::_sched_of(__declval<__decay_t<Sender> const &>(),
+    using sched_t = decltype(_repeat_n::_sched_of(__declval<__cref_t<Sender>>(),
                                                   __declval<Env const &>()));
 
     template <class Sender, class Receiver>
@@ -205,7 +205,7 @@ namespace nv::execution::_strm
           return __mexception<_WHAT_(_INVALID_ARGUMENT_),
                               _WHERE_(_IN_ALGORITHM_, exec::repeat_n_t),
                               _WHY_(exec::__repeat::_THE_INPUT_SENDER_MUST_BE_COPYABLE_),
-                              _WITH_SENDER_<child_t>>();
+                              _WITH_SENDER_(child_t)>();
         }
         else
         {
@@ -296,7 +296,7 @@ namespace nv::execution::_strm
             __mexception<_WHAT_(_INVALID_ARGUMENT_),
                          _WHERE_(_IN_ALGORITHM_, exec::repeat_n_t),
                          _WHY_(exec::_THE_INPUT_SENDER_MUST_HAVE_VOID_VALUE_COMPLETION_),
-                         _WITH_SENDER_<typename State::child_t>>());
+                         _WITH_SENDER_(typename State::child_t)>());
         }
         else
         {
