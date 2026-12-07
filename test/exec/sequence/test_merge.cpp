@@ -31,6 +31,7 @@
 #include "stdexec/__detail/__upon_error.hpp"
 #include <test_common/catch2.hpp>
 
+#include <array>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -262,4 +263,12 @@ namespace
     CHECK(count == 2);
   }
 
+  TEST_CASE("merge - a dependent child makes the merge dependent", "[sequence_senders][merge]")
+  {
+    // `read_env` needs an environment to know its completions, so, without
+    // one, the merge's item types are a dependent_sender_error, not a list.
+    auto dependent = ex::read_env(ex::get_stop_token);
+    auto merged    = exec::merge(exec::iterate(std::array{1, 2}), dependent);
+    STATIC_REQUIRE(ex::dependent_sender<decltype(merged)>);
+  }
 }  // namespace

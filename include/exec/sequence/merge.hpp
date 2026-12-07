@@ -163,9 +163,11 @@ namespace experimental::execution
       {
         return []<class... _ItemLists>(_ItemLists...)
         {
-          return STDEXEC::__mcall<
-            STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__qq<exec::item_types>>>,
-            _ItemLists...>();
+          // __mtry propagates an error instead of splicing it into the result
+          // as if it were a list.
+          return STDEXEC::__mcall<STDEXEC::__mtry<STDEXEC::__mconcat<
+                                    STDEXEC::__munique<STDEXEC::__qq<exec::item_types>>>>,
+                                  _ItemLists...>();
         };
       }
 

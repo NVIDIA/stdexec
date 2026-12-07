@@ -103,4 +103,21 @@ namespace
   }
 #endif
 
+  TEST_CASE("__mtry propagates the first error argument", "[detail][mtry]")
+  {
+    struct _FIRST_;
+    struct _SECOND_;
+    using first  = __mexception<_FIRST_>;
+    using second = __mexception<_SECOND_>;
+    using err1   = __mfind_error<first>;
+    using err2   = __mfind_error<second>;
+
+    using fn = __mtry<__q<__mlist>>;
+    static_assert(is_same_v<__mcall<fn, int, char>, __mlist<int, char>>);
+    static_assert(is_same_v<__mcall<fn>, __mlist<>>);
+    static_assert(is_same_v<__mcall<fn, int, first, second>, err1>);
+    static_assert(is_same_v<__mcall<fn, second, int, first>, err2>);
+    static_assert(__merror<__mcall<fn, int, first>>);
+  }
+
 }  // namespace

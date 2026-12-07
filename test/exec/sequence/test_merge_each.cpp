@@ -643,4 +643,11 @@ namespace
   }
 #endif
 
+  TEST_CASE("merge_each - a dependent nested sequence makes the merge_each dependent",
+            "[sequence_senders][merge_each]")
+  {
+    auto dependent = ex::read_env(ex::get_stop_token);
+    auto merged    = exec::merge_each(exec::iterate(std::array{dependent}));
+    STATIC_REQUIRE(ex::dependent_sender<decltype(merged)>);
+  }
 }  // namespace
