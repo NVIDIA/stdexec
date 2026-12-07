@@ -117,3 +117,39 @@ stdexec_add_build_failure_test(
 stdexec_add_build_failure_test(
   NAME test_repeat_n_fail SOURCE test_repeat_n_fail.cpp
   LIBRARIES stdexec)
+
+stdexec_add_build_failure_test(
+  NAME test_iterate_fail1 SOURCE sequence/test_iterate_fail1.cpp
+  LIBRARIES stdexec)
+
+# The exec headers do not build as modules yet, so these tests cannot produce
+# the diagnostics they expect there.
+if(NOT STDEXEC_BUILD_MODULES)
+  stdexec_add_build_failure_test(
+    NAME test_merge_fail1 SOURCE sequence/test_merge_fail1.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_merge_each_fail1 SOURCE sequence/test_merge_each_fail1.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_transform_each_fail1 SOURCE sequence/test_transform_each_fail1.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_ignore_all_values_fail1 SOURCE sequence/test_ignore_all_values_fail1.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_ignore_all_values_fail2 SOURCE sequence/test_ignore_all_values_fail2.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_transform_each_fail2 SOURCE sequence/test_transform_each_fail2.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_transform_each_fail3 SOURCE sequence/test_transform_each_fail3.cpp
+    LIBRARIES stdexec)
+endif()

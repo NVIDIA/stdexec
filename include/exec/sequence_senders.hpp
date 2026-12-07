@@ -234,6 +234,12 @@ namespace experimental::execution
     }
   };
 
+  template <class _Items>
+  inline constexpr bool __is_item_types_v = false;
+
+  template <class... _Senders>
+  inline constexpr bool __is_item_types_v<item_types<_Senders...>> = true;
+
   template <class _Tp>
   concept __has_item_typedef = requires { typename _Tp::item_types; };
 
@@ -682,16 +688,29 @@ namespace experimental::execution
     };
   }
 
+  struct _SEQUENCE_GET_ITEM_TYPES_MUST_RETURN_ITEM_TYPES_;
+
   template <class _Sequence, class... _Env>
   consteval auto __sequence_completion_signatures_of()
   {
     auto __item_types = get_item_types<_Sequence, _Env...>();
     STDEXEC_IF_OK(__item_types)
     {
-      return exec::concat_completion_signatures(
-        exec::__sequence_completion_signatures<_Sequence, _Env...>(),
-        __item_types.__transform(exec::__mk_item_transform<_Env...>(),
-                                 exec::concat_completion_signatures));
+      using __item_types_t = decltype(__item_types);
+      if constexpr (!__is_item_types_v<__item_types_t>)
+      {
+        return exec::__invalid_item_types<STDEXEC::_WHAT_(
+                                            _SEQUENCE_GET_ITEM_TYPES_MUST_RETURN_ITEM_TYPES_),
+                                          _WITH_SEQUENCE_<_Sequence>,
+                                          STDEXEC::_WITH_TYPE_<__item_types_t>>();
+      }
+      else
+      {
+        return exec::concat_completion_signatures(
+          exec::__sequence_completion_signatures<_Sequence, _Env...>(),
+          __item_types.__transform(exec::__mk_item_transform<_Env...>(),
+                                   exec::concat_completion_signatures));
+      }
     }
   }
 

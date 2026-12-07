@@ -172,10 +172,25 @@ namespace experimental::execution
       __mbool<__same_as<set_value_t, __signature_tag_t<_Signature>>>;
 
     // Storage for the non-set_value completions
+    template <class _Completions>
+    struct __result_variant
+    {
+      using __t = __mapply<__mremove_if<__q1<__is_set_value_signature_t>, __qq<__results_storage>>,
+                           _Completions>;
+    };
+
+    // An error is itself a variadic template specialization, so it must not be
+    // spliced into the storage as if it were a list of completions. It is
+    // reported by ignore_all_values_sender::get_completion_signatures.
+    template <class... _What>
+    struct __result_variant<__mexception<_What...>>
+    {
+      using __t = __results_storage<set_stopped_t()>;
+    };
+
     template <class _Sender, class _Env>
     using __result_variant_t =
-      __mapply<__mremove_if<__q1<__is_set_value_signature_t>, __qq<__results_storage>>,
-               __sequence_completion_signatures_of_t<_Sender, _Env>>;
+      __result_variant<__sequence_completion_signatures_of_t<_Sender, _Env>>::__t;
 
     template <class _Sender, class _Receiver>
     struct __state;
@@ -360,7 +375,25 @@ namespace experimental::execution
     template <class _Sender>
     struct ignore_all_values_sender
       : STDEXEC::__facade::__sender<ignore_all_values_t, STDEXEC::__, _Sender>
-    {};
+    {
+      // The operation's results storage is computed from the completions of
+      // the sequence's items, which the facade does not check. So check them
+      // first: an item whose completions cannot be computed is reported as the
+      // error of this sender.
+      template <class _Self, class... _Env>
+      static consteval auto get_completion_signatures()
+      {
+        [[maybe_unused]]
+        auto __with_items =
+          exec::__sequence_completion_signatures_of<__copy_cvref_t<_Self, _Sender>, _Env...>();
+        STDEXEC_IF_OK(__with_items)
+        {
+          using __sender_t = __facade::__sender<ignore_all_values_t, STDEXEC::__, _Sender>;
+          return __sender_t::template get_completion_signatures<__copy_cvref_t<_Self, __sender_t>,
+                                                                _Env...>();
+        }
+      }
+    };
 
     template <class _Sender>
     STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
