@@ -579,7 +579,7 @@ namespace STDEXEC
     //! receiver.
     template <class _BulkTag, class _Policy, class _Fn, class _Rcvr, class _Values>
     struct __bulk_state final
-      : __detail::__receiver_proxy_base<_Rcvr, bulk_item_receiver_proxy, true>
+      : __detail::__receiver_proxy_base<_Rcvr, bulk_item_receiver_proxy, false, true>
     {
       using __backend_t = typename __defer<__any_task_scheduler<>::__backend, _Rcvr>::__t;
 
@@ -819,7 +819,7 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(no_unique_address) _Alloc __alloc_;
     };
 
-    template <class _Env, class _Alloc, class _Sndr>
+    template <class _Env, size_t _StorageSize, size_t _StorageAlign, class _Alloc, class _Sndr>
     constexpr __opstate_handle __make_opstate(std::span<std::byte> __storage,
                                               _Alloc const &       __alloc,
                                               _Sndr                __sndr,
@@ -828,9 +828,10 @@ namespace STDEXEC
       using __inlined_state   = __opstate<_Sndr, _Env>;
       using __allocated_state = __alloc_opstate<_Alloc, _Sndr, _Env>;
 
-      if constexpr (sizeof(__inlined_state) <= STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE
-                    && alignof(__inlined_state) <= STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN)
+      if constexpr (sizeof(__inlined_state) <= _StorageSize
+                    && alignof(__inlined_state) <= _StorageAlign)
       {
+        STDEXEC_ASSERT(__storage.size() >= sizeof(__inlined_state));
         auto* __ptr = ::new (static_cast<void*>(__storage.data()))
           __inlined_state(std::move(__sndr), __rcvr);
         return {__ptr, __inlined_state::__start_, __inlined_state::__default_delete_};
@@ -869,10 +870,13 @@ namespace STDEXEC
       STDEXEC_TRY
       {
         _Alloc const & __alloc = *this;
-        auto           __state = __task::__make_opstate<_Env>(__storage,
-                                                    __alloc,
-                                                    static_cast<_Sndr&&>(__sndr),
-                                                    __rcvr_proxy);
+        auto           __state = __task::__make_opstate<_Env,
+                                                        STDEXEC_TASK_BULK_SCHEDULE_OPSTATE_SIZE,
+                                                        STDEXEC_TASK_BULK_SCHEDULE_OPSTATE_ALIGN>(
+          __storage,
+          __alloc,
+          static_cast<_Sndr&&>(__sndr),
+          __rcvr_proxy);
         __state.start();
       }
       STDEXEC_CATCH_ALL
@@ -887,10 +891,12 @@ namespace STDEXEC
                                   std::span<std::byte> __storage) -> __task::__opstate_handle
     {
       _Alloc const & __alloc = *this;
-      return __task::__make_opstate<_Env>(__storage,
-                                          __alloc,
-                                          STDEXEC::schedule(__sch_),
-                                          __rcvr_proxy);
+      return __task::__make_opstate<_Env,
+                                    STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE,
+                                    STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN>(__storage,
+                                                                         __alloc,
+                                                                         STDEXEC::schedule(__sch_),
+                                                                         __rcvr_proxy);
     }
 
    public:
@@ -964,11 +970,11 @@ namespace STDEXEC
     // Implementation of the get_start_scheduler_t query for
     // __receiver_proxy_base and __proxy_env from
     // __parallel_scheduler_backend.hpp.
-    template <class _Rcvr, class _Proxy, bool _Infallible>
-    constexpr void
-    __receiver_proxy_base<_Rcvr, _Proxy, _Infallible>::__query(get_start_scheduler_t,
-                                                               __type_index __value_type,
-                                                               void*        __dest) const noexcept
+    template <class _Rcvr, class _Proxy, bool _Infallible, bool _Unstoppable>
+    constexpr void __receiver_proxy_base<_Rcvr, _Proxy, _Infallible, _Unstoppable>::__query(
+      get_start_scheduler_t,
+      __type_index __value_type,
+      void*        __dest) const noexcept
     {
       // dependent on _Rcvr so that task_scheduler is not instantiated until used
       using __task_sched_t = typename __task::__defer<task_scheduler, _Rcvr>::__t;
