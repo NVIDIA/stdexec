@@ -44,6 +44,7 @@ import stdexec;
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>
+#    include <cstdint>
 
 #    include <exception>
 #    include <span>
@@ -95,8 +96,51 @@ namespace STDEXEC
     template <class _BulkTag, class _Policy, class _Fn, class _Rcvr, class _Values>
     struct __bulk_receiver;
 
-    template <class _Alloc, class _Sndr, class _Env>
-    class __opstate;
+    class __opstate_handle
+    {
+      using __start_fn_t_  = void (*)(void*) noexcept;
+      using __delete_fn_t_ = void (*)(void*) noexcept;
+
+     public:
+      constexpr __opstate_handle(void*          __ptr,
+                                 __start_fn_t_  __start,
+                                 __delete_fn_t_ __delete) noexcept
+        : __ptr_(__ptr)
+        , __start_(__start)
+        , __delete_(__delete)
+      {}
+
+      __opstate_handle(__opstate_handle const &) = delete;
+
+      __opstate_handle& operator=(__opstate_handle const &) = delete;
+
+      constexpr void start() & noexcept
+      {
+        STDEXEC_ASSERT(__ptr_ && __start_ && __delete_);
+        auto __ptr   = std::exchange(__ptr_, nullptr);
+        auto __start = std::exchange(__start_, nullptr);
+        __delete_    = nullptr;
+        __start(__ptr);
+      }
+
+      constexpr void destroy() & noexcept
+      {
+        if (__ptr_ == nullptr)
+        {
+          return;
+        }
+        STDEXEC_ASSERT(__ptr_ && __start_ && __delete_);
+        auto __ptr    = std::exchange(__ptr_, nullptr);
+        __start_      = nullptr;
+        auto __delete = std::exchange(__delete_, nullptr);
+        __delete(__ptr);
+      }
+
+     private:
+      void*          __ptr_;
+      __start_fn_t_  __start_;
+      __delete_fn_t_ __delete_;
+    };
 
     template <class _Base>
     struct __itask_scheduler_backend;
@@ -120,6 +164,13 @@ namespace STDEXEC
         -> forward_progress_guarantee
       {
         return get_forward_progress_guarantee(__any::__value(*this));
+      }
+
+      [[nodiscard]]
+      virtual constexpr auto __connect(parallel_scheduler_replacement::receiver_proxy& __rcvr_proxy,
+                                       std::span<std::byte> __storage) -> __opstate_handle
+      {
+        return __any::__value(*this).__connect(__rcvr_proxy, __storage);
       }
       // NOLINTEND(modernize-use-override)
     };
@@ -264,20 +315,7 @@ namespace STDEXEC
             std::move(__sch),
             STDEXEC::__rebind_allocator<_Sch>(__alloc)},
           STDEXEC::__rebind_allocator<__backend_for<_Sch, _Alloc>>(__alloc))
-    {
-      using __opstate_t = __task::__opstate<_Alloc, schedule_result_t<_Sch>, __task::__env_t<true>>;
-      static_assert(sizeof(__opstate_t) <= STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE,
-                    "The operation state for scheduling a task on the provided scheduler is too "
-                    "large to fit in the preallocated storage of task_scheduler. Either reduce the "
-                    "size of the operation state by using a different scheduler or increasing the "
-                    "STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE macro.");
-      static_assert(alignof(__opstate_t) <= STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN,
-                    "The operation state for scheduling a task on the provided scheduler has an "
-                    "alignment requirement that exceeds the preallocated storage alignment of "
-                    "task_scheduler. Either reduce the alignment requirement of the operation "
-                    "state by using a different scheduler or increasing the "
-                    "STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN macro.");
-    }
+    {}
 
     [[nodiscard]]
     constexpr auto schedule() const noexcept -> __task::__sender_<type>;
@@ -326,21 +364,34 @@ namespace STDEXEC
      public:
       using operation_state_concept = operation_state_tag;
 
-      constexpr explicit __any_opstate(__backend_t __backend, _Rcvr __rcvr) noexcept
+      constexpr explicit __any_opstate(__backend_t& __backend, _Rcvr __rcvr)
         : __rcvr_proxy_(std::move(__rcvr))
-        , __backend_(std::move(__backend))
+        , __handle_(__backend.__connect(__rcvr_proxy_, std::span{__storage_}))
       {}
+
+      __any_opstate(__any_opstate&&) = delete;
+
+      constexpr ~__any_opstate()
+      {
+        __handle_.destroy();
+      }
 
       constexpr void start() noexcept
       {
-        __backend_.schedule(__rcvr_proxy_, std::span{__storage_});
+        if (__rcvr_proxy_.__register_stop_callback())
+        {
+          __handle_.destroy();
+          __rcvr_proxy_.set_stopped();
+          return;
+        }
+        __handle_.start();
       }
 
      private:
       __detail::__receiver_proxy<_Rcvr, true> __rcvr_proxy_;
-      __backend_t                             __backend_;
       alignas(STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN) std::byte
         __storage_[STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE];
+      __opstate_handle __handle_;
     };
 
     //! @brief A type-erased sender returned by task_scheduler::schedule().
@@ -355,10 +406,9 @@ namespace STDEXEC
 
       template <class _Rcvr>
       [[nodiscard]]
-      constexpr auto connect(_Rcvr __rcvr) const noexcept -> __any_opstate<_Rcvr>
+      constexpr auto connect(_Rcvr __rcvr) && -> __any_opstate<_Rcvr>
       {
-        return __any_opstate<_Rcvr>(get_completion_scheduler<set_value_t>(__attrs_).__backend_,
-                                    std::move(__rcvr));
+        return __any_opstate<_Rcvr>(__attrs_.__sched_.__backend_, std::move(__rcvr));
       }
 
       template <class _Self, class _Env>
@@ -710,78 +760,92 @@ namespace STDEXEC
     };
 
     ////////////////////////////////////////////////////////////////////////////
-    // __emplace_into
-    template <class _Ty, class _Alloc, class... _Args>
-    constexpr auto
-    __emplace_into(std::span<std::byte> __storage, _Alloc const & __alloc, _Args&&... __args)
-      -> _Ty&
-    {
-      auto __alloc_copy = STDEXEC::__rebind_allocator<_Ty>(__alloc);
-      using __traits_t  = std::allocator_traits<decltype(__alloc_copy)>;
-
-      bool const    __in_situ = __storage.size() >= sizeof(_Ty);
-      auto*         __ptr     = __in_situ ? reinterpret_cast<_Ty*>(__storage.data())
-                                          : __traits_t::allocate(__alloc_copy, 1);
-      __scope_guard __guard{
-        [&]() noexcept { __in_situ ? void() : __traits_t::deallocate(__alloc_copy, __ptr, 1); }};
-      __traits_t::construct(__alloc_copy, __ptr, static_cast<_Args&&>(__args)...);
-      __guard.__dismiss();
-      return *std::launder(__ptr);
-    }
-
-    ////////////////////////////////////////////////////////////////////////////
     // __opstate
-    template <class _Alloc, class _Sndr, class _Env>
-    class __opstate : _Alloc
+    template <class _Sndr, class _Env>
+    class __opstate
     {
+     private:
+      using __delete_fn_t     = void(void*) noexcept;
+      using __receiver_t      = __detail::__proxy_receiver<receiver_proxy, _Env>;
+      using __child_opstate_t = connect_result_t<_Sndr, __receiver_t>;
      public:
-      using __rcvr_proxy_t = receiver_proxy;
-      using __receiver_t   = __detail::__proxy_receiver<__rcvr_proxy_t, _Env>;
-
-      constexpr explicit __opstate(_Alloc          __alloc,
-                                   _Sndr           __sndr,
-                                   __rcvr_proxy_t& __rcvr,
-                                   bool            __in_situ)
-        : _Alloc(std::move(__alloc))
-        , __opstate_(STDEXEC::connect(std::move(__sndr),
-                                      __receiver_t{__rcvr, this, __destroy_pfn_[__in_situ]}))
+      constexpr explicit __opstate(_Sndr __sndr, receiver_proxy& __rcvr, __delete_fn_t __delete)
+        : __child_op_(STDEXEC::connect(std::move(__sndr), __receiver_t{__rcvr, this, __delete}))
       {}
 
-      __opstate(__opstate&&) = delete;
+      constexpr explicit __opstate(_Sndr __sndr, receiver_proxy& __rcvr)
+        : __opstate(std::move(__sndr), __rcvr, __default_delete_)
+      {}
 
-      constexpr void start() noexcept
+      __opstate(__opstate const &) = delete;
+
+      static constexpr void __start_(void* __ptr) noexcept
       {
-        STDEXEC::start(__opstate_);
+        STDEXEC::start(static_cast<__opstate*>(__ptr)->__child_op_);
       }
 
-      [[nodiscard]]
-      constexpr auto query(get_allocator_t) const noexcept -> _Alloc const &
+      static constexpr void __default_delete_(void* __ptr) noexcept
       {
-        return *this;
+        std::destroy_at(static_cast<__opstate*>(__ptr));
       }
 
      private:
-      template <bool _InSitu>
+      __child_opstate_t __child_op_;
+    };
+
+    template <class _Alloc, class _Sndr, class _Env>
+    class __alloc_opstate : public __opstate<_Sndr, _Env>
+    {
+     private:
+      using __base = __opstate<_Sndr, _Env>;
+
+     public:
+      constexpr explicit __alloc_opstate(_Alloc __alloc, _Sndr __sndr, receiver_proxy& __rcvr)
+        : __base(std::move(__sndr), __rcvr, __delete_)
+        , __alloc_(std::move(__alloc))
+      {}
+
       static constexpr void __delete_(void* __ptr) noexcept
       {
-        using __traits_t    = std::allocator_traits<_Alloc>::template rebind_traits<__opstate>;
-        auto* __opstate_ptr = static_cast<__opstate*>(__ptr);
-        auto  __alloc_copy  = STDEXEC::__rebind_allocator<__opstate>(get_allocator(*__opstate_ptr));
+        using __traits_t   = std::allocator_traits<_Alloc>::template rebind_traits<__alloc_opstate>;
+        auto* __self       = static_cast<__alloc_opstate*>(__ptr);
+        auto  __alloc_copy = STDEXEC::__rebind_allocator<__alloc_opstate>(__self->__alloc_);
 
-        __traits_t::destroy(__alloc_copy, __opstate_ptr);
-        if constexpr (!_InSitu)
-        {
-          __traits_t::deallocate(__alloc_copy, __opstate_ptr, 1);
-        }
+        __traits_t::destroy(__alloc_copy, __self);
+        __traits_t::deallocate(__alloc_copy, __self, 1);
       }
 
-      using __destroy_fn_t = void(void*) noexcept;
-      static constexpr __destroy_fn_t* __destroy_pfn_[2]{__delete_<false>, __delete_<true>};
-
-      using __proxy_rcvr_t    = __detail::__proxy_receiver<__rcvr_proxy_t, _Env>;
-      using __child_opstate_t = connect_result_t<_Sndr, __proxy_rcvr_t>;
-      __child_opstate_t __opstate_;
+     private:
+      STDEXEC_ATTRIBUTE(no_unique_address) _Alloc __alloc_;
     };
+
+    template <class _Env, class _Alloc, class _Sndr>
+    constexpr __opstate_handle __make_opstate(std::span<std::byte> __storage,
+                                              _Alloc const &       __alloc,
+                                              _Sndr                __sndr,
+                                              receiver_proxy&      __rcvr)
+    {
+      using __inlined_state   = __opstate<_Sndr, _Env>;
+      using __allocated_state = __alloc_opstate<_Alloc, _Sndr, _Env>;
+
+      if constexpr (sizeof(__inlined_state) <= STDEXEC_TASK_SCHEDULE_OPSTATE_SIZE
+                    && alignof(__inlined_state) <= STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN)
+      {
+        auto* __ptr = ::new (static_cast<void*>(__storage.data()))
+          __inlined_state(std::move(__sndr), __rcvr);
+        return {__ptr, __inlined_state::__start_, __inlined_state::__default_delete_};
+      }
+      else
+      {
+        auto __alloc_copy = STDEXEC::__rebind_allocator<__allocated_state>(__alloc);
+        using __traits_t = std::allocator_traits<_Alloc>::template rebind_traits<__allocated_state>;
+        auto*         __ptr = __traits_t::allocate(__alloc_copy, 1);
+        __scope_guard __guard{[&]() noexcept { __traits_t::deallocate(__alloc_copy, __ptr, 1); }};
+        __traits_t::construct(__alloc_copy, __ptr, __alloc, std::move(__sndr), __rcvr);
+        __guard.__dismiss();
+        return {__ptr, __allocated_state::__start_, __allocated_state::__delete_};
+      }
+    }
   }  // namespace __task
 
   template <class _Dep>
@@ -798,34 +862,35 @@ namespace STDEXEC
     template <class _RcvrProxy, class _Env>
     friend struct __detail::__proxy_receiver;
 
-    template <class _Env, bool _Infallible = false, class _RcvrProxy, class _Sndr>
+    template <class _Env, class _RcvrProxy, class _Sndr>
     constexpr void
     __schedule(_RcvrProxy& __rcvr_proxy, _Sndr&& __sndr, std::span<std::byte> __storage) noexcept
     {
       STDEXEC_TRY
       {
-        using __opstate_t        = __task::__opstate<_Alloc, _Sndr, _Env>;
-        bool const     __in_situ = __storage.size() >= sizeof(__opstate_t);
-        _Alloc const & __alloc   = *this;
-        auto&          __opstate = __task::__emplace_into<__opstate_t>(__storage,
-                                                              __alloc,
-                                                              __alloc,
-                                                              static_cast<_Sndr&&>(__sndr),
-                                                              __rcvr_proxy,
-                                                              __in_situ);
-        STDEXEC::start(__opstate);
+        _Alloc const & __alloc = *this;
+        auto           __state = __task::__make_opstate<_Env>(__storage,
+                                                    __alloc,
+                                                    static_cast<_Sndr&&>(__sndr),
+                                                    __rcvr_proxy);
+        __state.start();
       }
       STDEXEC_CATCH_ALL
       {
-        if constexpr (_Infallible)
-        {
-          __std::unreachable();
-        }
-        else
-        {
-          __rcvr_proxy.set_error(std::current_exception());
-        }
+        __rcvr_proxy.set_error(std::current_exception());
       }
+    }
+
+    template <class _Env>
+    [[nodiscard]]
+    constexpr auto __connect_with(parallel_scheduler_replacement::receiver_proxy& __rcvr_proxy,
+                                  std::span<std::byte> __storage) -> __task::__opstate_handle
+    {
+      _Alloc const & __alloc = *this;
+      return __task::__make_opstate<_Env>(__storage,
+                                          __alloc,
+                                          STDEXEC::schedule(__sch_),
+                                          __rcvr_proxy);
     }
 
    public:
@@ -834,8 +899,9 @@ namespace STDEXEC
       , __sch_(std::move(__sch))
     {}
 
-    constexpr void schedule(parallel_scheduler_replacement::receiver_proxy& __rcvr_proxy,
-                            std::span<std::byte>                            __storage) noexcept
+    [[nodiscard]]
+    constexpr auto __connect(parallel_scheduler_replacement::receiver_proxy& __rcvr_proxy,
+                             std::span<std::byte> __storage) -> __task::__opstate_handle
     {
       // Check whether the receiver's stop token is unstoppable. If so, we can
       // connect the schedule sender with a receiver that doesn't propagate stop
@@ -844,14 +910,16 @@ namespace STDEXEC
       bool const __unstoppable = (!__token.has_value() || !(*__token).stop_possible());
       if (__unstoppable)
       {
-        __schedule<__task::__env_t<true>, true>(__rcvr_proxy, STDEXEC::schedule(__sch_), __storage);
+        return __connect_with<__task::__env_t<true>>(__rcvr_proxy, __storage);
       }
-      else
-      {
-        __schedule<__task::__env_t<false>, true>(__rcvr_proxy,
-                                                 STDEXEC::schedule(__sch_),
-                                                 __storage);
-      }
+      return __connect_with<__task::__env_t<false>>(__rcvr_proxy, __storage);
+    }
+
+    constexpr void
+    schedule(parallel_scheduler_replacement::receiver_proxy&, std::span<std::byte>) noexcept
+    {
+      // task_scheduler connects its schedule sender eagerly via __connect.
+      __std::unreachable();
     }
 
     constexpr void
