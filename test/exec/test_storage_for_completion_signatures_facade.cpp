@@ -64,8 +64,13 @@ namespace
 
       void start() & noexcept
       {
+        // std::make_exception_ptr aborts when exceptions are disabled
         if constexpr (Error)
+#if STDEXEC_NO_STDCPP_EXCEPTIONS()
+          ex::set_error(std::move(rcvr_), std::exception_ptr());
+#else
           ex::set_error(std::move(rcvr_), std::make_exception_ptr(42));
+#endif
         else
           ex::set_value(std::move(rcvr_), *value_);
       }

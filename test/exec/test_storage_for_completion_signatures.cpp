@@ -454,7 +454,12 @@ namespace
       };
 
       std::optional<storage_type> storage(std::in_place);
+      // std::make_exception_ptr aborts when exceptions are disabled
+#if STDEXEC_NO_STDCPP_EXCEPTIONS()
+      storage->arrive(ex::set_error, std::exception_ptr());
+#else
       storage->arrive(ex::set_error, std::make_exception_ptr(std::logic_error("TEST")));
+#endif
       std::exception_ptr error;
       CHECK(std::move(*storage).complete(receiver{&storage, &error}));
       CHECK(!storage);

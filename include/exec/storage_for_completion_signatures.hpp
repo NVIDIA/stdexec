@@ -64,9 +64,12 @@ namespace experimental::execution
 
       template <class Storage>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto variant(Storage&& storage) noexcept -> decltype(auto)
+      static constexpr auto variant(Storage&& storage) noexcept -> auto&&
       {
-        return (static_cast<Storage&&>(storage).storage_);
+        // Not decltype(auto) with a parenthesized operand: storage_ is named by a
+        // using-declaration, and for such a member of an rvalue MSVC deduces an lvalue
+        // reference, to which the xvalue then cannot bind.
+        return static_cast<Storage&&>(storage).storage_;
       }
     };
 
