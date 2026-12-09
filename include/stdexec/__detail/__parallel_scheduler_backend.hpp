@@ -32,7 +32,6 @@ import stdexec;
 #  include "../stop_token.hpp"  // IWYU pragma: keep for get_stop_token_t
 #  include "__any.hpp"
 #  include "__any_allocator.hpp"
-#  include "__inline_scheduler.hpp"
 #  include "__optional.hpp"
 #  include "__queries.hpp"
 #  include "__schedulers.hpp"
@@ -278,10 +277,6 @@ namespace STDEXEC
         {
           __query(get_allocator, __value, __dest);
         }
-        else if (__query_id == __mtypeid<get_start_scheduler_t>)
-        {
-          __query(get_start_scheduler, __value, __dest);
-        }
       }
 
      private:
@@ -339,9 +334,6 @@ namespace STDEXEC
         }
       }
 
-      // Defined in __task_scheduler.hpp
-      constexpr void __query(get_start_scheduler_t, __type_index, void*) const noexcept;
-
      public:
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       _Rcvr __rcvr_;
@@ -378,15 +370,6 @@ namespace STDEXEC
       {
         auto __token = __rcvr_.template try_query<inplace_stop_token>(get_stop_token);
         return __token ? *__token : inplace_stop_token{};
-      }
-
-      // A template because task_scheduler is not a complete type yet.
-      template <class _TaskScheduler = task_scheduler>
-      [[nodiscard]]
-      auto query(get_start_scheduler_t) const noexcept -> _TaskScheduler
-      {
-        auto __sched = __rcvr_.template try_query<_TaskScheduler>(get_start_scheduler);
-        return __sched ? *__sched : _TaskScheduler(inline_scheduler{});
       }
 
       parallel_scheduler_replacement::receiver_proxy& __rcvr_;

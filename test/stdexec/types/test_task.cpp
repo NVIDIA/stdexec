@@ -1134,6 +1134,17 @@ namespace
     ex::sync_wait(scope.join());
   }
 
+  TEST_CASE("repro for NVIDIA/stdexec#2615 no stack overflow", "[types][task]")
+  {
+    size_t sum = 0;
+    auto   t   = [&]() -> ex::task<>
+    {
+      co_await ex::bulk(ex::just(), ex::par, 5, [&](size_t i) { sum += i; });
+    };
+    ex::sync_wait(t() | ex::write_env(ex::prop{ex::get_start_scheduler, ex::inline_scheduler{}}));
+    CHECK(sum == 10);
+  }
+
   // TODO: add tests for stop token support in task
 
 }  // anonymous namespace
