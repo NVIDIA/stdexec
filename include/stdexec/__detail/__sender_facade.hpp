@@ -1068,7 +1068,11 @@ namespace STDEXEC
     // get_completion_signatures, so an ill-typed nested sender fails the walk the same way
     // it would fail any other algorithm: by throwing, or by returning the error.
 
-    // The sender of the child or nested operation keyed by _Key
+    // The sender of the child or nested operation keyed by _Key. A child's is
+    // the child. For a key of its own, the algorithm says what the sender is
+    // with a hook, __nested_sender(key, sndr, env...). It is used for its type,
+    // and by the attributes for its own attributes. (A nested sender that is
+    // created at run time is returned as an __mtype.)
     template <class _Algo, class _Sender, class _Key, class... _Env>
     struct __nested_sender_of
     {
@@ -1523,14 +1527,42 @@ namespace STDEXEC
     using __customized_algo_t = __customized_algo<_Sender, _Env...>::__t;
 
     // Asks the attributes of the child or nested operation keyed by _Key a
-    // query and returns the answer. The attributes are those of its sender, as
-    // its domain customizes it if that is a re-tagging, unless the algorithm
-    // says otherwise with a __nested_attrs hook. The query is called as
+    // query and returns the answer. The query is called as
     // __query(attrs, __env_for(_Key(), __sndr, __env)...).
     //
     // (The attributes are not returned because they can refer to the nested
     // sender, which can be a temporary: it and the attributes live until the
     // end of the call.)
+    //
+    // A child's attributes are those of the child, as its domain customizes it
+    // if that is a re-tagging.
+    template <class _Algo, class _Query, std::size_t _Idx, class _Sender, class... _Env>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __query_nested_attrs_of(_Query         __query,
+                                           __child<_Idx>  __key,
+                                           _Sender const &__sndr,
+                                           _Env const &...__env) noexcept
+    {
+      using __child_t = __nth_child_of_t<_Sender const &, _Idx>;
+      using __algo2_t =
+        __customized_algo_t<__child_t,
+                            __facade::__env_t<_Algo, __child<_Idx>, _Sender, _Env const &>...>;
+      if constexpr (!__same_as<__algo2_t, void>)
+      {
+        using __base_t = __facade_sender_t<__child_t>;
+        return __query(__attrs<__algo2_t, __base_t>{__facade::__get_child<_Idx>(__sndr)},
+                       _Algo::__env_for(__key, __sndr, __env)...);
+      }
+      else
+      {
+        return __query(STDEXEC::get_env(__facade::__get_child<_Idx>(__sndr)),
+                       _Algo::__env_for(__key, __sndr, __env)...);
+      }
+    }
+
+    // A nested operation's attributes are those of the sender that the
+    // algorithm's __nested_sender hook returns, unless the algorithm says
+    // otherwise with a __nested_attrs hook.
     template <class _Algo, class _Query, class _Key, class _Sender, class... _Env>
     STDEXEC_ATTRIBUTE(always_inline, host, device)
     constexpr auto __query_nested_attrs_of(_Query         __query,
@@ -1545,30 +1577,8 @@ namespace STDEXEC
       }
       else
       {
-        using __nested_t = decltype(_Algo::__nested_sender(__key, __sndr, __env...));
-        if constexpr (sizeof...(_Env) == 1 && __same_as<__nested_t, __nested_t &>)
-        {
-          using __algo2_t =
-            __customized_algo_t<__nested_t,
-                                __facade::__env_t<_Algo, _Key, _Sender, _Env const &>...>;
-          if constexpr (!__same_as<__algo2_t, void>)
-          {
-            using __base_t = __facade_sender_t<__nested_t>;
-            return __query(
-              __attrs<__algo2_t, __base_t>{_Algo::__nested_sender(__key, __sndr, __env...)},
-              _Algo::__env_for(__key, __sndr, __env)...);
-          }
-          else
-          {
-            return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
-                           _Algo::__env_for(__key, __sndr, __env)...);
-          }
-        }
-        else
-        {
-          return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
-                         _Algo::__env_for(__key, __sndr, __env)...);
-        }
+        return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
+                       _Algo::__env_for(__key, __sndr, __env)...);
       }
     }
 
@@ -2344,18 +2354,6 @@ namespace STDEXEC
       static constexpr auto __get_env(_Key, _State const &__state) noexcept -> decltype(auto)
       {
         return STDEXEC::get_env(__state.__rcvr_);
-      }
-
-      // The sender of the child or nested operation keyed by _Key. It is used for its type,
-      // and by the attributes for its own attributes. (A nested sender that is created at
-      // run time is returned as an __mtype.)
-      template <std::size_t _Idx, class _Sender, class... _Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __nested_sender(__child<_Idx>,
-                                            _Sender const &__sndr,
-                                            _Env const &...) noexcept -> auto const &
-      {
-        return __facade::__get_child<_Idx>(__sndr);
       }
 
       // The sender whose attributes answer forwarding queries that are not completion

@@ -167,8 +167,6 @@ namespace experimental::execution
         return {};
       }
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class _Receiver>
       static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
         noexcept(__state<_Sender, _Receiver>::__nothrow_v) -> __state<_Sender, _Receiver>

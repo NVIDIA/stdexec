@@ -246,8 +246,6 @@ namespace STDEXEC
                                __hide_scheduler{STDEXEC::get_env(__state.__rcvr_)});
       }
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __nested_attrs(__sched_op,

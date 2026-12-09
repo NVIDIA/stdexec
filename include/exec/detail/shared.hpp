@@ -842,8 +842,6 @@ namespace experimental::execution::__shared
     template <class _Sender>
     using __handle_t = __decay_t<__facade::__data_of_t<_Sender>>;
 
-    using __facade::__defaults::__nested_sender;
-
     template <class _Sender, class... _Env>
     STDEXEC_ATTRIBUTE(always_inline)
     static constexpr auto __nested_sender(__shared_op,
@@ -984,10 +982,8 @@ namespace experimental::execution::__shared
     template <class _Sender>
     using __data_env_t = __decay_t<__facade::__data_of_t<_Sender>>;
 
-    // (The algorithm's overload for __shared_op is not brought in: an overload of a
-    // function template with another return type does not hide it.)
-    using __facade::__defaults::__nested_sender;
-
+    // (These hide the algorithm's overloads: an overload of a function template
+    // with another return type would not hide the one for __shared_op.)
     template <class _Sender, class... _Env>
     STDEXEC_ATTRIBUTE(always_inline)
     static constexpr auto __nested_sender(__shared_op, _Sender const &, _Env const &...) noexcept

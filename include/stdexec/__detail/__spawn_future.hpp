@@ -696,8 +696,6 @@ namespace STDEXEC
       template <class _Sender>
       using __spawn_future_state_t = __decay_t<__facade::__data_of_t<_Sender>>::element_type;
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline)
       static constexpr auto __nested_sender(__spawned, _Sender const &, _Env const &...) noexcept

@@ -174,8 +174,6 @@ namespace STDEXEC
       template <class _Sender>
       static constexpr bool __depends_on_env = true;
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline)
       static constexpr auto __nested_sender(__joined, _Sender const &, _Env const &...) noexcept

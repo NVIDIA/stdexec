@@ -311,8 +311,6 @@ namespace STDEXEC
         return {};
       }
 
-      using __facade::__defaults::__nested_sender;
-
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver>
       using __state_type = __state<_LetTag, _Sender, _Receiver>;

@@ -221,8 +221,6 @@ namespace experimental::execution
       // (The operation subscribes to the sequence, which the facade cannot connect.)
       static constexpr bool __connects_children = false;
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline)
       static constexpr auto __nested_sender(__subscription,

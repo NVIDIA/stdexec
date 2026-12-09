@@ -598,8 +598,6 @@ namespace experimental::execution
         return {};
       }
 
-      using __facade::__defaults::__nested_sender;
-
       template <class Sender, class Receiver>
       static auto __get_state(Sender&& sndr, Receiver rcvr)
         noexcept(_bulk_state<Sender, Receiver>::nothrow_v) -> _bulk_state<Sender, Receiver>
