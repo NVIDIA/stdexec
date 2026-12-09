@@ -43,7 +43,8 @@ def profile(kind, cxx, std, inc):
         "clang": (clang, CPU_TUS, [cxx, "--version"]),
         "msvc": (msvc, CPU_TUS, [cxx]),  # cl prints its banner to stderr
         "nvcc": (nvcc, CPU_TUS + CUDA_TUS, [cxx, "--version"]),
-        "nvc++": (nvcxx, CPU_TUS + CUDA_TUS, [cxx, "--version"]),
+        # nvc++ has no coroutine support, so exec::task cannot be compiled.
+        "nvc++": (nvcxx, [t for t in CPU_TUS if t != "task"] + CUDA_TUS, [cxx, "--version"]),
     }[kind]
 
 

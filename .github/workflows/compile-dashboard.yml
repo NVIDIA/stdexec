@@ -44,12 +44,13 @@ jobs:
       matrix:
         include:
           # Same images as the CI jobs. Compile-only: no GPU is needed for nvcc or nvc++.
-          - { compiler: clang, tag: llvm22-cuda13.2, cxx: clang++, std: "20" }
-          - { compiler: gcc,   tag: gcc15-cuda13.5,  cxx: g++,     std: "20" }
-          - { compiler: nvcc,  tag: gcc15-cuda13.5,  cxx: nvcc,    std: "20" }
-          - { compiler: nvc++, tag: nvhpc26.9,       cxx: nvc++,   std: "20" }
+          # (The llvm22 image is only published under `latest`, as in ci.cpu.yml.)
+          - { compiler: clang, image: "latest-cpp-llvm22-cuda13.2", cxx: clang++, std: "20" }
+          - { compiler: gcc,   image: "26.12-cpp-gcc15-cuda13.5",   cxx: g++,     std: "20" }
+          - { compiler: nvcc,  image: "26.12-cpp-gcc15-cuda13.5",   cxx: nvcc,    std: "20" }
+          - { compiler: nvc++, image: "26.12-cpp-nvhpc26.9",        cxx: nvc++,   std: "20" }
     container:
-      image: rapidsai/devcontainers:26.12-cpp-${{ matrix.tag }}
+      image: rapidsai/devcontainers:${{ matrix.image }}
       options: -u root
     defaults:
       run:
@@ -159,6 +160,8 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dashboard .nojekyll
+          # Re-running a job for the same commits produces identical data.
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
           git commit -m "Compile-cost dashboard: $([ "$BACKFILL_DAYS" = 0 ] && echo "${GITHUB_SHA::10} ($(date -u +%F))" || echo "backfill $BACKFILL_DAYS days")"
           # Retry once if something else pushed to gh-pages in the meantime.
           git push origin HEAD:gh-pages || { git pull --rebase origin gh-pages && git push origin HEAD:gh-pages; }
