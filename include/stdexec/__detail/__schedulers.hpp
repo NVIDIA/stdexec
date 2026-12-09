@@ -652,6 +652,13 @@ namespace STDEXEC
     }
   }
 
+  namespace __facade
+  {
+
+    template <class _Attrs, class _Tag, class... _Env>
+    struct __sched_place_of;
+  }  // namespace __facade
+
   //! This environment is for when one sender is started from the completion of
   //! another sender. In that case, the completion scheduler/domain for the
   //! first sender should be used as the scheduler/domain for the second sender.
@@ -672,6 +679,33 @@ namespace STDEXEC
   struct __mk_secondary_env_t
   {
    private:
+    template <class _Tag, class... _Tags>
+    struct __first
+    {
+      using __t = _Tag;
+    };
+
+    // Do all of the completions _Tags... of a sender with the attributes _Attrs get their
+    // completion scheduler from the same place, in the environment _Env? Then they all get
+    // the same scheduler, so the scheduler that the secondary sender is started on is known
+    // even though there is more than one kind of completion that starts it.
+    template <class _Attrs, class _Env, class... _Tags>
+    static consteval auto __same_sched_place() noexcept -> bool
+    {
+      if constexpr (sizeof...(_Tags) == 0)
+      {
+        return false;
+      }
+      else
+      {
+        using __place_t =
+          typename __facade::__sched_place_of<_Attrs, typename __first<_Tags...>::__t, _Env>::__t;
+        return !__same_as<__place_t, void>
+            && (__same_as<__place_t, typename __facade::__sched_place_of<_Attrs, _Tags, _Env>::__t>
+                && ...);
+      }
+    }
+
     template <class... _SetTags2>
     struct __impl
     {
@@ -680,17 +714,24 @@ namespace STDEXEC
       {
         using __domain_t =
           __detail::__make_domain_t<__completion_domain_of_t<_SetTags2, _Sender, _Env>...>;
-        // We can only know the scheduler that the secondary sender is started
-        // on if there is exactly one kind of completion that starts the
-        // secondary sender.
-        STDEXEC_CONSTEXPR_LOCAL bool __has_completion_scheduler =
+        // We can know the scheduler that the secondary sender is started on if there is
+        // exactly one kind of completion that starts the secondary sender, or if there are
+        // several kinds of completions and they all get their scheduler from the same place.
+        STDEXEC_CONSTEXPR_LOCAL bool __one_completion_scheduler =
           sizeof...(_SetTags2) == 1
           && (__has_completion_scheduler_for<_SetTags2, _Sender, _Env> || ...);
+        STDEXEC_CONSTEXPR_LOCAL bool __shared_completion_scheduler =
+          sizeof...(_SetTags2) > 1
+          && __same_sched_place<__decay_t<env_of_t<_Sender>>,
+                                __fwd_env_t<_Env const &>,
+                                _SetTags2...>();
+        STDEXEC_CONSTEXPR_LOCAL bool __has_completion_scheduler = __one_completion_scheduler
+                                                               || __shared_completion_scheduler;
 
         if constexpr (__has_completion_scheduler)
         {
-          auto __sch = (get_completion_scheduler<_SetTags2>(get_env(__sndr), __fwd_env(__env)),
-                        ...);
+          using __tag_t = typename __first<_SetTags2...>::__t;
+          auto __sch    = get_completion_scheduler<__tag_t>(get_env(__sndr), __fwd_env(__env));
           return STDEXEC::__mk_sch_env(__sch, __fwd_env(__env));
         }
         else if constexpr (__not_same_as<__domain_t, indeterminate_domain<>>)

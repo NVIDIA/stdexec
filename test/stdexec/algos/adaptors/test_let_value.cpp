@@ -738,4 +738,30 @@ namespace
                                                               ex::env<>{});
     CHECK(csch.id_ == 42);
   }
+
+  template <char ID>
+  struct identifiable_domain : public STDEXEC::default_domain
+  {};
+
+  TEST_CASE("The completion scheduler is accessible, even with multiple completions, if there come "
+            "from the same source",
+            "[adaptor][let_value]")
+  {
+    using scheduler_t = basic_inline_scheduler<identifiable_domain<'A'>>;
+
+    scheduler_t sched;
+
+    auto sndr = STDEXEC::schedule(sched)
+              | STDEXEC::bulk(STDEXEC::par, 1, [](int) noexcept(false) -> void {})
+              | STDEXEC::let_value(
+                  []()
+                  {
+                    return STDEXEC::read_env(STDEXEC::get_start_scheduler)
+                         | STDEXEC::then([]<typename T>(T)
+                                         { STATIC_CHECK(std::same_as<T, scheduler_t>); });
+                  });
+
+    [[maybe_unused]]
+    auto const opstate = stdexec::connect(std::move(sndr), expect_void_receiver{});
+  }
 }  // namespace

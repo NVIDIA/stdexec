@@ -19,7 +19,9 @@
 #include "exec/sender_for.hpp"
 #include "exec/single_thread_context.hpp"
 #include "exec/static_thread_pool.hpp"
+#include "test_common/receivers.hpp"
 #include "test_common/schedulers.hpp"
+#include "test_common/senders.hpp"
 #include "test_common/type_helpers.hpp"
 
 #include <test_common/catch2.hpp>
@@ -468,4 +470,100 @@ namespace
     CHECK_THROWS_AS(sync_wait(let_value(just(), fork_throws)), std::logic_error);
   }
 #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+
+  TEST_CASE("The completion scheduler is accessible, even with multiple completions, if there come "
+            "from the same source",
+            "[adaptor][fork_join]")
+  {
+    using scheduler_t = basic_inline_scheduler<identifiable_domain<'A'>>;
+
+    scheduler_t sched;
+
+    auto sndr = STDEXEC::schedule(sched)
+              | STDEXEC::bulk(STDEXEC::par, 1, [](int) noexcept(false) -> void {})
+              | exec::fork_join(stdexec::then(ForwardingThen{}),
+                                stdexec::then(ForwardingThen{})
+                                  | STDEXEC::let_value(
+                                    []()
+                                    {
+                                      return STDEXEC::read_env(STDEXEC::get_start_scheduler)
+                                           | STDEXEC::then(
+                                               []<typename T>(T)
+                                               { STATIC_CHECK(std::same_as<T, scheduler_t>); });
+                                    }));
+
+    [[maybe_unused]]
+    auto const opstate = stdexec::connect(std::move(sndr), expect_void_receiver{});
+  }
+
+  TEST_CASE("blabla", "mais on ne s'en fout pas")
+  {
+    using schd_value_t   = basic_inline_scheduler<identifiable_domain<'v'>>;
+    using schd_error_t   = basic_inline_scheduler<identifiable_domain<'e'>>;
+    using schd_stopped_t = basic_inline_scheduler<identifiable_domain<'s'>>;
+
+    auto schd_sndr = make_per_channel_scheduler_sender(schd_value_t{},
+                                                       schd_error_t{},
+                                                       schd_stopped_t{});
+
+    static_assert(
+      std::same_as<
+        typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(schd_sndr)>,
+                                                     stdexec::set_value_t,
+                                                     stdexec::env<>>::__t,
+        void>);
+
+    static_assert(
+      std::same_as<
+        typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(schd_sndr)>,
+                                                     stdexec::set_error_t,
+                                                     stdexec::env<>>::__t,
+        void>);
+
+    static_assert(
+      std::same_as<
+        typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(schd_sndr)>,
+                                                     stdexec::set_stopped_t,
+                                                     stdexec::env<>>::__t,
+        void>);
+
+    auto head = std::move(schd_sndr) | stdexec::then([](int x) { return x + 1; });
+
+    static_assert(
+      std::same_as<typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
+                                                                stdexec::set_value_t,
+                                                                stdexec::env<>>::__t,
+                   typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
+                                                                stdexec::set_value_t,
+                                                                stdexec::env<>>::__t>);
+
+    static_assert(
+      std::same_as<typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
+                                                                stdexec::set_error_t,
+                                                                stdexec::env<>>::__t,
+                   typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
+                                                                stdexec::set_error_t,
+                                                                stdexec::env<>>::__t>);
+
+    static_assert(
+      std::same_as<typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
+                                                                stdexec::set_stopped_t,
+                                                                stdexec::env<>>::__t,
+                   typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
+                                                                stdexec::set_stopped_t,
+                                                                stdexec::env<>>::__t>);
+
+    auto sndr = std::move(head)
+              | exec::fork_join(stdexec::let_value(
+                                  [](int)
+                                  {
+                                    // return just();
+                                    return stdexec::read_env(stdexec::get_start_scheduler);
+                                  })
+                                  | stdexec::then([](auto...) {}),
+                                stdexec::then([](int) noexcept {}));
+
+    [[maybe_unused]]
+    auto const opstate = stdexec::connect(std::move(sndr), expect_void_receiver{});
+  }
 }  // namespace
