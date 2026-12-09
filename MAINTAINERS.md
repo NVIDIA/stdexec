@@ -199,16 +199,17 @@ Every operation that an algorithm runs has a key, which is a type:
 * The algorithm names its other (nested) operations with key types of its
   own, such as `continues_on`'s `__sched_op`, and says what each one's sender
   is with `__nested_sender(key, sndr, env...)`. Return the nested sender itself
-  if it can be made from the algorithm's sender, as
-  `schedule(__facade::__get_data(sndr))`. Attribute queries
+  if it can be made from the algorithm's sender, as `exec::repeat_n` returns
+  `schedule(trampoline_scheduler())`. Attribute queries
   can then ask it for its own attributes. If the sender is made only at run
   time, as for `let_value`, return `__mtype<Sender>()`. The facade
   then knows only its type, and none of its runtime attributes.
-* A nested sender's attributes are those of the sender. To use others, define
-  `__nested_attrs(key, sndr, env...)`. For example, a schedule operation's
-  scheduler knows better where it completes than its schedule sender does, so
+* A nested operation's attributes are those of its sender, with one
+  exception. A schedule operation's scheduler knows better where the operation
+  completes than its schedule sender does. So for a schedule operation,
   `continues_on` and `starts_on` return
-  `__facade::__schedule_attrs<Scheduler>`.
+  `__facade::__schedule_op<Scheduler>{sch}` from `__nested_sender`. It stands
+  for the sender `schedule(sch)`, with attributes that ask the scheduler.
 
 The hooks that run at compile time and during attribute queries are given
 the algorithm's sender, as a `__facade::__sender const &`.
@@ -467,8 +468,7 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__connects_children` | `true` | the algorithm connects a child itself, in its state: to connect it later, to start it from a nested operation, or to destroy its operation early | `__sequence`, `starts_on`, `let_value` |
 | `__connect(key, state, sndr, rcvr)` | `STDEXEC::connect(sndr, rcvr)` | a child or nested operation must be connected to a different kind of receiver, as when a domain adapts a child whose operation completes from a kernel | nvexec |
 | `__receiver_base` | an empty struct | a domain's algorithm needs the facade's receivers to have a base class, so that its senders complete them in the way they expect | nvexec |
-| `__nested_sender(key, sndr, env...)` | none: it is called only for the algorithm's own keys (a child's sender is the child) | the algorithm has nested operations of its own, to say what their senders are (the sender itself, or `__mtype<Sender>()` if it is made at run time) | `continues_on`, `let_value`, `exec::split` |
-| `__nested_attrs(key, sndr, env...)` (opt-in) | the nested sender's attributes | a nested operation knows better where it completes than its sender's attributes say | `continues_on`, `starts_on` (`__schedule_attrs`) |
+| `__nested_sender(key, sndr, env...)` | none: it is called only for the algorithm's own keys (a child's sender is the child) | the algorithm has nested operations of its own, to say what their senders are (the sender itself, `__mtype<Sender>()` if it is made at run time, or `__facade::__schedule_op<Scheduler>` for a schedule operation) | `continues_on`, `let_value`, `exec::split` |
 | `__env_for(key, sndr, env)` | the receiver's environment, unchanged | the algorithm gives a child or nested operation an environment of its own (it must forward `env` with its value category) | `read_env`, `continues_on`, `repeat_n`, `on` |
 | `__get_env(key, state)` | the receiver's environment, at run time | the algorithm overrides `__env_for`. It must return the same *type* as `__env_for` | the same |
 | `__fwd_sender(sndr)` | the child, if there is exactly one | the other forwarding queries, which are not completion queries, should be answered by a sender other than the only child, or when there is more than one child | |

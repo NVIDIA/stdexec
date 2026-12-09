@@ -1561,8 +1561,7 @@ namespace STDEXEC
     }
 
     // A nested operation's attributes are those of the sender that the
-    // algorithm's __nested_sender hook returns, unless the algorithm says
-    // otherwise with a __nested_attrs hook.
+    // algorithm's __nested_sender hook returns.
     template <class _Algo, class _Query, class _Key, class _Sender, class... _Env>
     STDEXEC_ATTRIBUTE(always_inline, host, device)
     constexpr auto __query_nested_attrs_of(_Query         __query,
@@ -1570,16 +1569,8 @@ namespace STDEXEC
                                            _Sender const &__sndr,
                                            _Env const &...__env) noexcept
     {
-      if constexpr (requires { _Algo::__nested_attrs(__key, __sndr, __env...); })
-      {
-        return __query(_Algo::__nested_attrs(__key, __sndr, __env...),
-                       _Algo::__env_for(__key, __sndr, __env)...);
-      }
-      else
-      {
-        return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
-                       _Algo::__env_for(__key, __sndr, __env)...);
-      }
+      return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
+                     _Algo::__env_for(__key, __sndr, __env)...);
     }
 
     // A query that answers with the type of the attributes that it is asked
@@ -2168,12 +2159,10 @@ namespace STDEXEC
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
-    // The attributes of a nested operation that schedules onto a scheduler, for
-    // an algorithm's __nested_attrs hook. Where the operation completes is
-    // reported by the scheduler (a scheduler is the completion scheduler of its
-    // schedule sender), and how it completes by the schedule sender. _Scheduler
-    // may be a reference type.
-    STDEXEC_MODULE_EXPORT_AUTHORING
+    // The attributes of an operation that schedules onto a scheduler. Where the
+    // operation completes is reported by the scheduler (a scheduler is the
+    // completion scheduler of its schedule sender), and how it completes by the
+    // schedule sender. _Scheduler may be a reference type.
     template <class _Scheduler>
     struct __schedule_attrs
     {
@@ -2209,6 +2198,31 @@ namespace STDEXEC
       }
 
       _Scheduler __sch_;
+    };
+
+    // A nested operation that schedules onto a scheduler, for an algorithm's
+    // __nested_sender hook. Its sender is schedule(sch), and its attributes are
+    // the ones above, which know better where the operation completes than the
+    // schedule sender's do. _Scheduler may be a reference type.
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Scheduler>
+    struct __schedule_op
+    {
+      [[nodiscard]]
+      STDEXEC_ATTRIBUTE(always_inline, host, device) constexpr auto get_env() const noexcept
+        -> __schedule_attrs<_Scheduler>
+      {
+        return {__sch_};
+      }
+
+      _Scheduler __sch_;
+    };
+
+    // (The type that it names is the schedule sender's: see __unwrap_type.)
+    template <class _Scheduler>
+    struct __unwrap_type<__schedule_op<_Scheduler>>
+    {
+      using __t = schedule_result_t<_Scheduler>;
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
