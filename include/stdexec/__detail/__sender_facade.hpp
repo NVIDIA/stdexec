@@ -2300,10 +2300,12 @@ namespace STDEXEC
       template <class _Sender>
       using __item_source = void;
 
-      // Opt-in: is the algorithm's sender a sequence sender even if its item source is not?
-      // (Its item source is then subscribed, which a sender that is not a sequence sender
-      // supports by sending its completion as its only item.) The algorithm describes the items
-      // itself, with __get_item_types, or else they are the item source's.
+      // Opt-in: is the algorithm's sender a sequence sender even if its item
+      // source is not? (Its item source is then subscribed, which a sender that
+      // is not a sequence sender supports by sending its completion as its only
+      // item.) The algorithm describes the items itself, with __get_item_types,
+      // or else they are the item source's. The sender can only be subscribed:
+      // connecting it would not apply its operation to its items.
       static constexpr bool __always_sequence = false;
 
       // Opt-in: does the algorithm subscribe its sender itself, with __subscribe_self(sndr,
@@ -2311,13 +2313,9 @@ namespace STDEXEC
       // only the algorithm's sender: its attributes and signatures, which the algorithm gives
       // with __get_attrs, __get_completion_signatures and __get_item_types, and its
       // customization by domain. (For an algorithm whose operation does not fit the
-      // facade's handlers.) The algorithm is then a sequence sender (see __always_sequence)
-      // that cannot be connected (see __supports_connect).
+      // facade's handlers.) The algorithm is then always a sequence sender (see
+      // __always_sequence).
       static constexpr bool __own_subscribe = false;
-
-      // Opt-out: can the algorithm's sender be connected? A sequence sender whose operation
-      // would not apply to its items cannot.
-      static constexpr bool __supports_connect = true;
 
       // Sends an item of the item source (when the algorithm's sender is subscribed) to the
       // algorithm's receiver, _Rcvr (the state's). The default forwards the item unchanged. An algorithm that
@@ -2532,9 +2530,11 @@ namespace STDEXEC
                                                     _Env...>();
       }
 
+      // (A sender that is always a sequence sender can only be subscribed: see
+      // __defaults::__always_sequence.)
       template <class _Self, receiver _Receiver>
-        requires __algorithm<_Tag>::__supports_connect
-              && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
+        requires(!__algorithm<_Tag>::__always_sequence)
+             && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
       constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self &&__self, _Receiver __rcvr)
         noexcept(__opstate_t<_Self, _Receiver>::__nothrow_v) -> __opstate_t<_Self, _Receiver>

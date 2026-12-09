@@ -45,9 +45,8 @@ namespace experimental::execution
   template <class _Tag>
   struct __sequence_algorithm : STDEXEC::__facade::__defaults
   {
-    static constexpr bool __always_sequence  = true;
-    static constexpr bool __own_subscribe    = true;
-    static constexpr bool __supports_connect = false;
+    static constexpr bool __always_sequence = true;
+    static constexpr bool __own_subscribe   = true;
 
     template <class _Sender, class... _Env>
     static consteval auto __get_completion_signatures()

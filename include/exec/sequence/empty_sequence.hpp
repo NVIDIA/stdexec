@@ -31,8 +31,7 @@ namespace experimental::execution
     // empty_sequence(): completes with set_value() from start. It has no items.
     struct __algo : STDEXEC::__facade::__defaults
     {
-      static constexpr bool __always_sequence  = true;
-      static constexpr bool __supports_connect = false;
+      static constexpr bool __always_sequence = true;
 
       template <class _Sender, class... _Env>
       static consteval auto __get_item_types() noexcept
