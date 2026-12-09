@@ -174,8 +174,6 @@ namespace STDEXEC
       template <class _Sender>
       static constexpr bool __depends_on_env = true;
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline)
       static constexpr auto __nested_sender(__joined, _Sender const &, _Env const &...) noexcept
@@ -186,16 +184,12 @@ namespace STDEXEC
 
       template <class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(always_inline)
-      static constexpr auto __nested_sender(__sched_op, _Sender const &, _Env const & __env)
+      static constexpr auto __nested_sender(__sched_op,
+                                            _Sender const &,
+                                            _Env const & __env) noexcept
+        -> __facade::__schedule_op<__scheduler_of_t<_Env>>
       {
-        return STDEXEC::schedule(get_start_scheduler(__env));
-      }
-
-      template <class _Sender, class _Env>
-      STDEXEC_ATTRIBUTE(always_inline)
-      static constexpr auto __nested_attrs(__sched_op, _Sender const &, _Env const & __env) noexcept
-      {
-        return __facade::__schedule_attrs<__scheduler_of_t<_Env>>{get_start_scheduler(__env)};
+        return {get_start_scheduler(__env)};
       }
 
       // Joining needs a start scheduler in the receiver's environment.

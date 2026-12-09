@@ -175,16 +175,10 @@ namespace nv::execution::_strm
       static auto __nested_sender(sched_op, Sender const & sndr, Env const &... env) noexcept
       {
         if constexpr (sizeof...(Env) == 1)
-          return STDEXEC::schedule(_repeat_n::_sched_of(sndr, env...));
+          return __facade::__schedule_op<decltype(_repeat_n::_sched_of(sndr, env...))>{
+            _repeat_n::_sched_of(sndr, env...)};
         else
           return __mtype<schedule_result_t<__mfront<stream_scheduler, Sender>>>();
-      }
-
-      template <class Sender, class Env>
-      static auto __nested_attrs(sched_op, Sender const & sndr, Env const & env) noexcept
-      {
-        using sched_t = decltype(_repeat_n::_sched_of(sndr, env));
-        return __facade::__schedule_attrs<sched_t>{_repeat_n::_sched_of(sndr, env)};
       }
 
       // The body is a copy of the child, as an rvalue. (Its attributes are the child's.)

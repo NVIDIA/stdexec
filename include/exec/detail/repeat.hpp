@@ -181,8 +181,6 @@ namespace experimental::execution::__repeat
       return __repeat::__loop_env<typename _State::__child_t>(STDEXEC::get_env(__state.__rcvr_));
     }
 
-    using __facade::__defaults::__nested_sender;
-
     // The body is a copy of the child, as an rvalue. (Its attributes are the child's.)
     template <class _Sender, class... _Env>
     STDEXEC_ATTRIBUTE(always_inline)

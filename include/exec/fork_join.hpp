@@ -363,8 +363,6 @@ namespace experimental::execution
                                                          STDEXEC::set_value_t,
                                                          STDEXEC::__facade::__from_start>;
 
-      using STDEXEC::__facade::__defaults::__nested_sender;
-
       // when_all(closures(cache)...). The operation's cache sender points into its state. The
       // one here has no cache: this sender is only asked for its attributes. (If the closures
       // cannot be applied to the sender's data without throwing, or give another sender that

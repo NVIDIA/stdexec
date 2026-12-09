@@ -67,8 +67,7 @@ namespace experimental::execution
       template <class>
       using __item_source = __facade::__child<0>;
 
-      static constexpr bool __always_sequence  = true;
-      static constexpr bool __supports_connect = false;
+      static constexpr bool __always_sequence = true;
 
       // Subscribes the sequence like exec::subscribe, which adapts a sender that is not a
       // sequence sender.

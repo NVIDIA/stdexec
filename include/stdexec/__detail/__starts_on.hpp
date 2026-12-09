@@ -190,23 +190,14 @@ namespace STDEXEC
         return __env::__join(__env2_t(__state.__env2_), STDEXEC::get_env(__state.__rcvr_));
       }
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __nested_sender(__sched_op, _Sender const & __sndr, _Env const &...)
+      static constexpr auto __nested_sender(__sched_op,
+                                            _Sender const & __sndr,
+                                            _Env const &...) noexcept
+        -> __facade::__schedule_op<__facade::__data_of_t<_Sender const &>>
       {
-        return STDEXEC::schedule(__facade::__get_data(__sndr));
-      }
-
-      template <class _Sender, class... _Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __nested_attrs(__sched_op,
-                                           _Sender const & __sndr,
-                                           _Env const &...) noexcept
-      {
-        return __facade::__schedule_attrs<decltype(__facade::__get_data(__sndr))>{
-          __facade::__get_data(__sndr)};
+        return {__facade::__get_data(__sndr)};
       }
 
       // (See __facade::__state_type_t.)

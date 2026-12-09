@@ -1081,8 +1081,6 @@ namespace nv::execution
     {
       using __receiver_base = stream_receiver_base;
 
-      using STDEXEC::__facade::__defaults::__nested_sender;
-
       template <class Sender, class... Env>
       static auto __nested_sender(stream_error, Sender const &, Env const &...) noexcept
         -> __mtype<_stream_error_sender>

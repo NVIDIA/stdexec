@@ -135,16 +135,10 @@ namespace nv::execution::_strm
       using stream_algorithm::__nested_sender;
 
       template <class Sender, class... Env>
-      static auto __nested_sender(sched_op, Sender const & sndr, Env const &...)
+      static auto __nested_sender(sched_op, Sender const & sndr, Env const &...) noexcept
+        -> STDEXEC::__facade::__schedule_op<STDEXEC::__facade::__data_of_t<Sender const &>>
       {
-        return STDEXEC::schedule(STDEXEC::__facade::__get_data(sndr));
-      }
-
-      template <class Sender, class... Env>
-      static auto __nested_attrs(sched_op, Sender const & sndr, Env const &...) noexcept
-      {
-        return STDEXEC::__facade::__schedule_attrs<decltype(STDEXEC::__facade::__get_data(sndr))>{
-          STDEXEC::__facade::__get_data(sndr)};
+        return {STDEXEC::__facade::__get_data(sndr)};
       }
 
       template <class Sender, class Receiver>

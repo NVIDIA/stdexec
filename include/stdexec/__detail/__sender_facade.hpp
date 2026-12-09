@@ -1068,7 +1068,11 @@ namespace STDEXEC
     // get_completion_signatures, so an ill-typed nested sender fails the walk the same way
     // it would fail any other algorithm: by throwing, or by returning the error.
 
-    // The sender of the child or nested operation keyed by _Key
+    // The sender of the child or nested operation keyed by _Key. A child's is
+    // the child. For a key of its own, the algorithm says what the sender is
+    // with a hook, __nested_sender(key, sndr, env...). It is used for its type,
+    // and by the attributes for its own attributes. (A nested sender that is
+    // created at run time is returned as an __mtype.)
     template <class _Algo, class _Sender, class _Key, class... _Env>
     struct __nested_sender_of
     {
@@ -1523,14 +1527,41 @@ namespace STDEXEC
     using __customized_algo_t = __customized_algo<_Sender, _Env...>::__t;
 
     // Asks the attributes of the child or nested operation keyed by _Key a
-    // query and returns the answer. The attributes are those of its sender, as
-    // its domain customizes it if that is a re-tagging, unless the algorithm
-    // says otherwise with a __nested_attrs hook. The query is called as
+    // query and returns the answer. The query is called as
     // __query(attrs, __env_for(_Key(), __sndr, __env)...).
     //
     // (The attributes are not returned because they can refer to the nested
     // sender, which can be a temporary: it and the attributes live until the
     // end of the call.)
+    //
+    // A child's attributes are those of the child, as its domain customizes it
+    // if that is a re-tagging.
+    template <class _Algo, class _Query, std::size_t _Idx, class _Sender, class... _Env>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __query_nested_attrs_of(_Query         __query,
+                                           __child<_Idx>  __key,
+                                           _Sender const &__sndr,
+                                           _Env const &...__env) noexcept
+    {
+      using __child_t = __nth_child_of_t<_Sender const &, _Idx>;
+      using __algo2_t =
+        __customized_algo_t<__child_t,
+                            __facade::__env_t<_Algo, __child<_Idx>, _Sender, _Env const &>...>;
+      if constexpr (!__same_as<__algo2_t, void>)
+      {
+        using __base_t = __facade_sender_t<__child_t>;
+        return __query(__attrs<__algo2_t, __base_t>{__facade::__get_child<_Idx>(__sndr)},
+                       _Algo::__env_for(__key, __sndr, __env)...);
+      }
+      else
+      {
+        return __query(STDEXEC::get_env(__facade::__get_child<_Idx>(__sndr)),
+                       _Algo::__env_for(__key, __sndr, __env)...);
+      }
+    }
+
+    // A nested operation's attributes are those of the sender that the
+    // algorithm's __nested_sender hook returns.
     template <class _Algo, class _Query, class _Key, class _Sender, class... _Env>
     STDEXEC_ATTRIBUTE(always_inline, host, device)
     constexpr auto __query_nested_attrs_of(_Query         __query,
@@ -1538,38 +1569,8 @@ namespace STDEXEC
                                            _Sender const &__sndr,
                                            _Env const &...__env) noexcept
     {
-      if constexpr (requires { _Algo::__nested_attrs(__key, __sndr, __env...); })
-      {
-        return __query(_Algo::__nested_attrs(__key, __sndr, __env...),
-                       _Algo::__env_for(__key, __sndr, __env)...);
-      }
-      else
-      {
-        using __nested_t = decltype(_Algo::__nested_sender(__key, __sndr, __env...));
-        if constexpr (sizeof...(_Env) == 1 && __same_as<__nested_t, __nested_t &>)
-        {
-          using __algo2_t =
-            __customized_algo_t<__nested_t,
-                                __facade::__env_t<_Algo, _Key, _Sender, _Env const &>...>;
-          if constexpr (!__same_as<__algo2_t, void>)
-          {
-            using __base_t = __facade_sender_t<__nested_t>;
-            return __query(
-              __attrs<__algo2_t, __base_t>{_Algo::__nested_sender(__key, __sndr, __env...)},
-              _Algo::__env_for(__key, __sndr, __env)...);
-          }
-          else
-          {
-            return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
-                           _Algo::__env_for(__key, __sndr, __env)...);
-          }
-        }
-        else
-        {
-          return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
-                         _Algo::__env_for(__key, __sndr, __env)...);
-        }
-      }
+      return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
+                     _Algo::__env_for(__key, __sndr, __env)...);
     }
 
     // A query that answers with the type of the attributes that it is asked
@@ -2158,12 +2159,10 @@ namespace STDEXEC
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
-    // The attributes of a nested operation that schedules onto a scheduler, for
-    // an algorithm's __nested_attrs hook. Where the operation completes is
-    // reported by the scheduler (a scheduler is the completion scheduler of its
-    // schedule sender), and how it completes by the schedule sender. _Scheduler
-    // may be a reference type.
-    STDEXEC_MODULE_EXPORT_AUTHORING
+    // The attributes of an operation that schedules onto a scheduler. Where the
+    // operation completes is reported by the scheduler (a scheduler is the
+    // completion scheduler of its schedule sender), and how it completes by the
+    // schedule sender. _Scheduler may be a reference type.
     template <class _Scheduler>
     struct __schedule_attrs
     {
@@ -2201,6 +2200,31 @@ namespace STDEXEC
       _Scheduler __sch_;
     };
 
+    // A nested operation that schedules onto a scheduler, for an algorithm's
+    // __nested_sender hook. Its sender is schedule(sch), and its attributes are
+    // the ones above, which know better where the operation completes than the
+    // schedule sender's do. _Scheduler may be a reference type.
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Scheduler>
+    struct __schedule_op
+    {
+      [[nodiscard]]
+      STDEXEC_ATTRIBUTE(always_inline, host, device) constexpr auto get_env() const noexcept
+        -> __schedule_attrs<_Scheduler>
+      {
+        return {__sch_};
+      }
+
+      _Scheduler __sch_;
+    };
+
+    // (The type that it names is the schedule sender's: see __unwrap_type.)
+    template <class _Scheduler>
+    struct __unwrap_type<__schedule_op<_Scheduler>>
+    {
+      using __t = schedule_result_t<_Scheduler>;
+    };
+
     ////////////////////////////////////////////////////////////////////////////////////////
     // The default operation state of an algorithm: its receiver and its data
     STDEXEC_MODULE_EXPORT_AUTHORING
@@ -2220,6 +2244,12 @@ namespace STDEXEC
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       _Data     __data_;
     };
+
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // What the default __subscribe_self hook returns, which says that the facade
+    // makes the operation of a subscribed sender (see __defaults)
+    struct __facade_operation
+    {};
 
     ////////////////////////////////////////////////////////////////////////////////////////
     // Default implementations of the algorithm hooks
@@ -2276,24 +2306,26 @@ namespace STDEXEC
       template <class _Sender>
       using __item_source = void;
 
-      // Opt-in: is the algorithm's sender a sequence sender even if its item source is not?
-      // (Its item source is then subscribed, which a sender that is not a sequence sender
-      // supports by sending its completion as its only item.) The algorithm describes the items
-      // itself, with __get_item_types, or else they are the item source's.
+      // Opt-in: is the algorithm's sender a sequence sender even if its item
+      // source is not? (Its item source is then subscribed, which a sender that
+      // is not a sequence sender supports by sending its completion as its only
+      // item.) The algorithm describes the items itself, with __get_item_types,
+      // or else they are the item source's. The sender can only be subscribed:
+      // connecting it would not apply its operation to its items.
       static constexpr bool __always_sequence = false;
 
-      // Opt-in: does the algorithm subscribe its sender itself, with __subscribe_self(sndr,
-      // rcvr), instead of with an operation state that the facade makes? Then the facade is
-      // only the algorithm's sender: its attributes and signatures, which the algorithm gives
-      // with __get_attrs, __get_completion_signatures and __get_item_types, and its
-      // customization by domain. (For an algorithm whose operation does not fit the
-      // facade's handlers.) The algorithm is then a sequence sender (see __always_sequence)
-      // that cannot be connected (see __supports_connect).
-      static constexpr bool __own_subscribe = false;
-
-      // Opt-out: can the algorithm's sender be connected? A sequence sender whose operation
-      // would not apply to its items cannot.
-      static constexpr bool __supports_connect = true;
+      // Subscribes the algorithm's sender and returns the operation, for an
+      // algorithm whose operation does not fit the facade's handlers. The
+      // facade is then only the algorithm's sender: its attributes and
+      // signatures, which the algorithm gives with __get_attrs,
+      // __get_completion_signatures and __get_item_types, and its customization
+      // by domain. The algorithm is then always a sequence sender (see
+      // __always_sequence).
+      //
+      // The default is never called. Its return type says that the facade makes
+      // the operation, from the algorithm's handlers.
+      template <class _Sender, class _Receiver>
+      static auto __subscribe_self(_Sender &&, _Receiver) noexcept -> __facade_operation;
 
       // Sends an item of the item source (when the algorithm's sender is subscribed) to the
       // algorithm's receiver, _Rcvr (the state's). The default forwards the item unchanged. An algorithm that
@@ -2344,18 +2376,6 @@ namespace STDEXEC
       static constexpr auto __get_env(_Key, _State const &__state) noexcept -> decltype(auto)
       {
         return STDEXEC::get_env(__state.__rcvr_);
-      }
-
-      // The sender of the child or nested operation keyed by _Key. It is used for its type,
-      // and by the attributes for its own attributes. (A nested sender that is created at
-      // run time is returned as an __mtype.)
-      template <std::size_t _Idx, class _Sender, class... _Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __nested_sender(__child<_Idx>,
-                                            _Sender const &__sndr,
-                                            _Env const &...) noexcept -> auto const &
-      {
-        return __facade::__get_child<_Idx>(__sndr);
       }
 
       // The sender whose attributes answer forwarding queries that are not completion
@@ -2520,9 +2540,11 @@ namespace STDEXEC
                                                     _Env...>();
       }
 
+      // (A sender that is always a sequence sender can only be subscribed: see
+      // __defaults::__always_sequence.)
       template <class _Self, receiver _Receiver>
-        requires __algorithm<_Tag>::__supports_connect
-              && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
+        requires(!__algorithm<_Tag>::__always_sequence)
+             && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
       STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
       constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self &&__self, _Receiver __rcvr)
         noexcept(__opstate_t<_Self, _Receiver>::__nothrow_v) -> __opstate_t<_Self, _Receiver>
@@ -2533,30 +2555,32 @@ namespace STDEXEC
       }
       STDEXEC_EXPLICIT_THIS_END(connect)
 
-      // The operation of a subscribed sender whose algorithm subscribes it itself
-      // (_Algo is a parameter, so that the algorithm is not looked into until the type is
-      // used.)
+      // What the algorithm's __subscribe_self hook returns: the operation of a
+      // subscribed sender whose algorithm subscribes it itself, or else
+      // __facade_operation. (_Algo is a parameter, so that the algorithm is not
+      // looked into until the type is used.)
       template <class _Self, class _Receiver, class _Algo = __algorithm<_Tag>>
       using __own_subscribe_t =
         decltype(_Algo::__subscribe_self(__declval<__copy_cvref_t<_Self, __sender>>(),
                                          __declval<_Receiver>()));
 
       template <class _Self, class _Receiver>
-      using __subscribe_result_t = __minvoke_if_c<__algorithm<_Tag>::__own_subscribe,
-                                                  __q<__own_subscribe_t>,
-                                                  __q<__subscribe_opstate_t>,
-                                                  _Self,
-                                                  _Receiver>;
+      using __subscribe_result_t =
+        __minvoke_if_c<__same_as<__own_subscribe_t<_Self, _Receiver>, __facade_operation>,
+                       __q<__subscribe_opstate_t>,
+                       __q<__own_subscribe_t>,
+                       _Self,
+                       _Receiver>;
 
       template <class _Self, class _Receiver>
       static consteval auto __nothrow_subscribe() noexcept -> bool
       {
-        if constexpr (__algorithm<_Tag>::__own_subscribe)
+        if constexpr (__same_as<__own_subscribe_t<_Self, _Receiver>, __facade_operation>)
+          return __subscribe_opstate_t<_Self, _Receiver>::__nothrow_v;
+        else
           return noexcept(
             __algorithm<_Tag>::__subscribe_self(__declval<__copy_cvref_t<_Self, __sender>>(),
                                                 __declval<_Receiver>()));
-        else
-          return __subscribe_opstate_t<_Self, _Receiver>::__nothrow_v;
       }
 
       // NOT TO SPEC: A sequence sender is subscribed like this, by
@@ -2568,17 +2592,17 @@ namespace STDEXEC
       constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(subscribe)(this _Self &&__self, _Receiver __rcvr)
         noexcept(__nothrow_subscribe<_Self, _Receiver>()) -> __subscribe_result_t<_Self, _Receiver>
       {
-        if constexpr (__algorithm<_Tag>::__own_subscribe)
-        {
-          return __algorithm<_Tag>::__subscribe_self(STDEXEC::__c_upcast<__sender>(
-                                                       static_cast<_Self &&>(__self)),
-                                                     static_cast<_Receiver &&>(__rcvr));
-        }
-        else
+        if constexpr (__same_as<__own_subscribe_t<_Self, _Receiver>, __facade_operation>)
         {
           return __subscribe_opstate_t<_Self, _Receiver>(STDEXEC::__c_upcast<__sender>(
                                                            static_cast<_Self &&>(__self)),
                                                          static_cast<_Receiver &&>(__rcvr));
+        }
+        else
+        {
+          return __algorithm<_Tag>::__subscribe_self(STDEXEC::__c_upcast<__sender>(
+                                                       static_cast<_Self &&>(__self)),
+                                                     static_cast<_Receiver &&>(__rcvr));
         }
       }
       STDEXEC_EXPLICIT_THIS_END(subscribe)

@@ -360,8 +360,6 @@ namespace
   // The completions of the schedule operation are passed on, by the default __complete.
   struct t_schedule_algo : ex::__facade::__defaults
   {
-    using ex::__facade::__defaults::__nested_sender;
-
     template <class Sender, class... Env>
     static constexpr auto __nested_sender(sched_key, Sender const &sndr, Env const &...)
     {

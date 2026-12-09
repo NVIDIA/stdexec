@@ -246,8 +246,6 @@ namespace STDEXEC
     // Otherwise the operation completes with set_stopped_t() from start.
     struct __algo : __facade::__defaults
     {
-      using __facade::__defaults::__nested_sender;
-
       // The wrapped sender, which the data holds only if the association succeeded, so
       // only its type is known
       template <class _Sender, class... _Env>
