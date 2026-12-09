@@ -205,7 +205,11 @@ namespace STDEXEC
 
     // Partially implements the _RcvrProxy interface (either receiver_proxy or
     // bulk_item_receiver_proxy) in terms of a concrete receiver type _Rcvr.
-    template <class _Rcvr, class _RcvrProxy, bool _Infallible = false>
+    template <class _Rcvr,
+              class _RcvrProxy,
+              bool _Infallible  = false,
+              bool _Unstoppable = _Infallible
+                               && unstoppable_token<stop_token_of_t<env_of_t<_Rcvr>>>>
     struct STDEXEC_ATTRIBUTE(empty_bases) __receiver_proxy_base
       : _RcvrProxy
       , __stop_callback_for<stop_token_of_t<env_of_t<_Rcvr>>>
@@ -250,7 +254,7 @@ namespace STDEXEC
 
       void set_stopped() noexcept final
       {
-        if constexpr (_Infallible && unstoppable_token<__stop_token_t>)
+        if constexpr (_Unstoppable)
         {
           STDEXEC_ASSERT(!+"set_stopped called on an unstoppable receiver proxy");
           __std::unreachable();
