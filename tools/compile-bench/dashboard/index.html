@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stdexec compile-cost dashboard</title>
+<style>
+:root{color-scheme:light;--surface:#fff;--text:#191919;--text2:#666;--grid:#e6e6e6;
+ --c-gcc:#257de0;--c-clang:#f47230;--c-msvc:#6a4ce2;--c-nvcc:#008a17;--c-nvcpp:#ee7fac}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--surface:#191919;
+ --text:#efefef;--text2:#9c9c9c;--grid:#333;--c-gcc:#338ced;--c-clang:#e76624;--c-msvc:#9887ef;--c-nvcc:#0aac23;--c-nvcpp:#e24d8b}}
+:root[data-theme=dark]{color-scheme:dark;--surface:#191919;--text:#efefef;--text2:#9c9c9c;--grid:#333;
+ --c-gcc:#338ced;--c-clang:#e76624;--c-msvc:#9887ef;--c-nvcc:#0aac23;--c-nvcpp:#e24d8b}
+body{margin:0;padding:24px;background:var(--surface);color:var(--text);font:14px/1.4 system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--text2);margin:0 0 16px}
+.bar{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+label{color:var(--text2)}select,button{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--grid);border-radius:4px;padding:3px 6px}
+.legend{display:flex;gap:14px;flex-wrap:wrap}.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:3px;border-radius:2px;display:inline-block}
+.grid{display:flex;flex-direction:column;gap:28px;max-width:820px}
+figure{margin:0}figcaption{font-weight:600;margin-bottom:4px}
+svg{width:100%;height:auto;display:block;overflow:visible}
+.tip{position:fixed;pointer-events:none;background:var(--surface);border:1px solid var(--grid);border-radius:4px;
+ padding:6px 8px;font-size:12px;box-shadow:0 2px 8px #0003;display:none;z-index:9}
+table{border-collapse:collapse;margin-top:24px;font-variant-numeric:tabular-nums}
+td,th{padding:3px 12px 3px 0;text-align:right;border-bottom:1px solid var(--grid)}th:first-child,td:first-child{text-align:left}
+details{margin-top:24px}summary{cursor:pointer;color:var(--text2)}
+</style>
+</head>
+<body>
+<h1>stdexec compile-cost dashboard</h1>
+<p class="sub" id="sub">Nightly: compile time, peak memory, and object size per compiler. Release (<code>-O2</code>) builds of small benchmark translation units; CI runners are noisy, so look for trends, not single points.</p>
+<div class="bar">
+ <label>Translation unit <select id="tu"></select></label>
+ <label>Range <select id="range"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="0">all</option></select></label>
+ <button id="theme">Toggle theme</button>
+ <div class="legend" id="legend"></div>
+</div>
+<div class="grid" id="charts"></div>
+<details><summary>Table view (latest run)</summary><div id="table"></div></details>
+<div class="tip" id="tip"></div>
+<script>
+const METRICS=[
+ {key:"time_s",unit:"seconds",title:"Compile time",fmt:v=>v.toFixed(2)+" s"},
+ {key:"peak_mem_bytes",unit:"MiB",title:"Peak memory",fmt:v=>(v/2**20).toFixed(0)+" MiB"},
+ {key:"obj_bytes",unit:"KiB",title:"Object file size",fmt:v=>(v/1024).toFixed(0)+" KiB"}];
+const COMPILERS=["gcc","clang","msvc","nvcc","nvc++"];
+const cv=c=>c.replace(/\+/g,"p");
+const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
+let H=[];
+fetch("data/history.json").then(r=>r.json()).then(h=>{H=h;init()}).catch(e=>{$("sub").textContent="No data yet: "+e});
+function init(){
+ const tus=[...new Set(H.flatMap(r=>Object.values(r.compilers).flatMap(c=>Object.keys(c.results))))];
+ $("tu").innerHTML=tus.map(t=>`<option>${t}</option>`).join("");
+ $("legend").innerHTML=COMPILERS.map(c=>`<span><i class="sw" style="background:var(--c-${cv(c)})"></i>${c}</span>`).join("");
+ for(const id of ["tu","range"])$(id).onchange=draw;
+ $("theme").onclick=()=>{const r=document.documentElement,d=getComputedStyle(r).colorScheme==="dark";
+  r.dataset.theme=d?"light":"dark";draw()};
+ draw();
+}
+function draw(){
+ const tu=$("tu").value,n=+$("range").value,DAY=864e5,last=Date.parse(H[H.length-1].date),runs=n?H.filter(r=>Date.parse(r.date)>=last-n*DAY):H;
+ $("charts").innerHTML="";
+ for(const m of METRICS)$("charts").append(chart(m,tu,runs));
+ table(tu);
+}
+function nice(max){ // round the axis up to a 1/2/5 x 10^k step, ~4 intervals
+ const raw=max/4,p=10**Math.floor(Math.log10(raw)),f=raw/p,step=(f<=1?1:f<=2?2:f<=5?5:10)*p;
+ return {step,top:Math.ceil(max/step)*step};
+}
+function tick(m,v){return m.key==="time_s"?String(+v.toFixed(2)):m.key==="peak_mem_bytes"?(v/2**20).toFixed(0):(v/1024).toFixed(0)}
+function chart(m,tu,runs){
+ const W=800,Ht=260,L=56,R=24,T=12,B=28,fig=document.createElement("figure");
+ fig.innerHTML=`<figcaption>${m.title} <span style="color:var(--text2);font-weight:400">(${m.unit})</span></figcaption>`;
+ const series=COMPILERS.map(c=>({c,pts:runs.map(r=>{const x=r.compilers[c]?.results[tu];
+   return x&&x.status==="ok"?{t:Date.parse(r.date),r,v:x[m.key]}:null}).filter(Boolean)})).filter(s=>s.pts.length);
+ const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox",`0 0 ${W} ${Ht}`);
+ const all=series.flatMap(s=>s.pts.map(p=>p.v));
+ if(!all.length){fig.append("no data");return fig}
+ const sc=m.key==="time_s"?1:m.key==="peak_mem_bytes"?2**20:1024,{step:ts0,top:top0}=nice(Math.max(...all)/sc),ts=ts0*sc,max=top0*sc,t0=Date.parse(runs[0].date),t1=Date.parse(runs[runs.length-1].date),xs=t=>L+(t1===t0?0:(t-t0)/(t1-t0)*(W-L-R)),ys=v=>T+(Ht-T-B)*(1-v/max);
+ let g="";
+ for(let v=0;v<=max+ts/2;v+=ts){const y=ys(v);
+  g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${L-6}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--text2)">${tick(m,v)}</text>`}
+ const nt=t1===t0?1:6;
+ for(let k=0;k<nt;k++){const t=nt===1?t0:t0+(t1-t0)*k/(nt-1);
+  g+=`<text x="${xs(t)}" y="${Ht-6}" text-anchor="${k===0&&nt>1?"start":k===nt-1&&nt>1?"end":"middle"}" font-size="11" fill="var(--text2)">${new Date(t).toISOString().slice(5,10)}</text>`}
+ for(const s of series){
+  g+=`<polyline fill="none" stroke="var(--c-${cv(s.c)})" stroke-width="2" stroke-linejoin="round" points="${s.pts.map(p=>xs(p.t)+","+ys(p.v)).join(" ")}"/>`;
+  const e=s.pts[s.pts.length-1];g+=`<circle cx="${xs(e.t)}" cy="${ys(e.v)}" r="4" fill="var(--c-${cv(s.c)})" stroke="var(--surface)" stroke-width="2"/>`}
+ g+=`<line id="xh" y1="${T}" y2="${Ht-B}" stroke="var(--text2)" display="none"/><rect x="${L}" y="${T}" width="${W-L-R}" height="${Ht-T-B}" fill="transparent"/>`;
+ svg.innerHTML=g;
+ const tip=$("tip"),xh=svg.querySelector("#xh");
+ svg.onmousemove=e=>{const b=svg.getBoundingClientRect(),x=(e.clientX-b.left)*W/b.width;
+  const tt=t0+(x-L)/(W-L-R)*(t1-t0);let i=0;runs.forEach((r,j)=>{if(Math.abs(Date.parse(r.date)-tt)<Math.abs(Date.parse(runs[i].date)-tt))i=j});
+  xh.setAttribute("x1",xs(Date.parse(runs[i].date)));xh.setAttribute("x2",xs(Date.parse(runs[i].date)));xh.removeAttribute("display");
+  const r=runs[i];tip.style.display="block";tip.style.left=e.clientX+14+"px";tip.style.top=e.clientY+14+"px";
+  tip.innerHTML=`<b>${r.date.slice(0,10)}</b> <span style="color:var(--text2)">${r.sha.slice(0,8)}</span>`+
+   COMPILERS.filter(c=>r.compilers[c]?.results[tu]?.status==="ok").map(c=>
+    `<div><i class="sw" style="background:var(--c-${cv(c)})"></i> ${c}: ${m.fmt(r.compilers[c].results[tu][m.key])}</div>`).join("")};
+ svg.onmouseleave=()=>{tip.style.display="none";xh.setAttribute("display","none")};
+ fig.append(svg);return fig;
+}
+function table(tu){
+ const r=H[H.length-1];let h=`<p>${r.date} &middot; <a href="${r.run_url}">run</a> &middot; ${r.sha.slice(0,10)}</p><table><tr><th>compiler<th>version<th>time<th>peak mem<th>object</tr>`;
+ for(const c of COMPILERS){const x=r.compilers[c];if(!x)continue;const q=x.results[tu];
+  h+=`<tr><td>${c}<td>${x.version}`+(q&&q.status==="ok"?`<td>${METRICS[0].fmt(q.time_s)}<td>${METRICS[1].fmt(q.peak_mem_bytes)}<td>${METRICS[2].fmt(q.obj_bytes)}`:`<td colspan=3>${q?"failed":"n/a"}`)+"</tr>"}
+ $("table").innerHTML=h+"</table>";
+}
+</script>
+</body>
+</html>

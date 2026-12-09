@@ -53,6 +53,17 @@ jobs:
     - name: Build
       run: cmake --build ${{github.workspace}}/build --target docs
 
+    # The compile-cost dashboard (see compile-dashboard.yml) keeps its page and
+    # data under dashboard/ on the gh-pages branch. Pages is deployed from this
+    # artifact, so carry that directory into the site at /dashboard/.
+    - name: Add the compile-cost dashboard
+      run: |
+        if git ls-remote --exit-code --heads origin gh-pages >/dev/null; then
+          git fetch --depth 1 origin gh-pages
+          mkdir -p build/docs/dashboard
+          git archive FETCH_HEAD dashboard | tar -x -C build/docs || true
+        fi
+
     - name: Setup Pages
       uses: actions/configure-pages@v4
 
