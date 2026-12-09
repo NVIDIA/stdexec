@@ -1,15 +1,14 @@
-// Coroutines: exec::task awaiting senders.
-#include <exec/task.hpp>
+// Coroutines: ex::task awaiting senders.
 #include <stdexec/execution.hpp>
 
 namespace ex = STDEXEC;
 
-exec::task<int> inner(int i)
+ex::task<int> inner(int i)
 {
   co_return co_await ex::just(i);
 }
 
-exec::task<int> outer()
+ex::task<int> outer()
 {
   int sum = 0;
   for (int i = 0; i < 4; ++i)
