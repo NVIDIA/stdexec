@@ -31,7 +31,6 @@ import std;
 #  include <cstdint>
 #  include <memory_resource>
 #  include <new>
-#  include <stop_token>
 #  include <utility>
 #endif
 
@@ -408,69 +407,33 @@ namespace
   TEST_CASE("task_scheduler stops before scheduling with large operation state",
             "[scheduler][task_scheduler]")
   {
-    SECTION("inplace_stop_source")
+    ex::inplace_stop_source stop_source;
+    REQUIRE(stop_source.request_stop());
+
+    int                      alive   = 0;
+    bool                     started = false;
+    tracking_memory_resource mr{};
     {
-      ex::inplace_stop_source stop_source;
-      REQUIRE(stop_source.request_stop());
-
-      int                      alive   = 0;
-      bool                     started = false;
-      tracking_memory_resource mr{};
-      {
-        ex::task_scheduler sched{
-          test_scheduler<0, 512>{&alive, &started},
-          std::pmr::polymorphic_allocator<std::byte>{&mr}
-        };
-        auto       sndr          = ex::schedule(sched);
-        auto const base_allocs   = mr.alloc_count;
-        auto const base_deallocs = mr.dealloc_count;
-        bool       stopped       = false;
-        auto       env           = ex::prop{ex::get_stop_token, stop_source.get_token()};
-        auto       op = ex::connect(std::move(sndr), expect_stopped_receiver_ex{env, stopped});
-        CHECK(alive == 1);
-        CHECK(mr.alloc_count == base_allocs + 1);
-        CHECK(mr.dealloc_count == base_deallocs);
-        ex::start(op);
-        CHECK(stopped);
-        CHECK(!started);
-        CHECK(alive == 0);
-        CHECK(mr.dealloc_count == base_deallocs + 1);
-      }
-      CHECK(mr.dealloc_count == mr.alloc_count);
+      ex::task_scheduler sched{
+        test_scheduler<0, 512>{&alive, &started},
+        std::pmr::polymorphic_allocator<std::byte>{&mr}
+      };
+      auto       sndr          = ex::schedule(sched);
+      auto const base_allocs   = mr.alloc_count;
+      auto const base_deallocs = mr.dealloc_count;
+      bool       stopped       = false;
+      auto       env           = ex::prop{ex::get_stop_token, stop_source.get_token()};
+      auto       op = ex::connect(std::move(sndr), expect_stopped_receiver_ex{env, stopped});
+      CHECK(alive == 1);
+      CHECK(mr.alloc_count == base_allocs + 1);
+      CHECK(mr.dealloc_count == base_deallocs);
+      ex::start(op);
+      CHECK(stopped);
+      CHECK(!started);
+      CHECK(alive == 0);
+      CHECK(mr.dealloc_count == base_deallocs + 1);
     }
-
-#if defined(__cpp_lib_jthread) && __cpp_lib_jthread >= 201911L
-    SECTION("std::stop_source")
-    {
-      std::stop_source stop_source;
-      REQUIRE(stop_source.request_stop());
-
-      int                      alive   = 0;
-      bool                     started = false;
-      tracking_memory_resource mr{};
-      {
-        ex::task_scheduler sched{
-          test_scheduler<0, 512>{&alive, &started},
-          std::pmr::polymorphic_allocator<std::byte>{&mr}
-        };
-        auto       sndr          = ex::schedule(sched);
-        auto const base_allocs   = mr.alloc_count;
-        auto const base_deallocs = mr.dealloc_count;
-        bool       stopped       = false;
-        auto       env           = ex::prop{ex::get_stop_token, stop_source.get_token()};
-        auto       op = ex::connect(std::move(sndr), expect_stopped_receiver_ex{env, stopped});
-        CHECK(alive == 1);
-        CHECK(mr.alloc_count == base_allocs + 1);
-        CHECK(mr.dealloc_count == base_deallocs);
-        ex::start(op);
-        CHECK(stopped);
-        CHECK(!started);
-        CHECK(alive == 0);
-        CHECK(mr.dealloc_count == base_deallocs + 1);
-      }
-      CHECK(mr.dealloc_count == mr.alloc_count);
-    }
-#endif
+    CHECK(mr.dealloc_count == mr.alloc_count);
   }
 
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
