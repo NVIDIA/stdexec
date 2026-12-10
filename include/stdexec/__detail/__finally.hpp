@@ -163,16 +163,17 @@ namespace STDEXEC
     // __finally_(initial, final): when the initial sender completes, its results are saved,
     // its operation is destroyed, and the final sender is started. When that completes with a
     // value, the saved results are sent. Its errors and stopped completions are sent instead.
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       static constexpr bool __connects_children = false;
 
-      using __facade::__defaults::__env_for;
-      using __facade::__defaults::__get_env;
+      // The initial sender sees the forwarded environment of the receiver.
+      // (__mk_env2_t asks where it completes in that environment.)
+      using __facade::__forwarding_defaults::__env_for;
+      using __facade::__forwarding_defaults::__get_env;
 
       // The final sender starts where the initial sender completed, which its
-      // environment says (see __facade::__mk_env2_t). (The initial sender sees
-      // the receiver's environment.)
+      // environment says (see __facade::__mk_env2_t).
       template <class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(__facade::__child<1>,

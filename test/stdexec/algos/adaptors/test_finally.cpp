@@ -34,6 +34,22 @@ namespace
   static_assert(constexpr_connect_and_start(exec::finally(just(5), just())) == 5);
 #endif
 
+  // A query that is forwarded to children, and one that is not
+  struct fwd_query_t
+    : __query<fwd_query_t>
+    , forwarding_query_t
+  {
+    using __query<fwd_query_t>::operator();
+  };
+
+  struct local_query_t : __query<local_query_t>
+  {
+    using __query<local_query_t>::operator();
+  };
+
+  inline constexpr fwd_query_t   fwd_query{};
+  inline constexpr local_query_t local_query{};
+
   TEST_CASE("finally is a sender", "[adaptors][finally]")
   {
     auto s = exec::finally(just(), just());
@@ -215,5 +231,19 @@ namespace
     // One that does not ask does.
     auto does_not_ask = exec::finally(initial, just());
     STATIC_REQUIRE(sender_in<decltype(does_not_ask), ex::env<>>);
+  }
+
+  TEST_CASE("finally gives the initial sender the receiver's environment forwarded",
+            "[adaptors][finally]")
+  {
+    using env_t = ex::env<ex::prop<fwd_query_t, int>, ex::prop<local_query_t, int>>;
+
+    // The initial sender sees the queries that are forwarded to children...
+    auto fwd = exec::finally(read_env(fwd_query), just());
+    STATIC_REQUIRE(sender_in<decltype(fwd), env_t>);
+
+    // ...and not the others.
+    auto local = exec::finally(read_env(local_query), just());
+    STATIC_REQUIRE(!sender_in<decltype(local), env_t>);
   }
 }  // namespace
