@@ -37,7 +37,6 @@ import stdexec;
 #  include "__senders.hpp"
 #  include "__spawn_common.hpp"
 #  include "__storage.hpp"
-#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
 
 #  if !STDEXEC_USE_MODULES()
@@ -201,20 +200,7 @@ namespace STDEXEC
       template <class _Tag, class... _Ts>
       void __set_complete(_Ts&&... __ts) noexcept
       {
-        STDEXEC_TRY
-        {
-          using __tuple_t = __decayed_tuple<_Tag, _Ts...>;
-          __state_->__result_.template emplace<__tuple_t>(_Tag{}, static_cast<_Ts&&>(__ts)...);
-        }
-        STDEXEC_CATCH_ALL
-        {
-          if constexpr (!__nothrow_decay_copyable<_Ts...>)
-          {
-            using tuple_t = __decayed_tuple<set_error_t, std::exception_ptr>;
-            __state_->__result_.template emplace<tuple_t>(set_error_t{}, std::current_exception());
-          }
-        }
-
+        __state_->__result_.__save(_Tag(), static_cast<_Ts&&>(__ts)...);
         __state_->__complete();
       }
     };

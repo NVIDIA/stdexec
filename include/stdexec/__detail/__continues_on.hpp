@@ -57,43 +57,7 @@ namespace STDEXEC
     // when the child completes, however it completes
     using __mk_env2_t = __facade::__mk_env2_t<set_value_t, set_error_t, set_stopped_t>;
 
-    // Saves a completion in __storage, and then starts the nested operation __op, keyed by
-    // _Key. If decay-copying the completion's arguments throws, saves the exception as an
-    // error instead. If they cannot be decay-copied, reports a type error on behalf of
-    // _AlgoTag.
-    template <class _AlgoTag, class _Key, class _Storage, class _OpState, class _Tag, class... _Args>
-    STDEXEC_ATTRIBUTE(host, device)
-    constexpr auto __save_and_start(_Storage& __storage,
-                                    _OpState& __op,
-                                    _Tag      __tag,
-                                    _Args&&... __args) noexcept
-    {
-      if constexpr (!__decay_copyable<_Args...>)
-      {
-        return __facade::__decay_copy_error<_AlgoTag, _Args...>();
-      }
-      else
-      {
-        if constexpr (__nothrow_decay_copyable<_Args...>)
-        {
-          __storage.__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
-        }
-        else
-        {
-          STDEXEC_TRY
-          {
-            __storage.__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
-          }
-          STDEXEC_CATCH_ALL
-          {
-            __storage.__emplace_from(__mktuple, set_error, std::current_exception());
-          }
-        }
-        return __facade::__start_nested<_Key>(__op);
-      }
-    }
-
-    // Sends the completion that __save_and_start saved
+    // Sends the completion that __results_storage::__save saved
     template <class _Storage, class _Receiver>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto __send_saved(_Storage& __storage, _Receiver& __rcvr) noexcept
@@ -222,7 +186,8 @@ namespace STDEXEC
       template <class _Sender, class _Receiver>
       using __state_type = __state<_Sender, _Receiver>;
 
-      // The child completed: save the results, then hop to the scheduler.
+      // The child completed: save the results, then hop to the scheduler. If
+      // the results cannot be decay-copied, that is a type error.
       template <class _State, class _Tag, class... _Args>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __complete(__facade::__child<0>,
@@ -230,11 +195,15 @@ namespace STDEXEC
                                        _Tag    __tag,
                                        _Args&&... __args) noexcept
       {
-        return __trnsfr::__save_and_start<continues_on_t, __sched_op>(__state.__storage_,
-                                                                      __state.__op_,
-                                                                      __tag,
-                                                                      static_cast<_Args&&>(
-                                                                        __args)...);
+        if constexpr (!__decay_copyable<_Args...>)
+        {
+          return __facade::__decay_copy_error<continues_on_t, _Args...>();
+        }
+        else
+        {
+          __state.__storage_.__save(__tag, static_cast<_Args&&>(__args)...);
+          return __facade::__start_nested<__sched_op>(__state.__op_);
+        }
       }
 
       // On the scheduler: send the saved results.

@@ -21,7 +21,7 @@
 #include "../stdexec/stop_token.hpp"
 #include "stoppable_base.hpp"
 
-#include <exception>
+#include <cstddef>
 
 #include "../stdexec/__detail/__prologue.hpp"
 
@@ -164,29 +164,16 @@ namespace experimental::execution
      private:
       template <class _State, class _Tag, class... _Args>
       STDEXEC_ATTRIBUTE(host, device)
-      static constexpr void __save(_State& __state, _Tag, _Args&&... __args) noexcept
+      static constexpr void __save(_State& __state, _Tag __tag, _Args&&... __args) noexcept
       {
-        using __error_t  = __tuple<set_error_t, std::exception_ptr>;
-        using __result_t = __decayed_tuple<_Tag, _Args...>;
-        bool __expect    = false;
+        bool __expect = false;
         if (__state.__emplaced_.compare_exchange_strong(__expect,
                                                         true,
                                                         __std::memory_order_relaxed,
                                                         __std::memory_order_relaxed))
         {
-          STDEXEC_TRY
-          {
-            // This emplacement can happen only once
-            __state.__result_.template emplace<__result_t>(_Tag{}, static_cast<_Args&&>(__args)...);
-          }
-          STDEXEC_CATCH_ALL
-          {
-            if constexpr (__nothrow_decay_copyable<_Args...>)
-              __std::unreachable();
-            else
-              __state.__result_.template emplace<__error_t>(set_error_t{},
-                                                            std::current_exception());
-          }
+          // This emplacement can happen only once
+          __state.__result_.__save(__tag, static_cast<_Args&&>(__args)...);
 
           // stop pending operations
           __state.__stop_source_.request_stop();

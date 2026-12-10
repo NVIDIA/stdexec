@@ -18,7 +18,7 @@
 #include "../stdexec/__detail/__storage.hpp"
 #include "../stdexec/execution.hpp"
 
-#include <exception>
+#include <utility>
 
 #include "../stdexec/__detail/__prologue.hpp"
 
@@ -438,23 +438,7 @@ namespace experimental::execution
                                        Tag    tag,
                                        Args&&... args) noexcept
       {
-        if constexpr (STDEXEC::__nothrow_decay_copyable<Args...>)
-        {
-          state._cache_.__emplace_from(STDEXEC::__mktuple, tag, static_cast<Args&&>(args)...);
-        }
-        else
-        {
-          STDEXEC_TRY
-          {
-            state._cache_.__emplace_from(STDEXEC::__mktuple, tag, static_cast<Args&&>(args)...);
-          }
-          STDEXEC_CATCH_ALL
-          {
-            state._cache_.__emplace_from(STDEXEC::__mktuple,
-                                         STDEXEC::set_error,
-                                         ::std::current_exception());
-          }
-        }
+        state._cache_.__save(tag, static_cast<Args&&>(args)...);
         state._child_op_.reset();
         if constexpr (State::_connectable)
           return STDEXEC::__facade::__start_nested<_fork_op>(state._fork_op_);
