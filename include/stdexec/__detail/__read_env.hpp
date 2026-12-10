@@ -87,14 +87,7 @@ namespace STDEXEC
       static constexpr bool __depends_on_env = true;
 
       template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr) noexcept
-        -> __state_of<_Receiver, __decay_t<__facade::__data_of_t<_Sender>>>::__t
-      {
-        using __state_t = __state_of<_Receiver, __decay_t<__facade::__data_of_t<_Sender>>>::__t;
-        return __state_t{static_cast<_Receiver&&>(__rcvr),
-                         __facade::__get_data(static_cast<_Sender&&>(__sndr))};
-      }
+      using __state_type = __state_of<_Receiver, __decay_t<__facade::__data_of_t<_Sender>>>::__t;
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(host, device)

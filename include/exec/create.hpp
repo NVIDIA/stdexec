@@ -167,15 +167,8 @@ namespace experimental::execution
         return {};
       }
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__state<_Sender, _Receiver>::__nothrow_v) -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
+      using __state_type = __state<_Sender, _Receiver>;
 
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept

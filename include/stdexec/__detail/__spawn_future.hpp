@@ -696,8 +696,6 @@ namespace STDEXEC
       template <class _Sender>
       using __spawn_future_state_t = __decay_t<__facade::__data_of_t<_Sender>>::element_type;
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline)
       static constexpr auto __nested_sender(__spawned, _Sender const &, _Env const &...) noexcept
@@ -708,11 +706,7 @@ namespace STDEXEC
       }
 
       template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr) noexcept
-        -> __future_operation<__decay_t<_Sender>, _Receiver>
-      {
-        return {std::move(__facade::__get_data(__sndr)), std::move(__rcvr)};
-      }
+      using __state_type = __future_operation<__decay_t<_Sender>, _Receiver>;
 
       // (Once the operation waits for the results, they can be sent at any time, so the
       // path that waits does not touch the state again.)
@@ -770,7 +764,13 @@ namespace STDEXEC
     {
       using __base = __future_operation_base<_Sender>;
 
-      __future_operation(__base::__unique_ptr_t&& __future, _Receiver __rcvr) noexcept
+      template <class _CvSender>
+      explicit __future_operation(_CvSender&& __sndr, _Receiver&& __rcvr) noexcept
+        : __future_operation(std::move(__facade::__get_data(__sndr)),
+                             static_cast<_Receiver&&>(__rcvr))
+      {}
+
+      __future_operation(__base::__unique_ptr_t&& __future, _Receiver&& __rcvr) noexcept
         : __future_operation_base<_Sender>(std::move(__future))
         , __rcvr_(std::move(__rcvr))
       {}

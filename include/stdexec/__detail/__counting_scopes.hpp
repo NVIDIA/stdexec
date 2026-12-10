@@ -143,9 +143,13 @@ namespace STDEXEC
       using __op_t =
         __facade::__state_op_t<_Rcvr, connect_result_t, __sched_sender_t, __sched_rcvr_t>;
 
-      explicit __join_state(__base_scope* __scope, _Rcvr __rcvr)
+      // (The algorithm, which is not complete here, is named through the
+      // sender.)
+      using __algo_t = __facade::__algorithm<typename __decay_t<_Sender>::__tag_t>;
+
+      explicit __join_state(_Sender&& __sndr, _Rcvr&& __rcvr)
         noexcept(__nothrow_connectable<__sched_sender_t, __sched_rcvr_t>)
-        : __join_state_base(__scope, &__join_state::__notify)
+        : __join_state_base(__algo_t::__scope_of(__sndr), &__join_state::__notify)
         , __rcvr_(std::move(__rcvr))
         , __op_(__facade::__make_state_op<_Rcvr>(STDEXEC::connect,
                                                  schedule(
@@ -174,8 +178,6 @@ namespace STDEXEC
       template <class _Sender>
       static constexpr bool __depends_on_env = true;
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline)
       static constexpr auto __nested_sender(__joined, _Sender const &, _Env const &...) noexcept
@@ -186,44 +188,32 @@ namespace STDEXEC
 
       template <class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(always_inline)
-      static constexpr auto __nested_sender(__sched_op, _Sender const &, _Env const & __env)
+      static constexpr auto __nested_sender(__sched_op,
+                                            _Sender const &,
+                                            _Env const & __env) noexcept
+        -> __facade::__schedule_op<__scheduler_of_t<_Env>>
       {
-        return STDEXEC::schedule(get_start_scheduler(__env));
-      }
-
-      template <class _Sender, class _Env>
-      STDEXEC_ATTRIBUTE(always_inline)
-      static constexpr auto __nested_attrs(__sched_op, _Sender const &, _Env const & __env) noexcept
-      {
-        return __facade::__schedule_attrs<__scheduler_of_t<_Env>>{get_start_scheduler(__env)};
+        return {get_start_scheduler(__env)};
       }
 
       // Joining needs a start scheduler in the receiver's environment.
-      template <template <class...> class _StateT = __join_state, class _Sender, class _Receiver>
-        requires __callable<get_start_scheduler_t, env_of_t<_Receiver> const &>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr) noexcept(
-        __nothrow_constructible_from<_StateT<_Sender, _Receiver>, __base_scope*, _Receiver>)
-        -> __join_state<_Sender, _Receiver>
-      {
-        __base_scope* __scope = __facade::__get_data(__sndr);
-        return __join_state<_Sender, _Receiver>(__scope, std::move(__rcvr));
-      }
-
-      template <template <class...> class _StateT = __join_state, class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&&, _Receiver) noexcept
-      {
-        return __mexception<_WHAT_(_JOINING_A_COUNTING_SCOPE_NEEDS_A_SCHEDULER_IN_THE_ENVIRONMENT_),
-                            _WHY_(
-                              _THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_),
-                            _WHERE_(STDEXEC::_IN_ALGORITHM_, __scope_join_t),
-                            _WITH_SENDER_(__decay_t<_Sender>),
-                            _WITH_ENVIRONMENT_(env_of_t<_Receiver>)>();
-      }
-
       template <class _Sender, class _Receiver>
-      using __state_type =
-        decltype(__join_algo::__get_state<__mconst<__ignore>::__f>(__declval<_Sender>(),
-                                                                   __declval<_Receiver>()));
+      using __state_type = __if_c<
+        __callable<get_start_scheduler_t, env_of_t<_Receiver> const &>,
+        __join_state<_Sender, _Receiver>,
+        __mexception<_WHAT_(_JOINING_A_COUNTING_SCOPE_NEEDS_A_SCHEDULER_IN_THE_ENVIRONMENT_),
+                     _WHY_(_THE_CURRENT_EXECUTION_ENVIRONMENT_DOES_NOT_HAVE_A_START_SCHEDULER_),
+                     _WHERE_(STDEXEC::_IN_ALGORITHM_, __scope_join_t),
+                     _WITH_SENDER_(__decay_t<_Sender>),
+                     _WITH_ENVIRONMENT_(env_of_t<_Receiver>)>>;
+
+      // The scope that the sender joins. (The scopes derive from __base_scope
+      // privately, and befriend this algorithm.)
+      template <class _Sender>
+      static constexpr auto __scope_of(_Sender const & __sndr) noexcept -> __base_scope*
+      {
+        return __facade::__get_data(__sndr);
+      }
 
       // (Once the operation is registered with the scope, the scope can complete it at any
       // time, so the path that registers it does not touch the state again.)

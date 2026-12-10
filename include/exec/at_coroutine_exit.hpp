@@ -109,7 +109,7 @@ namespace experimental::execution
         // if the sender's environment refers back to the sender, this one
         // refers back to us
         auto get_env() const &&
-          requires STDEXEC::__detail::__env_refers_to_provider<_Sender>
+          requires(!STDEXEC::__detail::__has_get_env_member<_Sender const &&>)
         = delete;
 
         _Sender __sender_;

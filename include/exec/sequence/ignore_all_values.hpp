@@ -221,8 +221,6 @@ namespace experimental::execution
       // (The operation subscribes to the sequence, which the facade cannot connect.)
       static constexpr bool __connects_children = false;
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline)
       static constexpr auto __nested_sender(__subscription,
@@ -236,15 +234,6 @@ namespace experimental::execution
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver>
       using __state_type = __state<_Sender, _Receiver>;
-
-      template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__nothrow_constructible_from<__state<_Sender, _Receiver>, _Sender, _Receiver>)
-          -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept

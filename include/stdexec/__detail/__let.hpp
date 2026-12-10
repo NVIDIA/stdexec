@@ -311,21 +311,9 @@ namespace STDEXEC
         return {};
       }
 
-      using __facade::__defaults::__nested_sender;
-
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver>
       using __state_type = __state<_LetTag, _Sender, _Receiver>;
-
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__state<_LetTag, _Sender, _Receiver>::__nothrow_v)
-          -> __state<_LetTag, _Sender, _Receiver>
-      {
-        return __state<_LetTag, _Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                                    static_cast<_Receiver&&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(always_inline, host, device)

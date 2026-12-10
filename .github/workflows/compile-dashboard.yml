@@ -1,0 +1,171 @@
+# Nightly compile-cost dashboard: compile time, peak memory, and object-file
+# size of a few benchmark translation units (tools/compile-bench/sources) for
+# each supported compiler. Results are appended to dashboard/data/history.json
+# on the gh-pages branch; the docs workflow (gh-pages.yml) serves that
+# directory at /dashboard/ next to the docs, so this workflow ends by asking it
+# to redeploy.
+#
+# To seed the history, run this workflow by hand with `backfill_days` set to N:
+# instead of measuring today's checkout it measures the last main commit of each
+# of the previous N days, on the same runner types as the nightly runs, so the
+# seeded numbers are comparable with later ones. Re-running a backfill replaces
+# the entries for the same commits.
+name: Compile-cost dashboard
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # nightly, off the hour
+  workflow_dispatch:
+    inputs:
+      backfill_days:
+        description: "Measure main's history for the previous N days instead of today's checkout (0: normal nightly run)"
+        type: number
+        default: 0
+
+env:
+  BACKFILL_DAYS: ${{ inputs.backfill_days || 0 }}
+
+concurrency:
+  group: compile-dashboard
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  measure-linux:
+    # Scheduled runs on forks would only burn their owners' minutes.
+    if: github.repository == 'NVIDIA/stdexec' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    name: ${{ matrix.compiler }}
+    timeout-minutes: 350 # a backfill measures every compiler once per day of history
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Same images as the CI jobs. Compile-only: no GPU is needed for nvcc or nvc++.
+          # (The llvm22 image is only published under `latest`, as in ci.cpu.yml.)
+          - { compiler: clang, image: "latest-cpp-llvm22-cuda13.2", cxx: clang++, std: "20" }
+          - { compiler: gcc,   image: "26.12-cpp-gcc15-cuda13.5",   cxx: g++,     std: "20" }
+          - { compiler: nvcc,  image: "26.12-cpp-gcc15-cuda13.5",   cxx: nvcc,    std: "20" }
+          - { compiler: nvc++, image: "26.12-cpp-nvhpc26.9",        cxx: nvc++,   std: "20" }
+    container:
+      image: rapidsai/devcontainers:${{ matrix.image }}
+      options: -u root
+    defaults:
+      run:
+        shell: bash -l {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # a backfill needs main's history
+          persist-credentials: false
+      - name: Find the compiler and python
+        run: |
+          command -v python3 >/dev/null || { apt-get update; apt-get install -y --no-install-recommends python3; }
+          cxx=$(command -v ${{ matrix.cxx }} || ls /opt/nvidia/hpc_sdk/Linux_x86_64/*/compilers/bin/${{ matrix.cxx }} | tail -n1)
+          echo "CXX=$cxx" >> "$GITHUB_ENV"
+      - if: env.BACKFILL_DAYS == '0'
+        name: Measure
+        run: |
+          python3 tools/compile-bench/measure.py --compiler '${{ matrix.compiler }}' \
+            --cxx "$CXX" --std '${{ matrix.std }}' --out results/${{ matrix.compiler }}.json
+      - if: env.BACKFILL_DAYS != '0'
+        name: Measure the last ${{ env.BACKFILL_DAYS }} days of main
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 tools/compile-bench/backfill.py --days "$BACKFILL_DAYS" --repeats 2 \
+            --compiler '${{ matrix.compiler }}'="$CXX" --std '${{ matrix.std }}' --out-dir results
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.compiler }}
+          path: results
+          if-no-files-found: error
+
+  measure-windows:
+    if: github.repository == 'NVIDIA/stdexec' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    name: msvc
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Enter the Visual Studio developer environment
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
+                  -latest -products * -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Add-Content $env:GITHUB_ENV "$($Matches[1])=$($Matches[2])" }
+          }
+      - run: python -m pip install psutil
+        shell: pwsh
+      - if: env.BACKFILL_DAYS == '0'
+        name: Measure
+        shell: pwsh
+        run: python tools/compile-bench/measure.py --compiler msvc --cxx cl --std 20 --out results/msvc.json
+      - if: env.BACKFILL_DAYS != '0'
+        name: Measure the last ${{ env.BACKFILL_DAYS }} days of main
+        shell: pwsh
+        run: python tools/compile-bench/backfill.py --days $env:BACKFILL_DAYS --repeats 2 --compiler msvc=cl --std 20 --out-dir results
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-msvc
+          path: results
+          if-no-files-found: error
+
+  publish:
+    # Publish whatever was measured, even if one compiler failed.
+    needs: [measure-linux, measure-windows]
+    if: ${{ !cancelled() && (needs.measure-linux.result != 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to gh-pages
+      actions: write  # dispatch the docs deployment
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+          persist-credentials: true # for the push below
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - name: Update the dashboard
+        run: |
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$BACKFILL_DAYS" = 0 ]; then
+            python3 src/tools/compile-bench/aggregate.py \
+              --results results --history pages/dashboard/data/history.json \
+              --sha "${GITHUB_SHA}" --run-id "${GITHUB_RUN_ID}" --run-url "$url"
+          else
+            python3 src/tools/compile-bench/aggregate.py --backfill \
+              --results results --history pages/dashboard/data/history.json --run-url "$url"
+          fi
+          cp src/tools/compile-bench/dashboard/index.html pages/dashboard/index.html
+          touch pages/.nojekyll
+      - name: Commit to gh-pages
+        working-directory: pages
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dashboard .nojekyll
+          # Re-running a job for the same commits produces identical data.
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "Compile-cost dashboard: $([ "$BACKFILL_DAYS" = 0 ] && echo "${GITHUB_SHA::10} ($(date -u +%F))" || echo "backfill $BACKFILL_DAYS days")"
+          # Retry once if something else pushed to gh-pages in the meantime.
+          git push origin HEAD:gh-pages || { git pull --rebase origin gh-pages && git push origin HEAD:gh-pages; }
+      - name: Redeploy the Pages site so it picks up the new data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run gh-pages.yml --repo "${GITHUB_REPOSITORY}" --ref main

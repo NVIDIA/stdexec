@@ -24,6 +24,16 @@
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 
+#if STDEXEC_USE_MODULES()
+import std;
+#else
+#  include <cstddef>
+#  include <cstdint>
+#  include <memory_resource>
+#  include <new>
+#  include <utility>
+#endif
+
 namespace ex = STDEXEC;
 
 namespace
@@ -99,7 +109,7 @@ namespace
     ex::task_scheduler sched{dummy_scheduler<test_domain>{}};
     auto               sndr = ex::on(sched,
                        ex::just(-1)
-                         | ex::bulk_chunked(ex::par_unseq, 100, [](size_t, size_t, int &) {}));
+                         | ex::bulk_chunked(ex::par_unseq, 100, [](size_t, size_t, int&) {}));
     g_called                = false;
     auto [val]              = ex::sync_wait(std::move(sndr)).value();
     CHECK(val == -1);
@@ -109,7 +119,7 @@ namespace
   TEST_CASE("bulk dispatches correctly through task_scheduler", "[scheduler][task_scheduler]")
   {
     ex::task_scheduler sched{dummy_scheduler<test_domain>{}};
-    auto sndr  = ex::on(sched, ex::just(-1) | ex::bulk(ex::par_unseq, 100, [](size_t, int &) {}));
+    auto sndr  = ex::on(sched, ex::just(-1) | ex::bulk(ex::par_unseq, 100, [](size_t, int&) {}));
     g_called   = false;
     auto [val] = ex::sync_wait(std::move(sndr)).value();
     CHECK(val == -1);
@@ -135,4 +145,381 @@ namespace
     auto result = ex::sync_wait(std::move(sndr));
     CHECK(!result.has_value());
   }
+
+  struct tracking_memory_resource : std::pmr::memory_resource
+  {
+    std::size_t alloc_count{0};
+    std::size_t dealloc_count{0};
+    std::size_t fail_after{static_cast<std::size_t>(-1)};
+
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override
+    {
+#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+      if (alloc_count >= fail_after)
+      {
+        throw std::bad_alloc{};
+      }
+#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+      ++alloc_count;
+      return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override
+    {
+      ++dealloc_count;
+      std::pmr::new_delete_resource()->deallocate(p, bytes, alignment);
+    }
+
+    bool do_is_equal(std::pmr::memory_resource const & other) const noexcept override
+    {
+      return this == &other;
+    }
+  };
+
+  template <int Errc, std::size_t StateSize, std::size_t StateAlign = alignof(void*)>
+  struct test_scheduler
+  {
+    using scheduler_concept = ex::scheduler_tag;
+
+    int*  alive{nullptr};
+    bool* started{nullptr};
+
+    struct sender
+    {
+      using sender_concept = ex::sender_tag;
+
+      int*  alive{nullptr};
+      bool* started{nullptr};
+
+      struct attrs
+      {
+        int*  alive{nullptr};
+        bool* started{nullptr};
+
+        auto query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept -> test_scheduler
+        {
+          return test_scheduler{alive, started};
+        }
+      };
+
+      template <class Rcvr>
+      struct alignas(StateAlign) state
+      {
+        using operation_state_concept = ex::operation_state_tag;
+
+        explicit state(Rcvr rcvr, int* a, bool* s) noexcept
+          : rcvr_(std::move(rcvr))
+          , alive_(a)
+          , started_(s)
+        {
+          CHECK(reinterpret_cast<std::uintptr_t>(this) % alignof(state) == 0);
+          if (alive_ != nullptr)
+          {
+            ++(*alive_);
+          }
+        }
+
+        state(state&&)                = delete;
+        state(state const &)          = delete;
+        auto operator=(state&&)       = delete;
+        auto operator=(state const &) = delete;
+
+        ~state()
+        {
+          if (alive_ != nullptr)
+          {
+            --(*alive_);
+          }
+        }
+
+        void start() & noexcept
+        {
+          if (started_ != nullptr)
+          {
+            *started_ = true;
+          }
+          ex::set_value(std::move(rcvr_));
+        }
+
+        Rcvr      rcvr_;
+        int*      alive_{nullptr};
+        bool*     started_{nullptr};
+        std::byte padding_[StateSize]{};
+      };
+
+      template <class...>
+      static consteval auto get_completion_signatures() noexcept
+      {
+        return ex::completion_signatures<ex::set_value_t()>{};
+      }
+
+      auto get_env() const noexcept -> attrs
+      {
+        return attrs{alive, started};
+      }
+
+      template <class Rcvr>
+      auto connect(Rcvr rcvr) const -> state<Rcvr>
+      {
+#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+        if constexpr (Errc != 0)
+        {
+          throw Errc;
+        }
+        else
+#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+        {
+          return state<Rcvr>{std::move(rcvr), alive, started};
+        }
+      }
+    };
+
+    static constexpr auto
+    query(ex::get_forward_progress_guarantee_t) noexcept -> ex::forward_progress_guarantee
+    {
+      return ex::forward_progress_guarantee::weakly_parallel;
+    }
+
+    auto schedule() const noexcept -> sender
+    {
+      return sender{alive, started};
+    }
+
+    friend bool operator==(test_scheduler const &, test_scheduler const &) noexcept = default;
+  };
+
+  TEST_CASE("task_scheduler supports large and over-aligned schedule operation states",
+            "[scheduler][task_scheduler]")
+  {
+    SECTION("large operation state")
+    {
+      int                      alive   = 0;
+      bool                     started = false;
+      tracking_memory_resource mr{};
+      {
+        ex::task_scheduler sched{
+          test_scheduler<0, 512>{&alive, &started},
+          std::pmr::polymorphic_allocator<std::byte>{&mr}
+        };
+        auto       sndr          = ex::schedule(sched);
+        auto const base_allocs   = mr.alloc_count;
+        auto const base_deallocs = mr.dealloc_count;
+        auto       op            = ex::connect(std::move(sndr), expect_value_receiver{});
+        CHECK(alive == 1);
+        CHECK(mr.alloc_count == base_allocs + 1);
+        CHECK(mr.dealloc_count == base_deallocs);
+        ex::start(op);
+        CHECK(started);
+        CHECK(alive == 0);
+        CHECK(mr.dealloc_count == base_deallocs + 1);
+      }
+      CHECK(mr.dealloc_count == mr.alloc_count);
+    }
+
+    SECTION("over-aligned small operation state falls back to allocator")
+    {
+      int                      alive   = 0;
+      bool                     started = false;
+      tracking_memory_resource mr{};
+      {
+        ex::task_scheduler sched{
+          test_scheduler<0, 1, 64>{&alive, &started},
+          std::pmr::polymorphic_allocator<std::byte>{&mr}
+        };
+        auto       sndr          = ex::schedule(sched);
+        auto const base_allocs   = mr.alloc_count;
+        auto const base_deallocs = mr.dealloc_count;
+        auto       op            = ex::connect(std::move(sndr), expect_value_receiver{});
+        CHECK(alive == 1);
+        CHECK(mr.alloc_count == base_allocs + 1);
+        CHECK(mr.dealloc_count == base_deallocs);
+        ex::start(op);
+        CHECK(started);
+        CHECK(alive == 0);
+        CHECK(mr.dealloc_count == base_deallocs + 1);
+      }
+      CHECK(mr.dealloc_count == mr.alloc_count);
+
+      // Also exercise default std::allocator path with alignment > STDEXEC_TASK_SCHEDULE_OPSTATE_ALIGN
+      alive   = 0;
+      started = false;
+      ex::task_scheduler default_sched{
+        test_scheduler<0, 1, 64>{&alive, &started}
+      };
+      ex::sync_wait(ex::schedule(default_sched));
+      CHECK(started);
+      CHECK(alive == 0);
+    }
+  }
+
+  TEST_CASE("task_scheduler destroys connected operation state when never started",
+            "[scheduler][task_scheduler]")
+  {
+    SECTION("inline operation state")
+    {
+      int                      alive = 0;
+      tracking_memory_resource mr{};
+      {
+        ex::task_scheduler sched{
+          test_scheduler<0, 1>{&alive, nullptr},
+          std::pmr::polymorphic_allocator<std::byte>{&mr}
+        };
+        auto       sndr          = ex::schedule(sched);
+        auto const base_allocs   = mr.alloc_count;
+        auto const base_deallocs = mr.dealloc_count;
+        {
+          auto op = ex::connect(std::move(sndr), empty_recv::recv0{});
+          CHECK(alive == 1);
+          CHECK(mr.alloc_count == base_allocs);
+          CHECK(mr.dealloc_count == base_deallocs);
+        }
+        CHECK(alive == 0);
+        CHECK(mr.dealloc_count == base_deallocs);
+      }
+      CHECK(mr.dealloc_count == mr.alloc_count);
+    }
+
+    SECTION("heap-allocated operation state")
+    {
+      int                      alive = 0;
+      tracking_memory_resource mr{};
+      {
+        ex::task_scheduler sched{
+          test_scheduler<0, 512>{&alive, nullptr},
+          std::pmr::polymorphic_allocator<std::byte>{&mr}
+        };
+        auto       sndr          = ex::schedule(sched);
+        auto const base_allocs   = mr.alloc_count;
+        auto const base_deallocs = mr.dealloc_count;
+        {
+          auto op = ex::connect(std::move(sndr), empty_recv::recv0{});
+          CHECK(alive == 1);
+          CHECK(mr.alloc_count == base_allocs + 1);
+          CHECK(mr.dealloc_count == base_deallocs);
+        }
+        CHECK(alive == 0);
+        CHECK(mr.dealloc_count == base_deallocs + 1);
+      }
+      CHECK(mr.dealloc_count == mr.alloc_count);
+    }
+  }
+
+  TEST_CASE("task_scheduler stops before scheduling with large operation state",
+            "[scheduler][task_scheduler]")
+  {
+    ex::inplace_stop_source stop_source;
+    REQUIRE(stop_source.request_stop());
+
+    int                      alive   = 0;
+    bool                     started = false;
+    tracking_memory_resource mr{};
+    {
+      ex::task_scheduler sched{
+        test_scheduler<0, 512>{&alive, &started},
+        std::pmr::polymorphic_allocator<std::byte>{&mr}
+      };
+      auto       sndr          = ex::schedule(sched);
+      auto const base_allocs   = mr.alloc_count;
+      auto const base_deallocs = mr.dealloc_count;
+      bool       stopped       = false;
+      auto       env           = ex::prop{ex::get_stop_token, stop_source.get_token()};
+      auto       op = ex::connect(std::move(sndr), expect_stopped_receiver_ex{env, stopped});
+      CHECK(alive == 1);
+      CHECK(mr.alloc_count == base_allocs + 1);
+      CHECK(mr.dealloc_count == base_deallocs);
+      ex::start(op);
+      CHECK(stopped);
+      CHECK(!started);
+      CHECK(alive == 0);
+      CHECK(mr.dealloc_count == base_deallocs + 1);
+    }
+    CHECK(mr.dealloc_count == mr.alloc_count);
+  }
+
+#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+  TEST_CASE("task_scheduler propagates connect exceptions and allocation failures",
+            "[scheduler][task_scheduler]")
+  {
+    SECTION("inline connect throws")
+    {
+      int                alive = 0;
+      ex::task_scheduler sched{
+        test_scheduler<67, 1>{&alive, nullptr}
+      };
+      int caught = 0;
+      try
+      {
+        [[maybe_unused]]
+        auto op = ex::connect(ex::schedule(sched), empty_recv::recv0{});
+      }
+      catch (int e)
+      {
+        caught = e;
+      }
+      CHECK(caught == 67);
+      CHECK(alive == 0);
+    }
+
+    SECTION("heap-allocated connect throws")
+    {
+      int                      alive = 0;
+      tracking_memory_resource mr{};
+      {
+        ex::task_scheduler sched{
+          test_scheduler<67, 512>{&alive, nullptr},
+          std::pmr::polymorphic_allocator<std::byte>{&mr}
+        };
+        auto       sndr          = ex::schedule(sched);
+        auto const base_allocs   = mr.alloc_count;
+        auto const base_deallocs = mr.dealloc_count;
+        int        caught        = 0;
+        try
+        {
+          [[maybe_unused]]
+          auto op = ex::connect(std::move(sndr), empty_recv::recv0{});
+        }
+        catch (int e)
+        {
+          caught = e;
+        }
+        CHECK(caught == 67);
+        CHECK(alive == 0);
+        CHECK(mr.alloc_count == base_allocs + 1);
+        CHECK(mr.dealloc_count == base_deallocs + 1);
+      }
+      CHECK(mr.dealloc_count == mr.alloc_count);
+    }
+
+    SECTION("dynamic allocation failure throws std::bad_alloc")
+    {
+      int                      alive = 0;
+      tracking_memory_resource mr{};
+      {
+        ex::task_scheduler sched{
+          test_scheduler<0, 512>{&alive, nullptr},
+          std::pmr::polymorphic_allocator<std::byte>{&mr}
+        };
+        auto       sndr          = ex::schedule(sched);
+        auto const base_allocs   = mr.alloc_count;
+        auto const base_deallocs = mr.dealloc_count;
+        mr.fail_after            = base_allocs;
+        bool failed              = false;
+        try
+        {
+          [[maybe_unused]]
+          auto op = ex::connect(std::move(sndr), empty_recv::recv0{});
+        }
+        catch (std::bad_alloc const &)
+        {
+          failed = true;
+        }
+        CHECK(failed);
+        CHECK(alive == 0);
+        CHECK(mr.alloc_count == base_allocs);
+        CHECK(mr.dealloc_count == base_deallocs);
+      }
+      CHECK(mr.dealloc_count == mr.alloc_count);
+    }
+  }
+#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
 }  // namespace

@@ -150,11 +150,13 @@ namespace experimental::execution
     {
       using __query_t = _Query;
 
-      template <class _CvDefault>
-      constexpr explicit __state(_Receiver&& __rcvr, _CvDefault&& __default)
-        noexcept(__nothrow_constructible_from<_Stored, _CvDefault>)
+      template <class _Sender>
+      constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr)
+        noexcept(__nothrow_constructible_from<
+                 _Stored,
+                 __copy_cvref_t<_Sender, typename __decay_t<_Sender>::__data_t::__default_t>>)
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
-        , __default_(static_cast<_CvDefault&&>(__default))
+        , __default_(__facade::__get_data(static_cast<_Sender&&>(__sndr)).__default_)
       {}
 
       STDEXEC_IMMOVABLE(__state);
@@ -182,17 +184,7 @@ namespace experimental::execution
       static constexpr bool __depends_on_env = true;
 
       template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__nothrow_constructible_from<
-                 __state_for_t<_Sender, _Receiver>,
-                 _Receiver,
-                 __copy_cvref_t<_Sender, typename __decay_t<_Sender>::__data_t::__default_t>>)
-          -> __state_for_t<_Sender, _Receiver>
-      {
-        return __state_for_t<_Sender, _Receiver>(
-          static_cast<_Receiver&&>(__rcvr),
-          __facade::__get_data(static_cast<_Sender&&>(__sndr)).__default_);
-      }
+      using __state_type = __state_for_t<_Sender, _Receiver>;
 
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept

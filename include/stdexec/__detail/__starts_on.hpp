@@ -190,39 +190,19 @@ namespace STDEXEC
         return __env::__join(__env2_t(__state.__env2_), STDEXEC::get_env(__state.__rcvr_));
       }
 
-      using __facade::__defaults::__nested_sender;
-
       template <class _Sender, class... _Env>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __nested_sender(__sched_op, _Sender const & __sndr, _Env const &...)
+      static constexpr auto __nested_sender(__sched_op,
+                                            _Sender const & __sndr,
+                                            _Env const &...) noexcept
+        -> __facade::__schedule_op<__facade::__data_of_t<_Sender const &>>
       {
-        return STDEXEC::schedule(__facade::__get_data(__sndr));
-      }
-
-      template <class _Sender, class... _Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __nested_attrs(__sched_op,
-                                           _Sender const & __sndr,
-                                           _Env const &...) noexcept
-      {
-        return __facade::__schedule_attrs<decltype(__facade::__get_data(__sndr))>{
-          __facade::__get_data(__sndr)};
+        return {__facade::__get_data(__sndr)};
       }
 
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver, class... _Subscribing>
       using __state_type = __state<_Sender, _Receiver, _Subscribing...>;
-
-      // (The state of a subscribed starts_on takes __facade::__subscribing_t.)
-      template <class _Sender, class _Receiver, class... _Subscribing>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr, _Subscribing...)
-        noexcept(__state<_Sender, _Receiver, _Subscribing...>::__nothrow_v)
-          -> __state<_Sender, _Receiver, _Subscribing...>
-      {
-        return __state<_Sender, _Receiver, _Subscribing...>(static_cast<_Sender&&>(__sndr),
-                                                            static_cast<_Receiver&&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(always_inline, host, device)

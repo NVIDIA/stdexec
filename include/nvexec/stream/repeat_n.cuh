@@ -98,7 +98,13 @@ namespace nv::execution::_strm
                                                 __declval<child_t>(),
                                                 __declval<body_rcvr_t>()));
 
-      explicit state(Sender&& sndr, Receiver rcvr, sched_t sched)
+      explicit state(Sender&& sndr, Receiver&& rcvr)
+        : state(static_cast<Sender&&>(sndr),
+                static_cast<Receiver&&>(rcvr),
+                _repeat_n::_sched_of(sndr, STDEXEC::get_env(rcvr)))
+      {}
+
+      explicit state(Sender&& sndr, Receiver&& rcvr, sched_t sched)
         : _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr), sched.ctx_)
         , count_(__facade::__get_data(sndr))
         , child_(__facade::__get_child<0>(static_cast<Sender&&>(sndr)))
@@ -175,16 +181,10 @@ namespace nv::execution::_strm
       static auto __nested_sender(sched_op, Sender const & sndr, Env const &... env) noexcept
       {
         if constexpr (sizeof...(Env) == 1)
-          return STDEXEC::schedule(_repeat_n::_sched_of(sndr, env...));
+          return __facade::__schedule_op<decltype(_repeat_n::_sched_of(sndr, env...))>{
+            _repeat_n::_sched_of(sndr, env...)};
         else
           return __mtype<schedule_result_t<__mfront<stream_scheduler, Sender>>>();
-      }
-
-      template <class Sender, class Env>
-      static auto __nested_attrs(sched_op, Sender const & sndr, Env const & env) noexcept
-      {
-        using sched_t = decltype(_repeat_n::_sched_of(sndr, env));
-        return __facade::__schedule_attrs<sched_t>{_repeat_n::_sched_of(sndr, env)};
       }
 
       // The body is a copy of the child, as an rvalue. (Its attributes are the child's.)
@@ -196,25 +196,15 @@ namespace nv::execution::_strm
         return static_cast<child_t&&>(const_cast<child_t&>(__facade::__get_child<0>(sndr)));
       }
 
+      // The child must be copyable.
       template <class Sender, class Receiver>
-      static auto __get_state(Sender&& sndr, Receiver rcvr)
-      {
-        using child_t = _repeat_n::child_t<Sender>;
-        if constexpr (!__std::copy_constructible<child_t>)
-        {
-          return __mexception<_WHAT_(_INVALID_ARGUMENT_),
-                              _WHERE_(_IN_ALGORITHM_, exec::repeat_n_t),
-                              _WHY_(exec::__repeat::_THE_INPUT_SENDER_MUST_BE_COPYABLE_),
-                              _WITH_SENDER_(child_t)>();
-        }
-        else
-        {
-          auto sched = _repeat_n::_sched_of(sndr, STDEXEC::get_env(rcvr));
-          return state<Sender, Receiver>(static_cast<Sender&&>(sndr),
-                                         static_cast<Receiver&&>(rcvr),
-                                         std::move(sched));
-        }
-      }
+      using __state_type =
+        __if_c<__std::copy_constructible<_repeat_n::child_t<Sender>>,
+               state<Sender, Receiver>,
+               __mexception<_WHAT_(_INVALID_ARGUMENT_),
+                            _WHERE_(_IN_ALGORITHM_, exec::repeat_n_t),
+                            _WHY_(exec::__repeat::_THE_INPUT_SENDER_MUST_BE_COPYABLE_),
+                            _WITH_SENDER_(_repeat_n::child_t<Sender>)>>;
 
       // Begins an iteration: the schedule operation
       template <class State>

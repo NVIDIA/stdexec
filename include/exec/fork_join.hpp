@@ -296,6 +296,14 @@ namespace experimental::execution
     // fork_join(sndr, closures...): when the child completes, its results are cached, its
     // operation is destroyed, and when_all(closures(cache)...) is started, where cache is a
     // sender of the cached results (by const reference). Its completions are the operation's.
+    // Can the predecessor be forked, for a receiver of type Rcvr? Its domain
+    // must be known, and its results must be decay-copyable. (The second is
+    // asked only if the first holds.)
+    template <class Sndr, class Rcvr>
+    concept _has_state =
+      STDEXEC::__minvocable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>
+      && STDEXEC::__decay_copyable_results_t<__child_completions_of_t<Sndr, Rcvr>>::value;
+
     struct _algo : STDEXEC::__facade::__defaults
     {
       static constexpr bool __connects_children = false;
@@ -363,8 +371,6 @@ namespace experimental::execution
                                                          STDEXEC::set_value_t,
                                                          STDEXEC::__facade::__from_start>;
 
-      using STDEXEC::__facade::__defaults::__nested_sender;
-
       // when_all(closures(cache)...). The operation's cache sender points into its state. The
       // one here has no cache: this sender is only asked for its attributes. (If the closures
       // cannot be applied to the sender's data without throwing, or give another sender that
@@ -399,44 +405,24 @@ namespace experimental::execution
         }
       }
 
-      // The _StateT template-template parameter exists so that the __state_type
-      // alias below can compute the return type of __get_state without needing
-      // to know if it throws.
-      template <template <class...> class _StateT = _state, class Sndr, class Rcvr>
-        requires STDEXEC::__minvocable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>
-              && STDEXEC::__decay_copyable_results_t<__child_completions_of_t<Sndr, Rcvr>>::value
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(Sndr&& sndr, Rcvr rcvr)
-        noexcept(STDEXEC::__nothrow_constructible_from<_StateT<Sndr, Rcvr>, Sndr, Rcvr>)
-          -> _state<Sndr, Rcvr>
-      {
-        return _state<Sndr, Rcvr>(static_cast<Sndr&&>(sndr), static_cast<Rcvr&&>(rcvr));
-      }
-
-      template <template <class...> class _StateT = _state, class Sndr, class Rcvr>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(Sndr&&, Rcvr) noexcept
-      {
-        using namespace STDEXEC;
-        if constexpr (__minvocable_q<_child_domain_t, Sndr, env_of_t<Rcvr>>)
-        {
-          return __mexception<_WHAT_(_PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_),
-                              _IN_ALGORITHM_(fork_join_t)>();
-        }
-        else
-        {
-          return __mexception<INVALID_ARGUMENTS_TO_FORK_JOIN,
-                              _WITH_SENDERS_(__facade::__nth_child_of_t<Sndr, 0>),
-                              _WITH_ENVIRONMENT_(env_of_t<Rcvr>)>();
-        }
-      }
-
-      // The type that __get_state returns, named without asking whether it can
-      // throw (see __facade::__state_type_t).
+      // Why there is no state
       template <class Sndr, class Rcvr>
-      using __state_type = decltype(_algo::__get_state<STDEXEC::__mconst<STDEXEC::__ignore>::__f>(
-        STDEXEC::__declval<Sndr>(),
-        STDEXEC::__declval<Rcvr>()));
+      using _state_error_t = STDEXEC::__if_c<
+        STDEXEC::__minvocable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>,
+        STDEXEC::__mexception<STDEXEC::_WHAT_(STDEXEC::_PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_),
+                              STDEXEC::_IN_ALGORITHM_(fork_join_t)>,
+        STDEXEC::__mexception<INVALID_ARGUMENTS_TO_FORK_JOIN,
+                              STDEXEC::_WITH_SENDERS_(STDEXEC::__facade::__nth_child_of_t<Sndr, 0>),
+                              STDEXEC::_WITH_ENVIRONMENT_(STDEXEC::env_of_t<Rcvr>)>>;
+
+      // The state, or the reason there is none. (Named without asking whether
+      // making the state can throw: see __facade::__state_type_t.)
+      template <class Sndr, class Rcvr>
+      using __state_type = STDEXEC::__minvoke_if_c<_has_state<Sndr, Rcvr>,
+                                                   STDEXEC::__q<_state>,
+                                                   STDEXEC::__q<_state_error_t>,
+                                                   Sndr,
+                                                   Rcvr>;
 
       template <class State, class Children>
       STDEXEC_ATTRIBUTE(host, device)

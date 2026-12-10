@@ -291,7 +291,13 @@ namespace nv::execution::_strm
         shared_state_->stop_source_.request_stop();
       }
 
-      opstate(Receiver rcvr, __intrusive_ptr<sh_state<Sender>> shared_state) noexcept
+      template <class CvSender>
+      explicit opstate(CvSender&& sndr, Receiver&& rcvr) noexcept
+        : opstate(static_cast<Receiver&&>(rcvr),
+                  std::move(__facade::__get_data(static_cast<CvSender&&>(sndr)).shared_state_))
+      {}
+
+      opstate(Receiver&& rcvr, __intrusive_ptr<sh_state<Sender>> shared_state) noexcept
         : opstate_base{notify}
         , _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr), shared_state->ctx_)
         , shared_state_(std::move(shared_state))
@@ -434,25 +440,14 @@ namespace nv::execution::_strm
         return {__facade::__get_data(sndr).attrs_};
       }
 
+      // An ensure_started sender can only be connected as an rvalue.
       template <class Sender, class Receiver>
-      static auto
-      __get_state([[maybe_unused]] Sender&& sndr, [[maybe_unused]] Receiver rcvr) noexcept
-      {
-        using child_t = handle_t<Sender>::child_t;
-        if constexpr (std::is_lvalue_reference_v<Sender>)
-        {
-          return __mexception<_WHAT_(_INVALID_ARGUMENT_),
-                              _WHERE_(_IN_ALGORITHM_, exec::ensure_started_t),
-                              _WHY_(
-                                _AN_ENSURE_STARTED_SENDER_CAN_ONLY_BE_CONNECTED_AS_AN_RVALUE_)>();
-        }
-        else
-        {
-          return opstate<algo, child_t, Receiver>(
-            static_cast<Receiver&&>(rcvr),
-            std::move(__facade::__get_data(static_cast<Sender&&>(sndr)).shared_state_));
-        }
-      }
+      using __state_type =
+        __if_c<std::is_lvalue_reference_v<Sender>,
+               __mexception<_WHAT_(_INVALID_ARGUMENT_),
+                            _WHERE_(_IN_ALGORITHM_, exec::ensure_started_t),
+                            _WHY_(_AN_ENSURE_STARTED_SENDER_CAN_ONLY_BE_CONNECTED_AS_AN_RVALUE_)>,
+               opstate<algo, typename handle_t<Sender>::child_t, Receiver>>;
 
       template <class State, class Children>
       static auto __start(State& state, Children&) noexcept

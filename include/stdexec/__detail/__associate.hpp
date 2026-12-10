@@ -225,6 +225,14 @@ namespace STDEXEC
         }
       }
 
+      explicit __state(_Sender&& __sndr, _Receiver&& __rcvr)
+        noexcept((!std::is_lvalue_reference_v<_Sender>
+                  || __nothrow_copy_constructible<__associate_data_t>)
+                 && __nothrow_connectable<__wrap_sender_t, __wrapped_rcvr_t>)
+        : __state(__facade::__get_data(static_cast<_Sender&&>(__sndr)),
+                  static_cast<_Receiver&&>(__rcvr))
+      {}
+
       explicit __state(__associate_data_t&& __ad, _Receiver&& __rcvr)
         : __state(std::move(__ad).release(), static_cast<_Receiver&&>(__rcvr))
       {}
@@ -246,8 +254,6 @@ namespace STDEXEC
     // Otherwise the operation completes with set_stopped_t() from start.
     struct __algo : __facade::__defaults
     {
-      using __facade::__defaults::__nested_sender;
-
       // The wrapped sender, which the data holds only if the association succeeded, so
       // only its type is known
       template <class _Sender, class... _Env>
@@ -261,18 +267,6 @@ namespace STDEXEC
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver>
       using __state_type = __state<_Sender, _Receiver>;
-
-      template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept((!std::is_lvalue_reference_v<_Sender>
-                  || __nothrow_copy_constructible<std::remove_cvref_t<__data_of<_Sender>>>)
-                 && __nothrow_connectable<typename __state<_Sender, _Receiver>::__wrap_sender_t,
-                                          typename __state<_Sender, _Receiver>::__wrapped_rcvr_t>)
-          -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(__facade::__get_data(static_cast<_Sender&&>(__sndr)),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept
