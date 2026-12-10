@@ -62,25 +62,8 @@ namespace STDEXEC
     // schedule_from(sndr): completes as sndr does. It exists to be customized by the domain
     // in which sndr completes, which can then move the completions elsewhere (as a CUDA
     // stream scheduler moves them off the device).
-    struct __algo : __facade::__defaults
-    {
-      // The child sees the forwarded environment of the receiver
-      template <class _Sender, class _Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __env_for(__facade::__child<0>, _Sender const &, _Env&& __env) noexcept
-        -> __fwd_env_t<_Env>
-      {
-        return __fwd_env(static_cast<_Env&&>(__env));
-      }
-
-      template <class _State>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __get_env(__facade::__child<0>, _State const & __state) noexcept
-        -> decltype(auto)
-      {
-        return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
-      }
-    };
+    struct __algo : __facade::__forwarding_defaults
+    {};
   }  // namespace __schedule_from
 
   template <>

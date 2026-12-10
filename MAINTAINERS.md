@@ -303,6 +303,24 @@ A `static_assert` in the facade's receivers checks this. So:
   `__fwd_env` returns as it is.
 * Build the environment from the same parts in both.
 
+Most adaptors give their children the receiver's environment forwarded
+(`FWD-ENV`), as the standard's default `get-env` does. Such an algorithm
+derives from `__facade::__forwarding_defaults` instead of `__defaults`, and
+writes neither hook for its children. If it has hooks of its own for other
+keys, which would hide the base's, it brings the base's in with
+using-declarations, as `continues_on` does:
+
+```cpp
+struct __algo : __facade::__forwarding_defaults
+{
+  // The child sees the forwarded environment of the receiver.
+  using __facade::__forwarding_defaults::__env_for;
+  using __facade::__forwarding_defaults::__get_env;
+
+  // ... __env_for(__sched_op, ...) and __get_env(__sched_op, ...)
+};
+```
+
 An operation that is started when another completes (the schedule operation
 of `continues_on`, the final sender of `finally`, the sender that the function
 of `let_value` returns) starts where its predecessor completed, and its
@@ -502,7 +520,7 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__connect(key, state, sndr, rcvr)` | `STDEXEC::connect(sndr, rcvr)` | a child or nested operation must be connected to a different kind of receiver, as when a domain adapts a child whose operation completes from a kernel | nvexec |
 | `__receiver_base` | an empty struct | a domain's algorithm needs the facade's receivers to have a base class, so that its senders complete them in the way they expect | nvexec |
 | `__nested_sender(key, sndr, env...)` | none: it is called only for the algorithm's own keys (a child's sender is the child) | the algorithm has nested operations of its own, to say what their senders are (the sender itself, `__mtype<Sender>()` if it is made at run time, or `__facade::__schedule_op<Scheduler>` for a schedule operation) | `continues_on`, `let_value`, `exec::split` |
-| `__env_for(key, sndr, env)` | the receiver's environment, unchanged | the algorithm gives a child or nested operation an environment of its own (it must forward `env` with its value category) | `read_env`, `continues_on`, `repeat_n`, `on` |
+| `__env_for(key, sndr, env)` | the receiver's environment, unchanged (forwarded, for a child, in `__forwarding_defaults`) | the algorithm gives a child or nested operation an environment of its own (it must forward `env` with its value category) | `read_env`, `continues_on`, `repeat_n`, `on` |
 | `__get_env(key, state)` | the receiver's environment, at run time | the algorithm overrides `__env_for`. It must return the same *type* as `__env_for` | the same |
 | `__depends_on_env<Sender>` | `false` | the algorithm's own completions depend on the environment (dependence through a child needs nothing) | `read_env`, `on` |
 | `__dispatch_source` | `void`, the domain of the value completions | `transform_sender` should look for customizations in the domain of another completion | `let_value`, `exec::repeat_n` |

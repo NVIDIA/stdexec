@@ -117,7 +117,7 @@ namespace STDEXEC
     // continues_on(sndr, sch): when the child completes, its results are saved, and a
     // schedule operation on sch is started. When that completes with a value, the saved
     // results are sent.
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       // The value completion of the schedule operation, which (when the child completes with
       // a value) is started from the child's value completion
@@ -134,24 +134,9 @@ namespace STDEXEC
       template <class _Tag>
       using __empty_channel_source = __if_c<__same_as<_Tag, set_value_t>, __sched_value_t, void>;
 
-      // The child sees the forwarded environment of the receiver
-      template <class _Sender, class _Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __env_for(__facade::__child<0>, _Sender const &, _Env&& __env) noexcept
-        -> __fwd_env_t<_Env>
-      {
-        return __fwd_env(static_cast<_Env&&>(__env));
-      }
-
-      template <class _State>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __get_env(__facade::__child<0>, _State const & __state) noexcept
-        -> decltype(auto)
-      {
-        // (The receiver's environment may be a reference to a forwarding environment,
-        // which __fwd_env returns as it is.)
-        return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
-      }
+      // The child sees the forwarded environment of the receiver.
+      using __facade::__forwarding_defaults::__env_for;
+      using __facade::__forwarding_defaults::__get_env;
 
       // The schedule operation starts where the child completed, which its
       // environment says (see __facade::__mk_env2_t).
