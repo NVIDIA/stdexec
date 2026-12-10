@@ -17,6 +17,9 @@
 
 #include "exec/finally.hpp"
 #include "test_common/constexpr.hpp"
+#include "test_common/receivers.hpp"
+#include "test_common/schedulers.hpp"
+#include "test_common/senders.hpp"
 #include "test_common/type_helpers.hpp"
 
 #include <functional>
@@ -173,5 +176,44 @@ namespace
     auto s = exec::finally(just(), just_stopped());
     STATIC_REQUIRE(set_equivalent<completion_signatures_of_t<decltype(s), ex::env<>>,
                                   completion_signatures<set_stopped_t()>>);
+  }
+
+  TEST_CASE("finally tells the final action that it starts on the initial sender's completion "
+            "scheduler when the initial sender's completions all come from one scheduler",
+            "[adaptors][finally]")
+  {
+    using scheduler_t = basic_inline_scheduler<>;
+
+    // The initial sender completes with a value or, because the function given
+    // to bulk can throw, with an error. Either way it completes on the same
+    // scheduler, so that is where the final action starts.
+    auto s = exec::finally(schedule(scheduler_t{}) | bulk(par, 1, [](int) noexcept(false) {}),
+                           read_env(get_start_scheduler)
+                             | then([]<class T>(T)
+                                    { STATIC_CHECK(std::same_as<T, scheduler_t>); }));
+
+    auto op = ex::connect(std::move(s), expect_void_receiver{});
+    ex::start(op);
+  }
+
+  TEST_CASE("finally does not tell the final action where it starts when the initial sender's "
+            "completions come from different schedulers",
+            "[adaptors][finally]")
+  {
+    // The initial sender completes on a different scheduler for each kind of
+    // completion, and the final action starts from whichever completion it
+    // was. So there is no one scheduler on which it starts.
+    auto initial = make_per_channel_scheduler_sender(basic_inline_scheduler<>{},
+                                                     basic_inline_scheduler<>{},
+                                                     basic_inline_scheduler<>{})
+                 | then([](int x) { return x + 1; });
+
+    // A final action that asks where it starts does not type-check.
+    auto asks = exec::finally(initial, read_env(get_start_scheduler) | then([](auto) noexcept {}));
+    STATIC_REQUIRE(!sender_in<decltype(asks), ex::env<>>);
+
+    // One that does not ask does.
+    auto does_not_ask = exec::finally(initial, just());
+    STATIC_REQUIRE(sender_in<decltype(does_not_ask), ex::env<>>);
   }
 }  // namespace

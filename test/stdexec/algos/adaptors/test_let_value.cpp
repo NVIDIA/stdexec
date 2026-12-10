@@ -738,4 +738,30 @@ namespace
                                                               ex::env<>{});
     CHECK(csch.id_ == 42);
   }
+
+  template <char ID>
+  struct identifiable_domain : public STDEXEC::default_domain
+  {};
+
+  TEST_CASE("let_value tells the secondary sender that it starts on the predecessor's value "
+            "completion scheduler, even when the predecessor can also complete with an error",
+            "[adaptors][let_value]")
+  {
+    using scheduler_t = basic_inline_scheduler<identifiable_domain<'A'>>;
+
+    scheduler_t sched;
+
+    auto sndr = STDEXEC::schedule(sched)
+              | STDEXEC::bulk(STDEXEC::par, 1, [](int) noexcept(false) -> void {})
+              | STDEXEC::let_value(
+                  []()
+                  {
+                    return STDEXEC::read_env(STDEXEC::get_start_scheduler)
+                         | STDEXEC::then([]<typename T>(T)
+                                         { STATIC_CHECK(std::same_as<T, scheduler_t>); });
+                  });
+
+    auto opstate = STDEXEC::connect(std::move(sndr), expect_void_receiver{});
+    STDEXEC::start(opstate);
+  }
 }  // namespace

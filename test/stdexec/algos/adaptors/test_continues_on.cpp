@@ -88,8 +88,9 @@ namespace
   };
 
   // A scheduler whose schedule sender's completion signatures depend on the
-  // environment: it can additionally fail with `int` iff the environment it is
-  // connected to has a start scheduler.
+  // environment: it can additionally fail with `Error` iff the environment it
+  // is connected to has a start scheduler.
+  template <class Error = int>
   struct env_sensitive_scheduler
   {
     using scheduler_concept = ex::scheduler_tag;
@@ -113,7 +114,7 @@ namespace
       static consteval auto get_completion_signatures()
       {
         if constexpr (ex::__callable<ex::get_start_scheduler_t, Env const &>)
-          return ex::completion_signatures<ex::set_value_t(), ex::set_error_t(int)>();
+          return ex::completion_signatures<ex::set_value_t(), ex::set_error_t(Error)>();
         else
           return ex::completion_signatures<ex::set_value_t()>();
       }
@@ -628,6 +629,42 @@ namespace
     // the declared and actual completions agree.
     auto op = ex::connect(std::move(snd), expect_void_receiver{});
     ex::start(op);
+  }
+
+  TEST_CASE("continues_on tells the schedule sender that it starts on the predecessor's "
+            "completion scheduler when the predecessor's completions all come from one scheduler",
+            "[adaptors][continues_on]")
+  {
+    // The predecessor completes with a value or, because the function given to
+    // bulk can throw, with an error. Either way it completes on the same
+    // scheduler, so the schedule sender is connected to a receiver whose
+    // environment has a start scheduler: it can fail with an int.
+    auto snd = ex::schedule(basic_inline_scheduler<>{})
+             | ex::bulk(ex::par, 1, [](int) noexcept(false) {})
+             | ex::continues_on(env_sensitive_scheduler{});
+    check_err_types<ex::__mset<std::exception_ptr, int>>(snd);
+
+    // With STDEXEC_ENABLE_EXTRA_TYPE_CHECKING=ON, connecting also verifies that
+    // the declared and actual completions agree.
+    auto op = ex::connect(std::move(snd), expect_void_receiver{});
+    ex::start(op);
+  }
+
+  TEST_CASE("continues_on does not tell the schedule sender where it starts when the "
+            "predecessor's completions come from different schedulers",
+            "[adaptors][continues_on]")
+  {
+    struct knows_where_it_starts
+    {};
+
+    // The predecessor completes with a value on one scheduler and with an error
+    // on another, and the schedule sender starts from whichever completion it
+    // was. So there is no one scheduler on which it starts: the environment of
+    // the receiver it is connected to has no start scheduler, and it cannot
+    // fail with knows_where_it_starts.
+    auto pred = ex::schedule(id_scheduler<ex::default_domain, 100>{1}) | ex::then([]() noexcept {});
+    auto snd = std::move(pred) | ex::continues_on(env_sensitive_scheduler<knows_where_it_starts>{});
+    check_err_types<ex::__mset<int>>(snd);
   }
 
 }  // namespace
