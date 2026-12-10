@@ -485,8 +485,8 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__next(key, state, rcvr, item)` | forwards the item to `rcvr.set_next`, unchanged | the algorithm changes the items of its item source. The item types it reports must agree: see `__get_item_types` | `exec::transform_each` |
 | `__get_item_types<Sender, Env...>()` (opt-in) | the item source's items, in the environment it sees | the algorithm changes the items (see `__next`). It returns what `exec::get_item_types` does, and is found before the item source's | `exec::transform_each` |
 | `__subscribe_self(sndr, rcvr)` | the facade makes the operation, from the algorithm's handlers | the algorithm's operation does not fit the facade's handlers, so the algorithm subscribes the sender itself and returns its own operation. The facade is then only the sender: attributes (`__get_attrs`), signatures (`__get_completion_signatures`), items (`__get_item_types`) and domain customization. Use it with `__always_sequence`. `exec::__sequence_algorithm<Tag>` (in `exec/detail/sequence_algorithm.hpp`) does all of that for a tag with static `get_completion_signatures`, `get_item_types`, `subscribe` and (optionally) `get_env` | `exec::iterate`, `exec::merge`, `exec::merge_each` |
-| `__get_completion_signatures<Sender, Env...>()` (opt-in) | the signatures that the walk derives | the signatures cannot be derived, and only as a last resort. Constrain the hook to the senders it is for | `on`, `when_all_with_variant`, `__sequence` |
-| `__get_attrs(sndr)` (opt-in) | the attributes that the facade derives | the same, for the attributes | `on`, `__sequence`, `starts_on` |
+| `__get_completion_signatures<Sender, Env...>()` (opt-in) | the signatures that the walk derives | the signatures cannot be derived, and only as a last resort. Constrain the hook to the senders it is for | `on`, `when_all_with_variant`, `into_variant` |
+| `__get_attrs(sndr)` (opt-in) | the attributes that the facade derives | the same, for the attributes | `on`, `affine`, `exec::write_attrs` |
 | `__retags_facade_senders` (a domain, opt-in) | not set | a domain customizes facade algorithms by re-tagging their senders, so that the facade answers completion queries as the re-tagged sender would | nvexec's `stream_domain` |
 
 Choose the least powerful hook that does the job. A hook that only changes
@@ -559,16 +559,6 @@ attributes of the sender it is lowered to:
   applying the closure consumes `sndr` and the closure, which its structured
   bindings must produce, and the scheduler that it returns to is where `sndr`
   completes.
-
-### Things the facade cannot do
-
-The facade cannot connect a sequence sender, so `__sequence` and `starts_on`
-cannot run one as a child. When its last child is a sequence sender,
-`__sequence` lowers itself to `__seq::__sndr` with `transform_sender`, and
-`starts_on` lowers itself to a `__sequence`. For those senders, the algorithms
-give the completion signatures of the sender they are lowered to, and
-attributes of their own, with the `__get_completion_signatures` and
-`__get_attrs` hooks (see above).
 
 ### Customizing a facade algorithm in a domain
 
