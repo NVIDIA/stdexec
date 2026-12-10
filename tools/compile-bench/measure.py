@@ -98,6 +98,20 @@ def measure_linux(cmd):
     return dt, peak, rc, out
 
 
+def cpu_model():
+    """The CPU's marketing name: runners of one type can land on different hardware."""
+    try:
+        if platform.system() == "Linux":
+            for l in open("/proc/cpuinfo"):
+                if l.lower().startswith("model name"):
+                    return l.split(":", 1)[1].strip()
+        elif platform.system() == "Windows":
+            return os.environ.get("PROCESSOR_IDENTIFIER") or platform.processor()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--compiler", required=True, choices=["gcc", "clang", "msvc", "nvcc", "nvc++"])
@@ -148,7 +162,7 @@ def main():
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps({
         "compiler": a.compiler, "version": ver, "std": a.std,
-        "os": platform.platform(), "cpus": os.cpu_count(), "results": results,
+        "os": platform.platform(), "cpu": cpu_model(), "cpus": os.cpu_count(), "results": results,
     }, indent=1))
     return 1 if failed else 0
 

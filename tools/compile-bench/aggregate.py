@@ -28,6 +28,7 @@ def load(results):
         d = json.loads(f.read_text())
         compilers[d["compiler"]] = {
             "version": d["version"], "std": d["std"], "os": d["os"],
+            **({"cpu": d["cpu"]} if "cpu" in d else {}),
             "results": {r["tu"]: {k: v for k, v in r.items() if k not in ("tu", "log")}
                         for r in d["results"]},
         }
