@@ -1958,6 +1958,28 @@ namespace STDEXEC
       void query() const noexcept = delete;
     };
 
+    // The sender whose attributes answer forwarding queries that are not
+    // completion queries, given the key of the algorithm's item source: the
+    // item source, if the algorithm names one (see __defaults::__item_source),
+    // and otherwise the child, if there is exactly one.
+    template <std::size_t _Idx, class _Sender>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __fwd_sender(__child<_Idx> const *, _Sender const &__sndr) noexcept
+      -> decltype(auto)
+    {
+      return __facade::__get_child<_Idx>(__sndr);
+    }
+
+    template <class _Sender>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __fwd_sender(void const *, _Sender const &__sndr) noexcept -> decltype(auto)
+    {
+      if constexpr (__nbr_children_v<_Sender> == 1)
+        return __facade::__get_child<0>(__sndr);
+      else
+        return __no_attrs();
+    }
+
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Algo, class _Sender>
     struct __attrs
@@ -1976,7 +1998,10 @@ namespace STDEXEC
                                                     typename _Algo::__dispatch_source,
                                                     _QEnv...>::__t;
 
-      using __fwd_attrs_t = env_of_t<decltype(_Algo::__fwd_sender(__declval<_Sender const &>()))>;
+      using __item_source_ptr_t = __item_source_t<_Algo, _Sender> const *;
+
+      using __fwd_attrs_t = env_of_t<
+        decltype(__facade::__fwd_sender(__item_source_ptr_t(), __declval<_Sender const &>()))>;
 
       // The domain in which to look for customizations of the algorithm: the dispatch domain,
       // if the algorithm names one, and otherwise the domain of its value completions. Since
@@ -2138,7 +2163,7 @@ namespace STDEXEC
       constexpr auto query(_Query, _Args &&...__args) const
         noexcept(__nothrow_queryable_with<_FwdAttrs, _Query, _Args...>) -> decltype(auto)
       {
-        return STDEXEC::get_env(_Algo::__fwd_sender(__sndr_))
+        return STDEXEC::get_env(__facade::__fwd_sender(__item_source_ptr_t(), __sndr_))
           .query(_Query(), static_cast<_Args &&>(__args)...);
       }
 
@@ -2291,7 +2316,9 @@ namespace STDEXEC
       // _Sender is the __sender type. If that child is a sequence sender, so is the
       // algorithm's sender. Subscribing it subscribes the child (with __subscribe), whose
       // receiver forwards the child's items to the algorithm's receiver. (Connecting it
-      // connects the child, as any other.)
+      // connects the child, as any other.) That child's attributes also answer
+      // the forwarding queries that are not completion queries. (Without an
+      // item source, the child's do, if there is exactly one.)
       template <class _Sender>
       using __item_source = void;
 
@@ -2365,18 +2392,6 @@ namespace STDEXEC
       static constexpr auto __get_env(_Key, _State const &__state) noexcept -> decltype(auto)
       {
         return STDEXEC::get_env(__state.__rcvr_);
-      }
-
-      // The sender whose attributes answer forwarding queries that are not completion
-      // queries: the child, if there is exactly one.
-      template <class _Sender>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __fwd_sender(_Sender const &__sndr) noexcept -> decltype(auto)
-      {
-        if constexpr (__nbr_children_v<_Sender> == 1)
-          return __facade::__get_child<0>(__sndr);
-        else
-          return __no_attrs();
       }
 
       // The type of the state, which the facade makes from the sender and the

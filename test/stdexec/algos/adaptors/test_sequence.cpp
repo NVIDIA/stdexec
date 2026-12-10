@@ -19,6 +19,7 @@
 
 #include <exec/sequence.hpp>
 #include <exec/static_thread_pool.hpp>
+#include <test_common/non_completion_query.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/type_helpers.hpp>
 
@@ -358,4 +359,15 @@ TEST_CASE("a sequence hides the receiver's start scheduler from a sender that ma
 
   auto [after_just] = ex::sync_wait(exec::sequence(ex::just(), start_scheduler_probe{})).value();
   CHECK(after_just);
+}
+
+TEST_CASE("sequence forwards non-completion queries to its last sender", "[sequence]")
+{
+  auto last = exec::sequence(ex::just(), test_common::non_completion_query_sender{});
+  CHECK(test_common::non_completion_query(ex::get_env(last), 41) == 42);
+
+  // The other senders do not answer them.
+  auto first = exec::sequence(test_common::non_completion_query_sender{}, ex::just());
+  STATIC_REQUIRE(
+    !ex::__callable<test_common::non_completion_query_t, ex::env_of_t<decltype(first)>, int>);
 }

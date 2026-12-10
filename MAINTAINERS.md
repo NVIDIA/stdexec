@@ -447,8 +447,9 @@ knowing:
   Unlike the other completion queries, it does not need the walk to succeed:
   a customization can be what makes the sender type-check (for example, by
   giving a child a different environment).
-* Other forwarding queries are answered by the sender that `__fwd_sender(sndr)`
-  returns: by default the child, if there is exactly one.
+* Other forwarding queries are answered by the algorithm's item source, if it
+  names one (see `__item_source`), and otherwise by the child, if there is
+  exactly one.
 
 An algorithm whose senders' completion signatures or attributes cannot be
 derived can give them itself, with the hooks
@@ -475,11 +476,10 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__nested_sender(key, sndr, env...)` | none: it is called only for the algorithm's own keys (a child's sender is the child) | the algorithm has nested operations of its own, to say what their senders are (the sender itself, `__mtype<Sender>()` if it is made at run time, or `__facade::__schedule_op<Scheduler>` for a schedule operation) | `continues_on`, `let_value`, `exec::split` |
 | `__env_for(key, sndr, env)` | the receiver's environment, unchanged | the algorithm gives a child or nested operation an environment of its own (it must forward `env` with its value category) | `read_env`, `continues_on`, `repeat_n`, `on` |
 | `__get_env(key, state)` | the receiver's environment, at run time | the algorithm overrides `__env_for`. It must return the same *type* as `__env_for` | the same |
-| `__fwd_sender(sndr)` | the child, if there is exactly one | the other forwarding queries, which are not completion queries, should be answered by a sender other than the only child, or when there is more than one child | |
 | `__depends_on_env<Sender>` | `false` | the algorithm's own completions depend on the environment (dependence through a child needs nothing) | `read_env`, `on` |
 | `__dispatch_source` | `void`, the domain of the value completions | `transform_sender` should look for customizations in the domain of another completion | `let_value`, `exec::repeat_n` |
 | `__empty_channel_source<Tag>` | `void`, no attributes for a channel that never completes | the algorithm reports attributes for a channel on which nothing completes, as the standard's `SCHED-ATTRS` does | `continues_on`, `starts_on` |
-| `__item_source<Sender>` | `void` | one child's items are the algorithm's items, which makes the sender a sequence sender when that child is one | |
+| `__item_source<Sender>` | `void` | one child's items are the algorithm's items, which makes the sender a sequence sender when that child is one. That child also answers the forwarding queries that are not completion queries | `__sequence`, `starts_on`, `write_env` |
 | `__subscribe(key, state, sndr, rcvr)` | transforms the sender, then subscribes it | the item source must be subscribed in a different way | `exec::transform_each` (`exec::subscribe`) |
 | `__always_sequence` | `false` | the sender is a sequence sender even though its item source is not (a plain sender is subscribed by sending its completion as its only item). The sender can then only be subscribed: connecting it would skip what it does to the items | `exec::transform_each` |
 | `__next(key, state, rcvr, item)` | forwards the item to `rcvr.set_next`, unchanged | the algorithm changes the items of its item source. The item types it reports must agree: see `__get_item_types` | `exec::transform_each` |

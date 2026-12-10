@@ -302,7 +302,8 @@ namespace STDEXEC
     // complete with set_value_t(), which starts the next. Other completions of any of them,
     // and every completion of the last, are the operation's. If the last is a sequence
     // sender, so is the sequence. Its items are the last sender's, which it subscribes when
-    // the sequence is subscribed.
+    // the sequence is subscribed. (As the item source, the last sender also
+    // answers the forwarding queries that are not completion queries.)
     struct __algo : __facade::__defaults
     {
       static constexpr bool __connects_children = false;
@@ -344,17 +345,6 @@ namespace STDEXEC
             return __env::__join(__env2_t(STDEXEC::__get<_Idx - 1>(__state.__env2s_)),
                                  __hide_scheduler{STDEXEC::get_env(__state.__rcvr_)});
         }
-      }
-
-      // Forwarding queries are answered by the last sender.
-      template <class _Sender>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __fwd_sender(_Sender const &__sndr) noexcept -> decltype(auto)
-      {
-        if constexpr (__facade::__nbr_children_v<_Sender> != 0)
-          return __facade::__get_child<__facade::__nbr_children_v<_Sender> - 1>(__sndr);
-        else
-          return __facade::__no_attrs();
       }
 
       template <class _Sender, class _Receiver, class... _Subscribing>
