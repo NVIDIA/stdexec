@@ -416,12 +416,16 @@ knowing:
 * Likewise, an operation that is started from a sender's completions sees the
   receiver's start scheduler only if it starts there: if the sender completes
   where it starts, however it completes (`__stays_put`). Otherwise the
-  receiver's start scheduler and domain are hidden from it. `continues_on`
-  starts its schedule operation from every completion of its child, so it
-  then sees the child's completion scheduler if the child completes in only
-  one way, and otherwise the domain of the child's completions. (Otherwise
-  `continues_on(sndr, inline_scheduler{})` would claim to complete on the start
-  scheduler, wherever `sndr` completes.)
+  receiver's start scheduler and domain are hidden from it. `continues_on`,
+  `finally` and `fork_join` start their nested operation from every completion
+  of their child, so it sees a start scheduler only if all of those completions
+  get their completion scheduler from the same place (the same
+  `__facade::__sched_place_of`), and so complete on one scheduler: a child that
+  can complete with a value or an error, both on `sch`, gives the nested
+  operation `sch`. Otherwise it sees the child's completion scheduler if the
+  child completes in only one way, and failing that only the domain of the
+  child's completions. (Otherwise `continues_on(sndr, inline_scheduler{})`
+  would claim to complete on the start scheduler, wherever `sndr` completes.)
 * Attributes are available only if the walk succeeds. So a dependent sender
   has no completion attributes when it is queried without an environment.
 * A channel on which nothing completes has no attributes, unless the algorithm
