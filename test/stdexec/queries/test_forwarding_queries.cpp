@@ -48,6 +48,7 @@ namespace
   TEST_CASE("exec.queries are forwarding queries", "[exec.queries][forwarding_queries]")
   {
     static_assert(ex::forwarding_query(ex::get_allocator));
+    static_assert(ex::forwarding_query(ex::get_scheduler_allocator));
     static_assert(ex::forwarding_query(ex::get_stop_token));
     static_assert(ex::forwarding_query(ex::get_scheduler));
     static_assert(ex::forwarding_query(ex::get_delegation_scheduler));

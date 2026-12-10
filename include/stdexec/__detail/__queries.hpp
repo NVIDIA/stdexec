@@ -115,5 +115,43 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
   };
 
   STDEXEC_GLOBAL_CONSTANT get_allocator_t get_allocator{};
+
+  // [exec.get.scheduler.allocator]
+  struct get_scheduler_allocator_t : STDEXEC::__query<get_scheduler_allocator_t>
+  {
+    using STDEXEC::__query<get_scheduler_allocator_t>::operator();
+
+    // defined in __read_env.hpp
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    constexpr auto operator()() const noexcept;
+
+    template <class _Env>
+      requires(!STDEXEC::__callable<STDEXEC::__query<get_scheduler_allocator_t>, _Env const &>)
+           && STDEXEC::__callable<get_allocator_t, _Env const &>
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    constexpr auto operator()(_Env const &__env) const
+      noexcept(STDEXEC::__nothrow_callable<get_allocator_t, _Env const &>)
+        -> STDEXEC::__call_result_t<get_allocator_t, _Env const &>
+    {
+      return get_allocator(__env);
+    }
+
+    template <class _Env>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    static constexpr void __validate() noexcept
+    {
+      static_assert(STDEXEC::__nothrow_callable<get_scheduler_allocator_t, _Env const &>);
+      using __alloc_t = STDEXEC::__call_result_t<get_scheduler_allocator_t, _Env const &>;
+      static_assert(STDEXEC::__simple_allocator<STDEXEC::__decay_t<__alloc_t>>);
+    }
+
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    static consteval auto query(forwarding_query_t) noexcept -> bool
+    {
+      return true;
+    }
+  };
+
+  STDEXEC_GLOBAL_CONSTANT get_scheduler_allocator_t get_scheduler_allocator{};
 STDEXEC_P2300_NAMESPACE_END()
 #endif  // !STDEXEC_USE_MODULES() || defined(STDEXEC_IN_MODULE_PURVIEW)

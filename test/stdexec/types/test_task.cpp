@@ -156,7 +156,7 @@ namespace
   }
 
   // A start scheduler that is neither default constructible nor constructible from the
-  // parent's scheduler. It can only be built from the task's allocator (see P4453).
+  // parent's scheduler. It can only be built from the task's scheduler allocator (see P4453R1).
   struct alloc_only_scheduler : ex::inline_scheduler
   {
     explicit alloc_only_scheduler(counting_allocator<std::byte> const &) noexcept
@@ -176,12 +176,15 @@ namespace
   {
     STATIC_REQUIRE(!std::default_initializable<alloc_only_scheduler>);
     STATIC_REQUIRE(!std::constructible_from<alloc_only_scheduler, ex::run_loop::scheduler>);
-    STATIC_REQUIRE(ex::__task::__has_compatible_scheduler<ex::env<>,
-                                                          alloc_only_scheduler,
-                                                          counting_allocator<std::byte>>);
-    STATIC_REQUIRE(!ex::__task::__has_compatible_scheduler<ex::env<>,
-                                                           alloc_only_scheduler,
-                                                           std::allocator<std::byte>>);
+    STATIC_REQUIRE(!ex::__task::__has_compatible_scheduler<ex::env<>, alloc_only_scheduler>);
+    STATIC_REQUIRE(ex::__task::__has_compatible_scheduler<
+                   ex::prop<ex::get_scheduler_allocator_t, counting_allocator<std::byte>>,
+                   alloc_only_scheduler>);
+    STATIC_REQUIRE(ex::__task::__has_compatible_scheduler<
+                   ex::prop<ex::get_allocator_t, counting_allocator<std::byte>>,
+                   alloc_only_scheduler>);
+    STATIC_REQUIRE(
+      !ex::sender_in<ex::task<bool, alloc_only_scheduler_env>, ex::__sync_wait::__env>);
   }
 
   auto test_task_scheduler_from_allocator() -> ex::task<bool, alloc_only_scheduler_env>
@@ -191,23 +194,128 @@ namespace
     co_return sch.from_allocator;
   }
 
-  TEST_CASE("task constructs its start scheduler from its allocator when connected",
+  TEST_CASE("task constructs its start scheduler from its scheduler allocator when connected",
             "[types][task]")
   {
-    auto [from_allocator] = ex::sync_wait(test_task_scheduler_from_allocator()).value();
+    auto [from_allocator] = ex::sync_wait(
+                              test_task_scheduler_from_allocator()
+                              | ex::write_env(ex::prop{ex::get_scheduler_allocator,
+                                                       counting_allocator<std::byte>{}}))
+                              .value();
     CHECK(from_allocator);
   }
 
-  auto test_task_awaits_scheduler_from_allocator() -> ex::task<bool>
+  auto test_task_awaits_scheduler_from_allocator() -> ex::task<bool, default_allocator_env>
   {
     co_return co_await test_task_scheduler_from_allocator();
   }
 
-  TEST_CASE("task constructs its start scheduler from its allocator when co_awaited",
+  TEST_CASE("task constructs its start scheduler from its scheduler allocator when co_awaited",
             "[types][task]")
   {
     auto [from_allocator] = ex::sync_wait(test_task_awaits_scheduler_from_allocator()).value();
     CHECK(from_allocator);
+  }
+
+  struct recorded_scheduler : ex::inline_scheduler
+  {
+    enum class via
+    {
+      same,
+      sched_and_alloc,
+      sched,
+      alloc,
+      defaulted
+    };
+
+    recorded_scheduler() noexcept
+      : ctor(via::defaulted)
+    {}
+
+    explicit recorded_scheduler(via v) noexcept
+      : ctor(v)
+    {}
+
+    recorded_scheduler(recorded_scheduler const &, counting_allocator<std::byte> const &) noexcept
+      : ctor(via::sched_and_alloc)
+    {}
+
+    explicit recorded_scheduler(ex::inline_scheduler const &,
+                                counting_allocator<std::byte> const &) noexcept
+      : ctor(via::sched_and_alloc)
+    {}
+
+    explicit recorded_scheduler(ex::inline_scheduler const &) noexcept
+      : ctor(via::sched)
+    {}
+
+    explicit recorded_scheduler(counting_allocator<std::byte> const &) noexcept
+      : ctor(via::alloc)
+    {}
+
+    friend bool
+    operator==(recorded_scheduler const &, recorded_scheduler const &) noexcept = default;
+
+    via ctor = via::same;
+  };
+
+  struct recorded_scheduler_env : ex::env<>
+  {
+    using start_scheduler_type = recorded_scheduler;
+  };
+
+  TEST_CASE("task start scheduler initialization follows P4453R1 priority order", "[types][task]")
+  {
+    auto make_task = []() -> ex::task<recorded_scheduler::via, recorded_scheduler_env>
+    {
+      auto sch = co_await ex::read_env(ex::get_start_scheduler);
+      co_return sch.ctor;
+    };
+
+    {
+      auto [how] = ex::sync_wait(
+                     make_task()
+                     | ex::write_env(ex::env{
+                       ex::prop{    ex::get_start_scheduler,
+                                recorded_scheduler{recorded_scheduler::via::same}           },
+                       ex::prop{ex::get_scheduler_allocator, counting_allocator<std::byte>{}}
+      }))
+                     .value();
+      CHECK(how == recorded_scheduler::via::same);
+    }
+
+    {
+      auto [how] = ex::sync_wait(
+                     make_task()
+                     | ex::write_env(ex::env{
+                       ex::prop{    ex::get_start_scheduler,          ex::inline_scheduler{}},
+                       ex::prop{          ex::get_allocator,     std::allocator<std::byte>{}},
+                       ex::prop{ex::get_scheduler_allocator, counting_allocator<std::byte>{}}
+      }))
+                     .value();
+      CHECK(how == recorded_scheduler::via::sched_and_alloc);
+    }
+
+    {
+      auto [how] = ex::sync_wait(
+                     make_task()
+                     | ex::write_env(ex::prop{ex::get_start_scheduler, ex::inline_scheduler{}}))
+                     .value();
+      CHECK(how == recorded_scheduler::via::sched);
+    }
+
+    {
+      auto [how] = ex::sync_wait(make_task()
+                                 | ex::write_env(ex::prop{ex::get_scheduler_allocator,
+                                                          counting_allocator<std::byte>{}}))
+                     .value();
+      CHECK(how == recorded_scheduler::via::alloc);
+    }
+
+    {
+      auto [how] = ex::sync_wait(make_task()).value();
+      CHECK(how == recorded_scheduler::via::defaulted);
+    }
   }
 
   auto test_task_awaits_just_sender() -> ex::task<int>
