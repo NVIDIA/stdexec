@@ -719,9 +719,6 @@ namespace STDEXEC
     }
   };
 
-  template <class _CvSender, class _Env, class... _SetTags>
-  using __secondary_env_t = __call_result_t<__mk_secondary_env_t<_SetTags...>, _CvSender, _Env>;
-
   //! Does the sender complete where it starts, when it completes with @c _Tag?
   //! (Or does it never complete that way?) Then an operation that is started
   //! from such a completion starts where the sender started, and the

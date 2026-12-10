@@ -304,9 +304,9 @@ A `static_assert` in the facade's receivers checks this. So:
 * Build the environment from the same parts in both.
 
 An operation that is started when another completes (the schedule operation
-of `continues_on`, the final sender of `finally`, the forked operations of
-`fork_join`) starts where its predecessor completed, and its environment says
-so. `__facade::__mk_env2_t<Tags...>()(pred, env)` makes the
+of `continues_on`, the final sender of `finally`, the sender that the function
+of `let_value` returns) starts where its predecessor completed, and its
+environment says so. `__facade::__mk_env2_t<Tags...>()(pred, env)` makes the
 *secondary environment*: where `pred` completes when it completes in one of the
 ways `Tags`, and whether that is where it started. The algorithm keeps it in
 its state, and joins it with the receiver's environment in both hooks:
