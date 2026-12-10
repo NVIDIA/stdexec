@@ -34,12 +34,7 @@ import stdexec;
 #  include "__sender_facade.hpp"
 #  include "__senders.hpp"
 #  include "__storage.hpp"
-#  include "__tuple.hpp"
 #  include "__utility.hpp"
-
-#  if !STDEXEC_USE_MODULES()
-#    include <exception>
-#  endif
 
 #  include "__prologue.hpp"
 
@@ -223,21 +218,7 @@ namespace STDEXEC
         }
         else
         {
-          if constexpr (__nothrow_decay_copyable<_Args...>)
-          {
-            __state.__storage_.__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
-          }
-          else
-          {
-            STDEXEC_TRY
-            {
-              __state.__storage_.__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
-            }
-            STDEXEC_CATCH_ALL
-            {
-              __state.__storage_.__emplace_from(__mktuple, set_error, std::current_exception());
-            }
-          }
+          __state.__storage_.__save(__tag, static_cast<_Args&&>(__args)...);
           return __algo::__start_final(__state);
         }
       }
