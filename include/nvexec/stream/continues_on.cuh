@@ -73,7 +73,17 @@ namespace nv::execution::_strm
       using sched_sndr_t = schedule_result_t<scheduler_t const &>;
       using sched_rcvr_t = STDEXEC::__facade::__receiver_t<algo, sched_op, state, Sender, Receiver>;
 
-      explicit state(Sender&& sndr, Receiver rcvr, std::unique_ptr<stream_provider> src_provider)
+      // (The algorithm, which is not complete here, is named through the
+      // sender.)
+      using algo_t = STDEXEC::__facade::__algorithm<typename __decay_t<Sender>::__tag_t>;
+
+      explicit state(Sender&& sndr, Receiver&& rcvr)
+        : state(static_cast<Sender&&>(sndr),
+                static_cast<Receiver&&>(rcvr),
+                algo_t::__src_provider(sndr, rcvr))
+      {}
+
+      explicit state(Sender&& sndr, Receiver&& rcvr, std::unique_ptr<stream_provider> src_provider)
         : _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr),
                                         STDEXEC::__facade::__get_data(sndr).ctx_)
         , src_provider_(std::move(src_provider))
@@ -359,13 +369,7 @@ namespace nv::execution::_strm
       }
 
       template <class Sender, class Receiver>
-      static auto __get_state(Sender&& sndr, Receiver rcvr) -> state<Sender, Receiver>
-      {
-        auto src_provider = algo::__src_provider(sndr, rcvr);
-        return state<Sender, Receiver>(static_cast<Sender&&>(sndr),
-                                       static_cast<Receiver&&>(rcvr),
-                                       std::move(src_provider));
-      }
+      using __state_type = state<Sender, Receiver>;
 
       template <class State, class Children>
       static auto __start(State& state, Children& children) noexcept

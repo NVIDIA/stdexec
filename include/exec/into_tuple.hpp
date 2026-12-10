@@ -31,6 +31,10 @@ namespace experimental::execution
     template <class Receiver>
     struct _state
     {
+      constexpr explicit _state(__ignore, Receiver &&__rcvr) noexcept
+        : __rcvr_(static_cast<Receiver &&>(__rcvr))
+      {}
+
       Receiver __rcvr_;
     };
 
@@ -44,23 +48,14 @@ namespace experimental::execution
         __facade::__completions_of_t<_algo, __facade::__child<0>, Sender, Receiver>;
 
       template <class Sender, class Receiver>
-        requires(_completions_t<Sender, Receiver>::__count(set_value) == 1)
-      static constexpr auto __get_state(Sender &&, Receiver __rcvr) noexcept -> _state<Receiver>
-      {
-        return _state<Receiver>{static_cast<Receiver &&>(__rcvr)};
-      }
-
-      template <class Sender, class Receiver>
-      static constexpr auto __get_state(Sender &&, Receiver) noexcept
-      {
-        using namespace STDEXEC;
-        return __mexception<_WHAT_(_INVALID_ARGUMENT_),
-                            _WHY_(
-                              THE_INPUT_SENDER_MUST_HAVE_AT_EXACTLY_ONE_POSSIBLE_VALUE_COMPLETION),
-                            _WHERE_(_IN_ALGORITHM_, into_tuple_t),
-                            _WITH_SENDER_(__decay_t<Sender>),
-                            _WITH_ENVIRONMENT_(env_of_t<Receiver>)>();
-      }
+      using __state_type = __if_c<
+        _completions_t<Sender, Receiver>::__count(set_value) == 1,
+        _state<Receiver>,
+        __mexception<_WHAT_(_INVALID_ARGUMENT_),
+                     _WHY_(THE_INPUT_SENDER_MUST_HAVE_AT_EXACTLY_ONE_POSSIBLE_VALUE_COMPLETION),
+                     _WHERE_(_IN_ALGORITHM_, into_tuple_t),
+                     _WITH_SENDER_(__decay_t<Sender>),
+                     _WITH_ENVIRONMENT_(env_of_t<Receiver>)>>;
 
       template <class State, class Tag, class... Args>
       static constexpr auto

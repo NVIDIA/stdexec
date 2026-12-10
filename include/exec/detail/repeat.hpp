@@ -199,44 +199,27 @@ namespace experimental::execution::__repeat
       return STDEXEC::schedule(trampoline_scheduler{});
     }
 
-    // The _StateT template-template parameter exists so that the __state_type
-    // alias below can compute the return type of __get_state without needing to
-    // know if it throws.
-    template <template <class...> class _StateT = __state, class _Sender, class _Receiver>
-      requires __std::copy_constructible<__child_t<_Sender>>
-            && __connectable<_Derived, _Sender, _Receiver>
-    static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr) noexcept(
-      __nothrow_constructible_from<_StateT<_Derived, _Sender, _Receiver>, _Sender, _Receiver>)
-      -> __state<_Derived, _Sender, _Receiver>
-    {
-      return __state<_Derived, _Sender, _Receiver>(static_cast<_Sender &&>(__sndr),
-                                                   static_cast<_Receiver &&>(__rcvr));
-    }
-
-    template <template <class...> class _StateT = __state, class _Sender>
-    static constexpr auto __get_state(_Sender &&, __ignore) noexcept
-    {
-      using __tag_t = __decay_t<_Sender>::__tag_t;
-      if constexpr (!__std::copy_constructible<__child_t<_Sender>>)
-      {
-        return __mexception<_WHAT_(_INVALID_ARGUMENT_),
-                            _WHERE_(_IN_ALGORITHM_, __tag_t),
-                            _WHY_(_THE_INPUT_SENDER_MUST_BE_COPYABLE_),
-                            _WITH_SENDER_(__child_t<_Sender>)>();
-      }
-      else
-      {
-        return __mexception<_WHAT_(_INVALID_ARGUMENT_),
-                            _WHERE_(_IN_ALGORITHM_, __tag_t),
-                            _WHY_(_THE_SENDER_CANNOT_BE_CONNECTED_),
-                            _WITH_SENDER_(__child_t<_Sender>)>();
-      }
-    }
-
     template <class _Sender, class _Receiver>
-    using __state_type =
-      decltype(__algo_base::__get_state<__mconst<__ignore>::__f>(__declval<_Sender>(),
-                                                                 __declval<_Receiver>()));
+    using __state_t = __state<_Derived, _Sender, _Receiver>;
+
+    // Why there is no state: the child must be copyable, and connectable.
+    template <class _Sender, class _Receiver>
+    using __state_error_t =
+      __mexception<_WHAT_(_INVALID_ARGUMENT_),
+                   _WHERE_(_IN_ALGORITHM_, typename __decay_t<_Sender>::__tag_t),
+                   _WHY_(__if_c<__std::copy_constructible<__child_t<_Sender>>,
+                                _THE_SENDER_CANNOT_BE_CONNECTED_,
+                                _THE_INPUT_SENDER_MUST_BE_COPYABLE_>),
+                   _WITH_SENDER_(__child_t<_Sender>)>;
+
+    // The state, or the reason there is none. (Named without asking whether
+    // making the state can throw: see __facade::__state_type_t.)
+    template <class _Sender, class _Receiver>
+    using __state_type = __minvoke_if_c<__connectable<_Derived, _Sender, _Receiver>,
+                                        __q<__state_t>,
+                                        __q<__state_error_t>,
+                                        _Sender,
+                                        _Receiver>;
 
     using __iteration_effects_t = __facade::__effects<__facade::__starts<__bounce>>;
 

@@ -365,29 +365,6 @@ namespace STDEXEC
       template <class _Sender, class _Receiver, class... _Subscribing>
       using __state_type = __state_t<_Sender, _Receiver, _Subscribing...>;
 
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr)
-        noexcept(__state_t<_Sender, _Receiver>::__nothrow_v) -> __state_t<_Sender, _Receiver>
-      {
-        return __state_t<_Sender, _Receiver>(static_cast<_Sender &&>(__sndr),
-                                             static_cast<_Receiver &&>(__rcvr));
-      }
-
-      // The state of a subscribed sequence, which subscribes its last sender
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&__sndr,
-                                        _Receiver __rcvr,
-                                        __facade::__subscribing_t)
-        noexcept(__state_t<_Sender, _Receiver, __facade::__subscribing_t>::__nothrow_v)
-          -> __state_t<_Sender, _Receiver, __facade::__subscribing_t>
-      {
-        return __state_t<_Sender, _Receiver, __facade::__subscribing_t>(
-          static_cast<_Sender &&>(__sndr),
-          static_cast<_Receiver &&>(__rcvr));
-      }
-
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __start(_State &__state, _Children &) noexcept

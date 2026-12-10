@@ -257,14 +257,7 @@ namespace STDEXEC
       }
 
       template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__nothrow_constructible_from<__state<_Sender, _Receiver>, _Sender, _Receiver>)
-          -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
+      using __state_type = __state<_Sender, _Receiver>;
 
       // The child completed: save the results, then hop to the scheduler.
       template <class _State, class _Tag, class... _Args>

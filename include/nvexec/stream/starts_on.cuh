@@ -142,10 +142,7 @@ namespace nv::execution::_strm
       }
 
       template <class Sender, class Receiver>
-      static auto __get_state(Sender&& sndr, Receiver rcvr) -> state<Sender, Receiver>
-      {
-        return state<Sender, Receiver>(static_cast<Sender&&>(sndr), static_cast<Receiver&&>(rcvr));
-      }
+      using __state_type = state<Sender, Receiver>;
 
       template <class State, class Children>
       static auto __start(State& state, Children&) noexcept

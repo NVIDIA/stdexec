@@ -720,6 +720,20 @@ namespace nv::execution
       return __callable<get_stream_provider_t, Env const &>;
     }
 
+    // The scheduler on which the I-th child of a stream algorithm's sender
+    // completes, in the environment that the algorithm gives the child. (An
+    // operation runs on the stream of that scheduler's context.)
+    template <std::size_t I = 0, class Sender, class Receiver>
+    auto child_scheduler_of(Sender const & sndr, Receiver const & rcvr) noexcept
+    {
+      using algo_t = STDEXEC::__facade::__algorithm<typename Sender::__tag_t>;
+      return STDEXEC::__facade::__query_nested_attrs_of<algo_t>(
+        STDEXEC::get_completion_scheduler<set_value_t>,
+        STDEXEC::__facade::__child<I>(),
+        sndr,
+        STDEXEC::get_env(rcvr));
+    }
+
     template <class OuterReceiver>
     struct opstate_base : stream_opstate_base
     {

@@ -163,7 +163,7 @@ namespace STDEXEC
     constexpr __ignore() = default;
 
     template <class... _Ts>
-    STDEXEC_ATTRIBUTE(always_inline)
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
     constexpr __ignore(_Ts &&...) noexcept
     {}
   };
