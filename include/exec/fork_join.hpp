@@ -307,7 +307,7 @@ namespace experimental::execution
       STDEXEC::__minvocable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>
       && STDEXEC::__decay_copyable_results_t<__child_completions_of_t<Sndr, Rcvr>>::value;
 
-    struct _algo : STDEXEC::__facade::__defaults
+    struct _algo : STDEXEC::__facade::__forwarding_defaults
     {
       static constexpr bool __connects_children = false;
 
@@ -317,26 +317,9 @@ namespace experimental::execution
       static constexpr bool __depends_on_env =
         !STDEXEC::__minvocable_q<_child_domain_t, STDEXEC::__decay_t<Sndr>>;
 
-      using STDEXEC::__facade::__defaults::__env_for;
-      using STDEXEC::__facade::__defaults::__get_env;
-
       // The child sees the forwarded environment of the receiver.
-      template <class Sndr, class Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __env_for(STDEXEC::__facade::__child<0>,
-                                      Sndr const &,
-                                      Env&& env) noexcept -> STDEXEC::__fwd_env_t<Env>
-      {
-        return STDEXEC::__fwd_env(static_cast<Env&&>(env));
-      }
-
-      template <class State>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __get_env(STDEXEC::__facade::__child<0>, State const & state) noexcept
-        -> decltype(auto)
-      {
-        return STDEXEC::__fwd_env(STDEXEC::get_env(state.__rcvr_));
-      }
+      using STDEXEC::__facade::__forwarding_defaults::__env_for;
+      using STDEXEC::__facade::__forwarding_defaults::__get_env;
 
       // The forked operations start where the child completed, which their
       // environment says (see __facade::__mk_env2_t). (The cache sender
@@ -427,7 +410,7 @@ namespace experimental::execution
             STDEXEC::__facade::__starts<STDEXEC::__facade::__child<0>>>();
       }
 
-      using STDEXEC::__facade::__defaults::__complete;
+      using STDEXEC::__facade::__forwarding_defaults::__complete;
 
       // The child completed: cache its results (or, if decay-copying them throws, the
       // exception, as an error), destroy its operation, and start the forked operations.

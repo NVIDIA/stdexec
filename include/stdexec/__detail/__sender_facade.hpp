@@ -111,10 +111,10 @@ import stdexec;
 //      environment opts in by defining
 //        template <class _Sender> static constexpr bool __depends_on_env = true;
 //
-// A facade algorithm is a class that derives from `__facade::__defaults` and
-// overrides the hooks it needs. Its senders are `__facade::__sender`s, products
-// of a tag, the algorithm's data, and its children, and `__facade::__algorithm`
-// maps the tag to the algorithm:
+// A facade algorithm is a class that derives from `__facade::__defaults` (or
+// `__facade::__forwarding_defaults`) and overrides the hooks it needs. Its
+// senders are `__facade::__sender`s, products of a tag, the algorithm's data,
+// and its children, and `__facade::__algorithm` maps the tag to the algorithm:
 //
 //   template <>
 //   struct __facade::__algorithm<then_t> : __upon::__algo<then_t, set_value_t>
@@ -2535,6 +2535,35 @@ namespace STDEXEC
                                        _Args &&...__args) noexcept
       {
         return __facade::__send(__state.__rcvr_, __tag, static_cast<_Args &&>(__args)...);
+      }
+    };
+
+    // The defaults, except that the children see the receiver's environment
+    // forwarded (FWD-ENV), as the standard's default get-env gives it to them.
+    // An algorithm that gives other keys environments of their own declares
+    // these hooks with using-declarations, so that its own do not hide them.
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    struct __forwarding_defaults : __defaults
+    {
+      using __defaults::__env_for;
+      using __defaults::__get_env;
+
+      template <std::size_t _Idx, class _Sender, class _Env>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __env_for(__child<_Idx>, _Sender const &, _Env &&__env) noexcept
+        -> __fwd_env_t<_Env>
+      {
+        return __fwd_env(static_cast<_Env &&>(__env));
+      }
+
+      // (The receiver's environment may be a reference to a forwarding
+      // environment, which __fwd_env returns as it is.)
+      template <std::size_t _Idx, class _State>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __get_env(__child<_Idx>, _State const &__state) noexcept
+        -> decltype(auto)
+      {
+        return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
       }
     };
 
