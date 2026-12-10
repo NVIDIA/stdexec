@@ -666,8 +666,21 @@ namespace STDEXEC
     // asks whether making the state can throw: that would name the operations
     // that the state holds. (So an alias must not ask either.) An algorithm
     // reports a type error by naming an __mexception as its state type.
+#  if STDEXEC_NVCC()
+    // (nvcc's front end crashes on an alias template that names the algorithm's
+    // alias directly, so there it is named through a class.)
+    template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
+    struct __state_type_of
+    {
+      using __t = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
+    };
+
+    template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
+    using __state_type_t = __state_type_of<_Algo, _Sender, _Receiver, _Subscribing...>::__t;
+#  else
     template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
     using __state_type_t = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
+#  endif
 
     // Is the child keyed by __child<_Idx> subscribed? It is if it is the item source of the
     // sender, of type _Sender, and the sender is subscribed.
