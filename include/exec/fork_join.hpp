@@ -152,6 +152,12 @@ namespace experimental::execution
 
     struct _algo;
 
+    // Makes the secondary environment of the forked operations, which start
+    // when the child completes, however it completes
+    using _mk_env2_t = STDEXEC::__facade::__mk_env2_t<STDEXEC::set_value_t,
+                                                      STDEXEC::set_error_t,
+                                                      STDEXEC::set_stopped_t>;
+
     template <class Sndr, class... Env>
     using _child_domain_t =
       STDEXEC::__completion_domain_of_t<STDEXEC::set_value_t,
@@ -229,11 +235,9 @@ namespace experimental::execution
       using _child_rcvr_t =
         STDEXEC::__facade::__receiver_t<_algo, STDEXEC::__facade::__child<0>, _state, Sndr, Rcvr>;
       using _fork_rcvr_t = STDEXEC::__facade::__receiver_t<_algo, _fork_op, _state, Sndr, Rcvr>;
-      using _env2_t      = decltype(STDEXEC::__trnsfr::__mk_env2(
-        STDEXEC::__declval<STDEXEC::__cref_t<_child_t>>(),
-        STDEXEC::__declval<STDEXEC::__decay_t<STDEXEC::env_of_t<Rcvr>> const &>()));
-      static constexpr bool _child_stays_put =
-        STDEXEC::__trnsfr::__child_stays_put_v<_child_t, STDEXEC::env_of_t<Rcvr>>;
+      using _env2_t      = STDEXEC::__call_result_t<_mk_env2_t,
+                                                    STDEXEC::__cref_t<_child_t>,
+                                                    STDEXEC::__cref_t<STDEXEC::env_of_t<Rcvr>>>;
 
       // (A walk's state holds placeholders: see _op_of.)
       using _connectable_of_t = _connectable_of<STDEXEC::__facade::__walking_receiver<Rcvr>>;
@@ -253,8 +257,7 @@ namespace experimental::execution
       STDEXEC_ATTRIBUTE(host, device)
       constexpr explicit _state(Sndr&& sndr, Rcvr&& rcvr) noexcept(_nothrow_v)
         : __rcvr_(static_cast<Rcvr&&>(rcvr))
-        , __env2_(STDEXEC::__trnsfr::__mk_env2(STDEXEC::__facade::__get_child<0>(sndr),
-                                               STDEXEC::get_env(__rcvr_)))
+        , __env2_(_mk_env2_t()(STDEXEC::__facade::__get_child<0>(sndr), STDEXEC::get_env(__rcvr_)))
         , _fork_op_(_state::_connect_fork(static_cast<Sndr&&>(sndr), this))
       {
         if constexpr (_connectable && !STDEXEC::__facade::__walking_receiver<Rcvr>)
@@ -335,34 +338,22 @@ namespace experimental::execution
         return STDEXEC::__fwd_env(STDEXEC::get_env(state.__rcvr_));
       }
 
-      // The forked operations start where the child completed, which they see (see
-      // __trnsfr::__mk_env2). Unless the child completes where it starts, that is not where the
-      // operation started, so the receiver's start scheduler and domain are hidden from them.
-      // (The cache sender completes inline, where it starts.)
+      // The forked operations start where the child completed, which their
+      // environment says (see __facade::__mk_env2_t). (The cache sender
+      // completes inline, where it starts.)
       template <class Sndr, class Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(_fork_op, Sndr const & sndr, Env&& env) noexcept
       {
-        auto env2 = STDEXEC::__trnsfr::__mk_env2(STDEXEC::__facade::__get_child<0>(sndr), env);
-        if constexpr (STDEXEC::__trnsfr::__child_stays_put_v<
-                        STDEXEC::__facade::__nth_child_of_t<Sndr, 0>,
-                        Env>)
-          return STDEXEC::__env::__join(std::move(env2), static_cast<Env&&>(env));
-        else
-          return STDEXEC::__env::__join(std::move(env2),
-                                        STDEXEC::__hide_scheduler{static_cast<Env&&>(env)});
+        return _mk_env2_t()(STDEXEC::__facade::__get_child<0>(sndr), env)
+          .__join(static_cast<Env&&>(env));
       }
 
       template <class State>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __get_env(_fork_op, State const & state) noexcept
       {
-        using env2_t = STDEXEC::__decay_t<decltype(state.__env2_)>;
-        if constexpr (State::_child_stays_put)
-          return STDEXEC::__env::__join(env2_t(state.__env2_), STDEXEC::get_env(state.__rcvr_));
-        else
-          return STDEXEC::__env::__join(env2_t(state.__env2_),
-                                        STDEXEC::__hide_scheduler{STDEXEC::get_env(state.__rcvr_)});
+        return state.__env2_.__join(STDEXEC::get_env(state.__rcvr_));
       }
 
       // Customizations are found in the domain where the child completes with a value, in

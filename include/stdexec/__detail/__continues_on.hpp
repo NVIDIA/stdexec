@@ -53,80 +53,9 @@ namespace STDEXEC
 
     struct __algo;
 
-    // The first of the completion tags _Tags, if completions of those kinds all
-    // get their completion scheduler from one place (see
-    // __facade::__sched_place_of), and so all complete on the scheduler that
-    // any one of them reports. Otherwise, void.
-    template <class _Attrs, class _Env, class... _Tags>
-    struct __one_sched_tag
-    {
-      using __t = void;
-    };
-
-    template <class _Attrs, class _Env, class _Tag, class... _Tags>
-      requires __not_same_as<typename __facade::__sched_place_of<_Attrs, _Tag, _Env>::__t, void>
-            && (__same_as<typename __facade::__sched_place_of<_Attrs, _Tag, _Env>::__t,
-                          typename __facade::__sched_place_of<_Attrs, _Tags, _Env>::__t>
-                && ...)
-    struct __one_sched_tag<_Attrs, _Env, _Tag, _Tags...>
-    {
-      using __t = _Tag;
-    };
-
-    // A kind of completion whose completion scheduler is the scheduler on which
-    // the child completes, however it completes. Or void, if the kinds of
-    // completion that the child sends in the environment do not all get their
-    // scheduler from one place.
-    template <class _Child, class _Env>
-    using __one_sched_tag_t =
-      __mcall<__mremove_if<__mbind_back_q<__never_sends_t, _Child, _Env>,
-                           __mbind_front_q<__one_sched_tag, __decay_t<env_of_t<_Child>>, _Env>>,
-              set_value_t,
-              set_error_t,
-              set_stopped_t>::__t;
-
-    // Where the child completes, which is where the schedule operation starts:
-    // the scheduler on which it completes, if its completions all get their
-    // scheduler from one place. Or else what __mk_secondary_env_t says: the
-    // child's completion scheduler if it completes in only one way, or else the
-    // domain in which it completes. Or nothing if the child does not type-check
-    // in the environment. (Such a sender cannot be connected, but the facade
-    // still computes its attributes, and its state type when the walk has no
-    // environment.)
-    template <class _Child, class _Env>
-    STDEXEC_ATTRIBUTE(host, device)
-    constexpr auto __mk_env2(_Child const & __child, _Env const & __env) noexcept
-    {
-      // The child is connected to a receiver whose environment is the forwarded environment,
-      // so that is the environment in which to ask where it completes. (Asking in the
-      // receiver's own environment would analyze the child a second time, in a second
-      // environment type.)
-      using __child_env_t = __fwd_env_t<_Env const &>;
-      // (__mk_secondary_env_t asks whether the child type-checks with the
-      // decayed type.)
-      if constexpr (!sender_in<_Child, __decay_t<__child_env_t>>)
-      {
-        return env{};
-      }
-      else if constexpr (__not_same_as<__one_sched_tag_t<_Child, __child_env_t>, void>)
-      {
-        using __tag_t = __one_sched_tag_t<_Child, __child_env_t>;
-        return STDEXEC::__mk_sch_env(get_completion_scheduler<__tag_t>(get_env(__child),
-                                                                       __fwd_env(__env)),
-                                     __fwd_env(__env));
-      }
-      else
-      {
-        using __mk_env2_t = __mk_secondary_env_t<set_value_t, set_error_t, set_stopped_t>;
-        return __mk_env2_t()(__child, __fwd_env(__env));
-      }
-    }
-
-    // Does the child complete where it starts, however it completes? Then the schedule
-    // operation starts where the operation started, which the receiver's environment says.
-    // (The child sees the receiver's environment forwarded.)
-    template <class _Child, class _Env>
-    inline constexpr bool __child_stays_put_v = __stays_put<__decay_t<_Child>, __fwd_env_t<_Env>>;
+    // Makes the secondary environment of the schedule operation, which starts
+    // when the child completes, however it completes
+    using __mk_env2_t = __facade::__mk_env2_t<set_value_t, set_error_t, set_stopped_t>;
 
     // Saves a completion in __storage, and then starts the nested operation __op, keyed by
     // _Key. If decay-copying the completion's arguments throws, saves the exception as an
@@ -186,15 +115,13 @@ namespace STDEXEC
       using __env_t       = env_of_t<_Receiver>;
       using __child_t     = __child_of<_Sender>;
       using __scheduler_t = __decay_t<__data_of<_Sender>>;
-      using __env2_t      = decltype(__trnsfr::__mk_env2(__declval<__cref_t<__child_t>>(),
-                                                    __declval<__cref_t<__env_t>>()));
+      using __env2_t      = __call_result_t<__mk_env2_t, __cref_t<__child_t>, __cref_t<__env_t>>;
       using __storage_t =
         __mapply_q<__results_storage,
                    __facade::__completions_of_t<__algo, __facade::__child<0>, _Sender, _Receiver>>;
       using __sched_rcvr_t =
         __facade::__receiver_t<__algo, __sched_op, __state, _Sender, _Receiver>;
-      using __sched_sndr_t                    = schedule_result_t<__scheduler_t const &>;
-      static constexpr bool __child_stays_put = __trnsfr::__child_stays_put_v<__child_t, __env_t>;
+      using __sched_sndr_t = schedule_result_t<__scheduler_t const &>;
 
       constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr)
         noexcept(__nothrow_decay_copyable<__data_of<_Sender>>
@@ -216,7 +143,7 @@ namespace STDEXEC
       template <class _Child>
       constexpr explicit __state(__scheduler_t __sch, _Child const & __child, _Receiver&& __rcvr)
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
-        , __env2_(__trnsfr::__mk_env2(__child, STDEXEC::get_env(__rcvr_)))
+        , __env2_(__mk_env2_t()(__child, STDEXEC::get_env(__rcvr_)))
         , __op_(__facade::__make_state_op<_Receiver>(STDEXEC::connect,
                                                      STDEXEC::schedule(__sch),
                                                      __sched_rcvr_t{this}))
@@ -262,36 +189,24 @@ namespace STDEXEC
         return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
       }
 
-      // The schedule operation sees where the child completed (see __mk_env2). Unless the
-      // child completes where it starts, that is not where the operation started, so the
-      // receiver's start scheduler and domain are hidden from it. (Otherwise, when the child
-      // does not say where it completes, a scheduler that completes where it starts would
-      // claim to complete where the operation started.)
+      // The schedule operation starts where the child completed, which its
+      // environment says (see __facade::__mk_env2_t).
       //
-      // NOT TO SPEC: the specification gives the schedule operation the forwarded
-      // environment of the receiver.
+      // NOT TO SPEC: the specification gives the schedule operation the
+      // forwarded environment of the receiver.
       template <class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(__sched_op, _Sender const & __sndr, _Env&& __env) noexcept
       {
-        if constexpr (__trnsfr::__child_stays_put_v<__facade::__nth_child_of_t<_Sender, 0>, _Env>)
-          return __env::__join(__trnsfr::__mk_env2(__facade::__get_child<0>(__sndr), __env),
-                               static_cast<_Env&&>(__env));
-        else
-          return __env::__join(__trnsfr::__mk_env2(__facade::__get_child<0>(__sndr), __env),
-                               __hide_scheduler{static_cast<_Env&&>(__env)});
+        return __mk_env2_t()(__facade::__get_child<0>(__sndr), __env)
+          .__join(static_cast<_Env&&>(__env));
       }
 
       template <class _State>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __get_env(__sched_op, _State const & __state) noexcept
       {
-        using __env2_t = __decay_t<decltype(__state.__env2_)>;
-        if constexpr (_State::__child_stays_put)
-          return __env::__join(__env2_t(__state.__env2_), STDEXEC::get_env(__state.__rcvr_));
-        else
-          return __env::__join(__env2_t(__state.__env2_),
-                               __hide_scheduler{STDEXEC::get_env(__state.__rcvr_)});
+        return __state.__env2_.__join(STDEXEC::get_env(__state.__rcvr_));
       }
 
       template <class _Sender, class... _Env>

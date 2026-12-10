@@ -301,11 +301,38 @@ A `static_assert` in the facade's receivers checks this. So:
   return `decltype(auto)`, as `__env_for` returns `__fwd_env_t<Env>`. The
   receiver's environment may be a reference to a forwarding environment, which
   `__fwd_env` returns as it is.
-* Build the environment from the same parts in both. For example,
-  `continues_on` stores its secondary environment in the state, and
-  `__get_env` joins a copy of it with the receiver's environment (with the
-  receiver's start scheduler and domain hidden, unless the child stays put),
-  just as `__env_for` joins a freshly made one.
+* Build the environment from the same parts in both.
+
+An operation that is started when another completes (the schedule operation
+of `continues_on`, the final sender of `finally`, the forked operations of
+`fork_join`) starts where its predecessor completed, and its environment says
+so. `__facade::__mk_env2_t<Tags...>()(pred, env)` makes the
+*secondary environment*: where `pred` completes when it completes in one of the
+ways `Tags`, and whether that is where it started. The algorithm keeps it in
+its state, and joins it with the receiver's environment in both hooks:
+
+```cpp
+using __mk_env2_t = __facade::__mk_env2_t<set_value_t, set_error_t, set_stopped_t>;
+
+template <class _Sender, class _Env>
+static constexpr auto __env_for(__sched_op, _Sender const & __sndr, _Env&& __env) noexcept
+{
+  return __mk_env2_t()(__facade::__get_child<0>(__sndr), __env)
+    .__join(static_cast<_Env&&>(__env));
+}
+
+template <class _State>
+static constexpr auto __get_env(__sched_op, _State const & __state) noexcept
+{
+  return __state.__env2_.__join(STDEXEC::get_env(__state.__rcvr_));
+}
+```
+
+`__join` hides the receiver's start scheduler and domain unless the
+predecessor completes where it starts, as they say where the predecessor
+started. `__sequence` makes its own `__facade::__env2`, because a sender in a
+sequence starts where the sequence started only if every sender before it
+completes where it starts.
 
 The defaults give every operation the receiver's environment, unchanged.
 
@@ -415,8 +442,9 @@ knowing:
   its child and its trampoline unless the child completes where it starts.
 * Likewise, an operation that is started from a sender's completions sees the
   receiver's start scheduler only if it starts there: if the sender completes
-  where it starts, however it completes (`__stays_put`). Otherwise the
-  receiver's start scheduler and domain are hidden from it. `continues_on`,
+  where it starts, in each of the ways that start the operation
+  (`__stays_put_for`). Otherwise the receiver's start scheduler and domain are
+  hidden from it (see `__facade::__env2`, under Environments). `continues_on`,
   `finally` and `fork_join` start their nested operation from every completion
   of their child, so it sees a start scheduler only if all of those completions
   get their completion scheduler from the same place (the same

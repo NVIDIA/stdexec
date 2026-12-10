@@ -2238,6 +2238,126 @@ namespace STDEXEC
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
+    // The environment of an operation that is started when another completes
+    //
+    // Such an operation starts where its predecessor completed, and its
+    // environment says so: it is what is known about where the predecessor
+    // completed (the secondary environment), joined with the environment of the
+    // receiver. An algorithm makes the secondary environment with __mk_env2_t,
+    // and keeps it in its state, so that its two environment hooks build the
+    // same environment from the same parts:
+    //
+    //   __env_for(key, sndr, env):
+    //     __mk_env2_t<Tags...>()(pred, env).__join(static_cast<Env&&>(env))
+    //   __get_env(key, state):
+    //     state.__env2_.__join(get_env(state.__rcvr_))
+
+    // A secondary environment. _Where says where the predecessor completed: its
+    // completion scheduler, or only its completion domain, or nothing. _AtStart
+    // says whether that is where the predecessor started.
+    template <class _Where, bool _AtStart>
+    struct __env2
+    {
+      // The environment of the operation, given the environment of the
+      // receiver. Unless the predecessor completes where it starts, the
+      // receiver's start scheduler and domain are not the operation's, so they
+      // are hidden. (Otherwise, after a predecessor that does not say where it
+      // completes, a sender that completes where it starts would claim to
+      // complete where the whole operation started.)
+      template <class _Env>
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto __join(_Env &&__env) const noexcept
+      {
+        if constexpr (_AtStart)
+          return __env::__join(_Where(__where_), static_cast<_Env &&>(__env));
+        else
+          return __env::__join(_Where(__where_), __hide_scheduler{static_cast<_Env &&>(__env)});
+      }
+
+      _Where __where_;
+    };
+
+    // The first of the completion tags _Tags, if completions of those kinds all
+    // get their completion scheduler from one place (see __sched_place_of), and
+    // so all complete on the scheduler that any one of them reports. Otherwise,
+    // void.
+    template <class _Attrs, class _Env, class... _Tags>
+    struct __one_sched_tag
+    {
+      using __t = void;
+    };
+
+    template <class _Attrs, class _Env, class _Tag, class... _Tags>
+      requires __not_same_as<typename __sched_place_of<_Attrs, _Tag, _Env>::__t, void>
+            && (__same_as<typename __sched_place_of<_Attrs, _Tag, _Env>::__t,
+                          typename __sched_place_of<_Attrs, _Tags, _Env>::__t>
+                && ...)
+    struct __one_sched_tag<_Attrs, _Env, _Tag, _Tags...>
+    {
+      using __t = _Tag;
+    };
+
+    // That tag, for the kinds of completion among _Tags that the predecessor
+    // sends in the environment
+    template <class _Pred, class _Env, class... _Tags>
+    using __one_sched_tag_t =
+      __mcall<__mremove_if<__mbind_back_q<__never_sends_t, _Pred, _Env>,
+                           __mbind_front_q<__one_sched_tag, __decay_t<env_of_t<_Pred>>, _Env>>,
+              _Tags...>::__t;
+
+    // Makes the secondary environment of an operation that is started when the
+    // predecessor completes in one of the ways _Tags: for let_value, with a
+    // value; for finally, in any way. Where the predecessor completes is:
+    //
+    //   * the scheduler on which it completes, if its _Tags completions all get
+    //     their scheduler from one place;
+    //   * or else what __mk_secondary_env_t says: its completion scheduler if
+    //     it completes in only one of the ways _Tags, or else the domain in
+    //     which it completes;
+    //   * or nothing, if the predecessor does not type-check in the
+    //     environment. (Such a sender cannot be connected, but the facade still
+    //     computes its attributes, and its state type when the walk has no
+    //     environment.)
+    //
+    // All of this is asked in one environment: the receiver's, forwarded, which
+    // is the one that __mk_secondary_env_t asks in.
+    template <class... _Tags>
+    struct __mk_env2_t
+    {
+      template <class _Pred, class _Env>
+      STDEXEC_ATTRIBUTE(nodiscard, host, device)
+      constexpr auto operator()(_Pred const &__pred, _Env const &__env) const noexcept
+      {
+        using __env_t = __fwd_env_t<_Env const &>;
+        // (__mk_secondary_env_t asks whether the predecessor type-checks with
+        // the decayed type.)
+        if constexpr (!sender_in<_Pred, __decay_t<__env_t>>)
+        {
+          return __env2<env<>, false>{};
+        }
+        else
+        {
+          constexpr bool __at_start = (__stays_put_for<_Tags, _Pred, __env_t> && ...);
+          if constexpr (__not_same_as<__one_sched_tag_t<_Pred, __env_t, _Tags...>, void>)
+          {
+            using __tag_t = __one_sched_tag_t<_Pred, __env_t, _Tags...>;
+            auto __where  = STDEXEC::__mk_sch_env(
+              get_completion_scheduler<__tag_t>(get_env(__pred), __fwd_env(__env)),
+              __fwd_env(__env));
+            return __env2<decltype(__where), __at_start>{
+              static_cast<decltype(__where) &&>(__where)};
+          }
+          else
+          {
+            auto __where = __mk_secondary_env_t<_Tags...>()(__pred, __fwd_env(__env));
+            return __env2<decltype(__where), __at_start>{
+              static_cast<decltype(__where) &&>(__where)};
+          }
+        }
+      }
+    };
+
+    ////////////////////////////////////////////////////////////////////////////////////////
     // The default operation state of an algorithm: its receiver and its data
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Receiver, class _Data>
