@@ -301,11 +301,38 @@ A `static_assert` in the facade's receivers checks this. So:
   return `decltype(auto)`, as `__env_for` returns `__fwd_env_t<Env>`. The
   receiver's environment may be a reference to a forwarding environment, which
   `__fwd_env` returns as it is.
-* Build the environment from the same parts in both. For example,
-  `continues_on` stores its secondary environment in the state, and
-  `__get_env` joins a copy of it with the receiver's environment (with the
-  receiver's start scheduler and domain hidden, unless the child stays put),
-  just as `__env_for` joins a freshly made one.
+* Build the environment from the same parts in both.
+
+An operation that is started when another completes (the schedule operation
+of `continues_on`, the final sender of `finally`, the sender that the function
+of `let_value` returns) starts where its predecessor completed, and its
+environment says so. `__facade::__mk_env2_t<Tags...>()(pred, env)` makes the
+*secondary environment*: where `pred` completes when it completes in one of the
+ways `Tags`, and whether that is where it started. The algorithm keeps it in
+its state, and joins it with the receiver's environment in both hooks:
+
+```cpp
+using __mk_env2_t = __facade::__mk_env2_t<set_value_t, set_error_t, set_stopped_t>;
+
+template <class _Sender, class _Env>
+static constexpr auto __env_for(__sched_op, _Sender const & __sndr, _Env&& __env) noexcept
+{
+  return __mk_env2_t()(__facade::__get_child<0>(__sndr), __env)
+    .__join(static_cast<_Env&&>(__env));
+}
+
+template <class _State>
+static constexpr auto __get_env(__sched_op, _State const & __state) noexcept
+{
+  return __state.__env2_.__join(STDEXEC::get_env(__state.__rcvr_));
+}
+```
+
+`__join` hides the receiver's start scheduler and domain unless the
+predecessor completes where it starts, as they say where the predecessor
+started. `__sequence` makes its own `__facade::__env2`, because a sender in a
+sequence starts where the sequence started only if every sender before it
+completes where it starts.
 
 The defaults give every operation the receiver's environment, unchanged.
 
@@ -415,8 +442,9 @@ knowing:
   its child and its trampoline unless the child completes where it starts.
 * Likewise, an operation that is started from a sender's completions sees the
   receiver's start scheduler only if it starts there: if the sender completes
-  where it starts, however it completes (`__stays_put`). Otherwise the
-  receiver's start scheduler and domain are hidden from it. `continues_on`,
+  where it starts, in each of the ways that start the operation
+  (`__stays_put_for`). Otherwise the receiver's start scheduler and domain are
+  hidden from it (see `__facade::__env2`, under Environments). `continues_on`,
   `finally` and `fork_join` start their nested operation from every completion
   of their child, so it sees a start scheduler only if all of those completions
   get their completion scheduler from the same place (the same
@@ -447,8 +475,9 @@ knowing:
   Unlike the other completion queries, it does not need the walk to succeed:
   a customization can be what makes the sender type-check (for example, by
   giving a child a different environment).
-* Other forwarding queries are answered by the sender that `__fwd_sender(sndr)`
-  returns: by default the child, if there is exactly one.
+* Other forwarding queries are answered by the algorithm's item source, if it
+  names one (see `__item_source`), and otherwise by the child, if there is
+  exactly one.
 
 An algorithm whose senders' completion signatures or attributes cannot be
 derived can give them itself, with the hooks
@@ -475,18 +504,17 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__nested_sender(key, sndr, env...)` | none: it is called only for the algorithm's own keys (a child's sender is the child) | the algorithm has nested operations of its own, to say what their senders are (the sender itself, `__mtype<Sender>()` if it is made at run time, or `__facade::__schedule_op<Scheduler>` for a schedule operation) | `continues_on`, `let_value`, `exec::split` |
 | `__env_for(key, sndr, env)` | the receiver's environment, unchanged | the algorithm gives a child or nested operation an environment of its own (it must forward `env` with its value category) | `read_env`, `continues_on`, `repeat_n`, `on` |
 | `__get_env(key, state)` | the receiver's environment, at run time | the algorithm overrides `__env_for`. It must return the same *type* as `__env_for` | the same |
-| `__fwd_sender(sndr)` | the child, if there is exactly one | the other forwarding queries, which are not completion queries, should be answered by a sender other than the only child, or when there is more than one child | |
 | `__depends_on_env<Sender>` | `false` | the algorithm's own completions depend on the environment (dependence through a child needs nothing) | `read_env`, `on` |
 | `__dispatch_source` | `void`, the domain of the value completions | `transform_sender` should look for customizations in the domain of another completion | `let_value`, `exec::repeat_n` |
 | `__empty_channel_source<Tag>` | `void`, no attributes for a channel that never completes | the algorithm reports attributes for a channel on which nothing completes, as the standard's `SCHED-ATTRS` does | `continues_on`, `starts_on` |
-| `__item_source<Sender>` | `void` | one child's items are the algorithm's items, which makes the sender a sequence sender when that child is one | |
+| `__item_source<Sender>` | `void` | one child's items are the algorithm's items, which makes the sender a sequence sender when that child is one. That child also answers the forwarding queries that are not completion queries | `__sequence`, `starts_on`, `write_env` |
 | `__subscribe(key, state, sndr, rcvr)` | transforms the sender, then subscribes it | the item source must be subscribed in a different way | `exec::transform_each` (`exec::subscribe`) |
 | `__always_sequence` | `false` | the sender is a sequence sender even though its item source is not (a plain sender is subscribed by sending its completion as its only item). The sender can then only be subscribed: connecting it would skip what it does to the items | `exec::transform_each` |
 | `__next(key, state, rcvr, item)` | forwards the item to `rcvr.set_next`, unchanged | the algorithm changes the items of its item source. The item types it reports must agree: see `__get_item_types` | `exec::transform_each` |
 | `__get_item_types<Sender, Env...>()` (opt-in) | the item source's items, in the environment it sees | the algorithm changes the items (see `__next`). It returns what `exec::get_item_types` does, and is found before the item source's | `exec::transform_each` |
 | `__subscribe_self(sndr, rcvr)` | the facade makes the operation, from the algorithm's handlers | the algorithm's operation does not fit the facade's handlers, so the algorithm subscribes the sender itself and returns its own operation. The facade is then only the sender: attributes (`__get_attrs`), signatures (`__get_completion_signatures`), items (`__get_item_types`) and domain customization. Use it with `__always_sequence`. `exec::__sequence_algorithm<Tag>` (in `exec/detail/sequence_algorithm.hpp`) does all of that for a tag with static `get_completion_signatures`, `get_item_types`, `subscribe` and (optionally) `get_env` | `exec::iterate`, `exec::merge`, `exec::merge_each` |
-| `__get_completion_signatures<Sender, Env...>()` (opt-in) | the signatures that the walk derives | the signatures cannot be derived, and only as a last resort. Constrain the hook to the senders it is for | `on`, `when_all_with_variant`, `__sequence` |
-| `__get_attrs(sndr)` (opt-in) | the attributes that the facade derives | the same, for the attributes | `on`, `__sequence`, `starts_on` |
+| `__get_completion_signatures<Sender, Env...>()` (opt-in) | the signatures that the walk derives | the signatures cannot be derived, and only as a last resort. Constrain the hook to the senders it is for | `on`, `when_all_with_variant`, `into_variant` |
+| `__get_attrs(sndr)` (opt-in) | the attributes that the facade derives | the same, for the attributes | `on`, `affine`, `exec::write_attrs` |
 | `__retags_facade_senders` (a domain, opt-in) | not set | a domain customizes facade algorithms by re-tagging their senders, so that the facade answers completion queries as the re-tagged sender would | nvexec's `stream_domain` |
 
 Choose the least powerful hook that does the job. A hook that only changes
@@ -559,16 +587,6 @@ attributes of the sender it is lowered to:
   applying the closure consumes `sndr` and the closure, which its structured
   bindings must produce, and the scheduler that it returns to is where `sndr`
   completes.
-
-### Things the facade cannot do
-
-The facade cannot connect a sequence sender, so `__sequence` and `starts_on`
-cannot run one as a child. When its last child is a sequence sender,
-`__sequence` lowers itself to `__seq::__sndr` with `transform_sender`, and
-`starts_on` lowers itself to a `__sequence`. For those senders, the algorithms
-give the completion signatures of the sender they are lowered to, and
-attributes of their own, with the `__get_completion_signatures` and
-`__get_attrs` hooks (see above).
 
 ### Customizing a facade algorithm in a domain
 

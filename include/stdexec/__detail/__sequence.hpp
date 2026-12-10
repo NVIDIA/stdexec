@@ -26,6 +26,7 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
+#  include "__env.hpp"
 #  include "__schedulers.hpp"
 #  include "__sender_facade.hpp"
 #  include "__sender_introspection.hpp"
@@ -46,7 +47,9 @@ namespace STDEXEC
 
   namespace __seq
   {
-    using __mk_env2_t = __mk_secondary_env_t<set_value_t>;
+    // Says where a sender completes with a value, which is where the sender
+    // after it starts
+    using __mk_where_t = __mk_secondary_env_t<set_value_t>;
 
     // The first sender is connected from the sequence, with the sequence's value category.
     // The later ones are stored decayed, and connected as rvalues.
@@ -79,9 +82,11 @@ namespace STDEXEC
     template <std::size_t _Idx, class _Sender, class _Env>
     consteval auto __starts_at_start() noexcept -> bool;
 
-    // The secondary environment of the _Idx-th sender (_Idx >= 1): where the sender before it
-    // completed, in that sender's environment. The receiver's environment is passed by
-    // reference, so that this has the same type at run time as in the walk.
+    // The secondary environment of the _Idx-th sender (_Idx >= 1): where the
+    // sender before it completed, in that sender's environment, and whether
+    // the _Idx-th sender starts where the sequence started (see
+    // __starts_at_start). The receiver's environment is passed by reference,
+    // so that this has the same type at run time as in the walk.
     template <std::size_t _Idx, class _Sender, class _Env>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto __env2_for(_Sender const &__sndr, _Env const &__env) noexcept;
@@ -89,20 +94,15 @@ namespace STDEXEC
     // The environment of the _Idx-th sender. The first sees the receiver's, forwarded. Each
     // one after it sees where the one before it completed, and the receiver's environment,
     // whose start scheduler and domain are hidden unless the sender starts where the sequence
-    // started (see __starts_at_start). (Otherwise, after a sender that does not say where it
-    // completes, a sender that completes where it starts would claim to complete where the
-    // sequence started.)
+    // started (see __facade::__env2).
     template <std::size_t _Idx, class _Sender, class _Env>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto __env_of(_Sender const &__sndr, _Env &&__env) noexcept
     {
       if constexpr (_Idx == 0)
         return __fwd_env(static_cast<_Env &&>(__env));
-      else if constexpr (__seq::__starts_at_start<_Idx, _Sender, __decay_t<_Env>>())
-        return __env::__join(__seq::__env2_for<_Idx>(__sndr, __env), static_cast<_Env &&>(__env));
       else
-        return __env::__join(__seq::__env2_for<_Idx>(__sndr, __env),
-                             __hide_scheduler{static_cast<_Env &&>(__env)});
+        return __seq::__env2_for<_Idx>(__sndr, __env).__join(static_cast<_Env &&>(__env));
     }
 
     template <std::size_t _Idx, class _Sender, class _Env>
@@ -112,14 +112,20 @@ namespace STDEXEC
       static_assert(_Idx != 0);
       // A sender that does not type-check in its environment cannot be connected, but the
       // facade still computes its attributes.
-      using __env_t = decltype(__seq::__env_of<_Idx - 1>(__sndr, __env));
-      if constexpr (__callable<__mk_env2_t,
-                               __facade::__nth_child_of_t<_Sender, _Idx - 1> const &,
-                               __env_t const &>)
-        return __mk_env2_t()(__facade::__get_child<_Idx - 1>(__sndr),
-                             __seq::__env_of<_Idx - 1>(__sndr, __env));
+      using __env_t             = decltype(__seq::__env_of<_Idx - 1>(__sndr, __env));
+      using __child_t           = __facade::__nth_child_of_t<_Sender, _Idx - 1>;
+      constexpr bool __at_start = __seq::__starts_at_start<_Idx, _Sender, _Env>();
+      if constexpr (__callable<__mk_where_t, __child_t const &, __env_t const &>)
+      {
+        using __where_t = __call_result_t<__mk_where_t, __child_t const &, __env_t const &>;
+        return __facade::__env2<__where_t, __at_start>{
+          __mk_where_t()(__facade::__get_child<_Idx - 1>(__sndr),
+                         __seq::__env_of<_Idx - 1>(__sndr, __env))};
+      }
       else
-        return env{};
+      {
+        return __facade::__env2<env<>, __at_start>{};
+      }
     }
 
     // Does the _Idx-th sender start where the sequence started? It does if the senders
@@ -206,11 +212,6 @@ namespace STDEXEC
       template <std::size_t _Idx>
       using __env2_t = decltype(__seq::__env2_for<_Idx>(__declval<__cref_t<_Sender>>(),
                                                         __declval<__env_t const &>()));
-
-      // Does the _Idx-th sender start where the sequence started? (See __env_of.)
-      template <std::size_t _Idx>
-      static constexpr bool __at_start_v =
-        __seq::__starts_at_start<_Idx, __decay_t<_Sender>, __decay_t<__env_t>>();
 
       template <class _Indices>
       struct __later;
@@ -302,7 +303,8 @@ namespace STDEXEC
     // complete with set_value_t(), which starts the next. Other completions of any of them,
     // and every completion of the last, are the operation's. If the last is a sequence
     // sender, so is the sequence. Its items are the last sender's, which it subscribes when
-    // the sequence is subscribed.
+    // the sequence is subscribed. (As the item source, the last sender also
+    // answers the forwarding queries that are not completion queries.)
     struct __algo : __facade::__defaults
     {
       static constexpr bool __connects_children = false;
@@ -336,25 +338,9 @@ namespace STDEXEC
         }
         else
         {
-          using __env2_t = __decay_t<decltype(STDEXEC::__get<_Idx - 1>(__state.__env2s_))>;
-          if constexpr (_State::template __at_start_v<_Idx>)
-            return __env::__join(__env2_t(STDEXEC::__get<_Idx - 1>(__state.__env2s_)),
-                                 STDEXEC::get_env(__state.__rcvr_));
-          else
-            return __env::__join(__env2_t(STDEXEC::__get<_Idx - 1>(__state.__env2s_)),
-                                 __hide_scheduler{STDEXEC::get_env(__state.__rcvr_)});
+          return STDEXEC::__get<_Idx - 1>(__state.__env2s_)
+            .__join(STDEXEC::get_env(__state.__rcvr_));
         }
-      }
-
-      // Forwarding queries are answered by the last sender.
-      template <class _Sender>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __fwd_sender(_Sender const &__sndr) noexcept -> decltype(auto)
-      {
-        if constexpr (__facade::__nbr_children_v<_Sender> != 0)
-          return __facade::__get_child<__facade::__nbr_children_v<_Sender> - 1>(__sndr);
-        else
-          return __facade::__no_attrs();
       }
 
       template <class _Sender, class _Receiver, class... _Subscribing>

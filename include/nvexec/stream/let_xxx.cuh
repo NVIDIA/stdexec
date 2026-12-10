@@ -82,9 +82,9 @@ namespace nv::execution::_strm
       using child_t = __facade::__nth_child_of_t<Sender, 0>;
       using child_rcvr_t =
         __facade::__receiver_t<algo_t, __facade::__child<0>, state, Sender, Receiver>;
-      using env2_t = decltype(__mk_secondary_env_t<SetTag>()(
-        __declval<__cref_t<child_t>>(),
-        __declval<__decay_t<env_of_t<Receiver>> const &>()));
+      using env2_t = __call_result_t<__facade::__mk_env2_t<SetTag>,
+                                     __cref_t<child_t>,
+                                     __cref_t<env_of_t<Receiver>>>;
 
       template <class... Ts>
       using result_rcvr_t =
@@ -127,8 +127,8 @@ namespace nv::execution::_strm
       explicit state(Sender&& sndr, Receiver&& rcvr, context ctx)
         : _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr), ctx)
         , fn_(__facade::__get_data(static_cast<Sender&&>(sndr)))
-        , env2_(__mk_secondary_env_t<SetTag>()(__facade::__get_child<0>(sndr),
-                                               STDEXEC::get_env(this->rcvr_)))
+        , env2_(__facade::__mk_env2_t<SetTag>()(__facade::__get_child<0>(sndr),
+                                                STDEXEC::get_env(this->rcvr_)))
         , child_op_(
             _strm::connect_stream_child(*this,
                                         __facade::__get_child<0>(static_cast<Sender&&>(sndr)),
@@ -187,21 +187,21 @@ namespace nv::execution::_strm
         return state.make_env();
       }
 
-      // The sender that the function returns sees where the child completed, and the
+      // The sender that the function returns starts where the child completed,
+      // which its environment says (see __facade::__mk_env2_t). It shares the
       // stream.
       template <class... Ts, class Sender, class Env>
       static auto __env_for(result_op<Ts...>, Sender const & sndr, Env&& env) noexcept
       {
-        return __env::__join(__mk_secondary_env_t<SetTag>()(__facade::__get_child<0>(sndr), env),
-                             _strm::make_stream_env(static_cast<Env&&>(env),
-                                                    static_cast<stream_provider*>(nullptr)));
+        return __facade::__mk_env2_t<SetTag>()(__facade::__get_child<0>(sndr), env)
+          .__join(_strm::make_stream_env(static_cast<Env&&>(env),
+                                         static_cast<stream_provider*>(nullptr)));
       }
 
       template <class... Ts, class State>
       static auto __get_env(result_op<Ts...>, State const & state) noexcept
       {
-        using env2_t = __decay_t<decltype(state.env2_)>;
-        return __env::__join(env2_t(state.env2_), state.make_env());
+        return state.env2_.__join(state.make_env());
       }
 
       // The sender that the function returns is created at run time, so it is known only by
