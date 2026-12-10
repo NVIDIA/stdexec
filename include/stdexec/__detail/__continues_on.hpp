@@ -53,25 +53,73 @@ namespace STDEXEC
 
     struct __algo;
 
-    // Where the child completes, which is where the schedule operation starts (see
-    // __mk_secondary_env_t): the child's completion scheduler if it completes in only one
-    // way, or else the domain in which it completes. Or nothing if the child does not
-    // type-check in the environment. (Such a sender cannot be connected, but the facade
-    // still computes its attributes, and its state type when the walk has no environment.)
+    // The first of the completion tags _Tags, if completions of those kinds all
+    // get their completion scheduler from one place (see
+    // __facade::__sched_place_of), and so all complete on the scheduler that
+    // any one of them reports. Otherwise, void.
+    template <class _Attrs, class _Env, class... _Tags>
+    struct __one_sched_tag
+    {
+      using __t = void;
+    };
+
+    template <class _Attrs, class _Env, class _Tag, class... _Tags>
+      requires __not_same_as<typename __facade::__sched_place_of<_Attrs, _Tag, _Env>::__t, void>
+            && (__same_as<typename __facade::__sched_place_of<_Attrs, _Tag, _Env>::__t,
+                          typename __facade::__sched_place_of<_Attrs, _Tags, _Env>::__t>
+                && ...)
+    struct __one_sched_tag<_Attrs, _Env, _Tag, _Tags...>
+    {
+      using __t = _Tag;
+    };
+
+    // A kind of completion whose completion scheduler is the scheduler on which
+    // the child completes, however it completes. Or void, if the kinds of
+    // completion that the child sends in the environment do not all get their
+    // scheduler from one place.
+    template <class _Child, class _Env>
+    using __one_sched_tag_t =
+      __mcall<__mremove_if<__mbind_back_q<__never_sends_t, _Child, _Env>,
+                           __mbind_front_q<__one_sched_tag, __decay_t<env_of_t<_Child>>, _Env>>,
+              set_value_t,
+              set_error_t,
+              set_stopped_t>::__t;
+
+    // Where the child completes, which is where the schedule operation starts:
+    // the scheduler on which it completes, if its completions all get their
+    // scheduler from one place. Or else what __mk_secondary_env_t says: the
+    // child's completion scheduler if it completes in only one way, or else the
+    // domain in which it completes. Or nothing if the child does not type-check
+    // in the environment. (Such a sender cannot be connected, but the facade
+    // still computes its attributes, and its state type when the walk has no
+    // environment.)
     template <class _Child, class _Env>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto __mk_env2(_Child const & __child, _Env const & __env) noexcept
     {
-      using __mk_env2_t = __mk_secondary_env_t<set_value_t, set_error_t, set_stopped_t>;
       // The child is connected to a receiver whose environment is the forwarded environment,
       // so that is the environment in which to ask where it completes. (Asking in the
       // receiver's own environment would analyze the child a second time, in a second
       // environment type.)
       using __child_env_t = __fwd_env_t<_Env const &>;
-      if constexpr (__callable<__mk_env2_t, _Child const &, __child_env_t const &>)
-        return __mk_env2_t()(__child, __fwd_env(__env));
-      else
+      // (__mk_secondary_env_t asks whether the child type-checks with the
+      // decayed type.)
+      if constexpr (!sender_in<_Child, __decay_t<__child_env_t>>)
+      {
         return env{};
+      }
+      else if constexpr (__not_same_as<__one_sched_tag_t<_Child, __child_env_t>, void>)
+      {
+        using __tag_t = __one_sched_tag_t<_Child, __child_env_t>;
+        return STDEXEC::__mk_sch_env(get_completion_scheduler<__tag_t>(get_env(__child),
+                                                                       __fwd_env(__env)),
+                                     __fwd_env(__env));
+      }
+      else
+      {
+        using __mk_env2_t = __mk_secondary_env_t<set_value_t, set_error_t, set_stopped_t>;
+        return __mk_env2_t()(__child, __fwd_env(__env));
+      }
     }
 
     // Does the child complete where it starts, however it completes? Then the schedule

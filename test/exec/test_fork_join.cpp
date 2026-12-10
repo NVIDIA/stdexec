@@ -471,18 +471,21 @@ namespace
   }
 #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
 
-  TEST_CASE("The completion scheduler is accessible, even with multiple completions, if there come "
-            "from the same source",
-            "[adaptor][fork_join]")
+  TEST_CASE("fork_join tells its closures' senders that they start on the child's completion "
+            "scheduler when the child's completions all come from one scheduler",
+            "[adaptors][fork_join]")
   {
     using scheduler_t = basic_inline_scheduler<identifiable_domain<'A'>>;
 
     scheduler_t sched;
 
+    // The child completes with a value or, because the function given to bulk
+    // can throw, with an error. Either way it completes on sched, so that is
+    // where the closures' senders start.
     auto sndr = STDEXEC::schedule(sched)
               | STDEXEC::bulk(STDEXEC::par, 1, [](int) noexcept(false) -> void {})
-              | exec::fork_join(stdexec::then(ForwardingThen{}),
-                                stdexec::then(ForwardingThen{})
+              | exec::fork_join(STDEXEC::then(ForwardingThen{}),
+                                STDEXEC::then(ForwardingThen{})
                                   | STDEXEC::let_value(
                                     []()
                                     {
@@ -492,78 +495,40 @@ namespace
                                                { STATIC_CHECK(std::same_as<T, scheduler_t>); });
                                     }));
 
-    [[maybe_unused]]
-    auto const opstate = stdexec::connect(std::move(sndr), expect_void_receiver{});
+    auto opstate = STDEXEC::connect(std::move(sndr), expect_void_receiver{});
+    STDEXEC::start(opstate);
   }
 
-  TEST_CASE("blabla", "mais on ne s'en fout pas")
+  TEST_CASE("fork_join does not tell its closures' senders where they start when the child's "
+            "completions come from different schedulers",
+            "[adaptors][fork_join]")
   {
-    using schd_value_t   = basic_inline_scheduler<identifiable_domain<'v'>>;
-    using schd_error_t   = basic_inline_scheduler<identifiable_domain<'e'>>;
-    using schd_stopped_t = basic_inline_scheduler<identifiable_domain<'s'>>;
+    using value_sched_t   = basic_inline_scheduler<identifiable_domain<'v'>>;
+    using error_sched_t   = basic_inline_scheduler<identifiable_domain<'e'>>;
+    using stopped_sched_t = basic_inline_scheduler<identifiable_domain<'s'>>;
 
-    auto schd_sndr = make_per_channel_scheduler_sender(schd_value_t{},
-                                                       schd_error_t{},
-                                                       schd_stopped_t{});
+    // The child completes on a different scheduler for each kind of completion,
+    // and the closures' senders start from whichever completion it was. So
+    // there is no one scheduler on which they start.
+    auto child = make_per_channel_scheduler_sender(value_sched_t{},
+                                                   error_sched_t{},
+                                                   stopped_sched_t{})
+               | STDEXEC::then([](int x) { return x + 1; });
 
-    static_assert(
-      std::same_as<
-        typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(schd_sndr)>,
-                                                     stdexec::set_value_t,
-                                                     stdexec::env<>>::__t,
-        void>);
-
-    static_assert(
-      std::same_as<
-        typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(schd_sndr)>,
-                                                     stdexec::set_error_t,
-                                                     stdexec::env<>>::__t,
-        void>);
-
-    static_assert(
-      std::same_as<
-        typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(schd_sndr)>,
-                                                     stdexec::set_stopped_t,
-                                                     stdexec::env<>>::__t,
-        void>);
-
-    auto head = std::move(schd_sndr) | stdexec::then([](int x) { return x + 1; });
-
-    static_assert(
-      std::same_as<typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
-                                                                stdexec::set_value_t,
-                                                                stdexec::env<>>::__t,
-                   typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
-                                                                stdexec::set_value_t,
-                                                                stdexec::env<>>::__t>);
-
-    static_assert(
-      std::same_as<typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
-                                                                stdexec::set_error_t,
-                                                                stdexec::env<>>::__t,
-                   typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
-                                                                stdexec::set_error_t,
-                                                                stdexec::env<>>::__t>);
-
-    static_assert(
-      std::same_as<typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
-                                                                stdexec::set_stopped_t,
-                                                                stdexec::env<>>::__t,
-                   typename stdexec::__facade::__sched_place_of<stdexec::env_of_t<decltype(head)>,
-                                                                stdexec::set_stopped_t,
-                                                                stdexec::env<>>::__t>);
-
-    auto sndr = std::move(head)
-              | exec::fork_join(stdexec::let_value(
+    // A closure's sender that asks where it starts does not type-check.
+    auto asks = child
+              | exec::fork_join(STDEXEC::let_value(
                                   [](int)
-                                  {
-                                    // return just();
-                                    return stdexec::read_env(stdexec::get_start_scheduler);
-                                  })
-                                  | stdexec::then([](auto...) {}),
-                                stdexec::then([](int) noexcept {}));
+                                  { return STDEXEC::read_env(STDEXEC::get_start_scheduler); })
+                                  | STDEXEC::then([](auto...) noexcept {}),
+                                STDEXEC::then([](int) noexcept {}));
+    STATIC_REQUIRE(!STDEXEC::sender_in<decltype(asks), STDEXEC::env<>>);
 
-    [[maybe_unused]]
-    auto const opstate = stdexec::connect(std::move(sndr), expect_void_receiver{});
+    // One that does not ask does.
+    auto does_not_ask = child
+                      | exec::fork_join(STDEXEC::let_value([](int) { return STDEXEC::just(); })
+                                          | STDEXEC::then([](auto...) noexcept {}),
+                                        STDEXEC::then([](int) noexcept {}));
+    STATIC_REQUIRE(STDEXEC::sender_in<decltype(does_not_ask), STDEXEC::env<>>);
   }
 }  // namespace

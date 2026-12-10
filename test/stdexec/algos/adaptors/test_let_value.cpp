@@ -743,9 +743,9 @@ namespace
   struct identifiable_domain : public STDEXEC::default_domain
   {};
 
-  TEST_CASE("The completion scheduler is accessible, even with multiple completions, if there come "
-            "from the same source",
-            "[adaptor][let_value]")
+  TEST_CASE("let_value tells the secondary sender that it starts on the predecessor's value "
+            "completion scheduler, even when the predecessor can also complete with an error",
+            "[adaptors][let_value]")
   {
     using scheduler_t = basic_inline_scheduler<identifiable_domain<'A'>>;
 
@@ -761,7 +761,7 @@ namespace
                                          { STATIC_CHECK(std::same_as<T, scheduler_t>); });
                   });
 
-    [[maybe_unused]]
-    auto const opstate = stdexec::connect(std::move(sndr), expect_void_receiver{});
+    auto opstate = STDEXEC::connect(std::move(sndr), expect_void_receiver{});
+    STDEXEC::start(opstate);
   }
 }  // namespace
