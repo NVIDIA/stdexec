@@ -18,7 +18,7 @@
 
 #include "../../stdexec/execution.hpp"
 
-#include "../detail/sequence_algorithm.hpp"
+#include "../detail/sequence_expr.hpp"
 #include "../sender_for.hpp"
 #include "../sequence_senders.hpp"
 #include "ignore_all_values.hpp"
@@ -126,7 +126,7 @@ namespace experimental::execution
     struct merge_t;
 
     template <class... _Sequences>
-    struct merge_sender : STDEXEC::__facade::__sender<merge_t, STDEXEC::__, _Sequences...>
+    struct merge_sender : __sequence_expr<merge_t, STDEXEC::__, _Sequences...>
     {};
 
     template <class... _Sequences>
@@ -219,13 +219,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
-
-// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
-namespace STDEXEC
-{
-  template <>
-  struct __facade::__algorithm<exec::merge_t> : exec::__sequence_algorithm<exec::merge_t>
-  {};
-}  // namespace STDEXEC
 
 #include "../../stdexec/__detail/__epilogue.hpp"

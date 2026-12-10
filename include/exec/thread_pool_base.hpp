@@ -39,6 +39,7 @@ import stdexec;
 #  include "../stdexec/__detail/__receivers.hpp"
 #  include "../stdexec/__detail/__schedulers.hpp"
 #  include "../stdexec/__detail/__sender_facade.hpp"
+#  include "../stdexec/__detail/__sender_introspection.hpp"
 #  include "../stdexec/__detail/__stop_token.hpp"
 #  include "../stdexec/__detail/__transform_sender.hpp"
 #  include "../stdexec/__detail/__tuple.hpp"
@@ -64,7 +65,7 @@ import stdexec;
 #endif
 
 #include "completion_behavior.hpp"
-#include "detail/sequence_algorithm.hpp"
+#include "detail/sequence_expr.hpp"
 #include "sender_for.hpp"
 #include "sequence_senders.hpp"
 
@@ -1081,7 +1082,7 @@ namespace experimental::execution
   }  // namespace _pool
 
   template <class _Data>
-  struct schedule_all_sender : STDEXEC::__facade::__sender<schedule_all_t, _Data>
+  struct schedule_all_sender : __sequence_expr<schedule_all_t, _Data>
   {};
 
   template <class _Data>
@@ -1089,8 +1090,8 @@ namespace experimental::execution
     schedule_all_sender(schedule_all_t, _Data) -> schedule_all_sender<_Data>;
 
   //! `schedule_all(pool, range)` is a sequence sender whose items send the elements of
-  //! `range`, each from one of `pool`'s threads. It is a facade sender (see
-  //! `__sequence_algorithm`) whose operation is its own.
+  //! `range`, each from one of `pool`'s threads. It is a `__sequence_expr`, whose
+  //! operation is its own.
   struct schedule_all_t
   {
     template <class Pool, class Range>
@@ -1104,7 +1105,7 @@ namespace experimental::execution
     }
 
     template <class Sequence>
-    using _data_t = STDEXEC::__decay_t<STDEXEC::__facade::__data_of_t<Sequence>>;
+    using _data_t = STDEXEC::__decay_t<STDEXEC::__data_of<Sequence>>;
 
     template <class Sequence>
     using _range_t = decltype(_data_t<Sequence>::range_);
@@ -1124,10 +1125,10 @@ namespace experimental::execution
     // rvalue.
     template <class Sequence, exec::sequence_receiver_of<_item_types_t<Sequence>> Receiver>
       requires STDEXEC::__decay_copyable<
-        STDEXEC::__copy_cvref_t<STDEXEC::__facade::__data_of_t<Sequence>, _range_t<Sequence>>>
+        STDEXEC::__copy_cvref_t<STDEXEC::__data_of<Sequence>, _range_t<Sequence>>>
     static auto subscribe(Sequence&& seq, Receiver rcvr) noexcept -> _opstate_t<Sequence, Receiver>
     {
-      auto&& data = STDEXEC::__facade::__get_data(static_cast<Sequence&&>(seq));
+      auto&& data = STDEXEC::__get<1>(static_cast<Sequence&&>(seq));
       return _opstate_t<Sequence, Receiver>{static_cast<decltype(data)&&>(data).range_,
                                             *data.pool_,
                                             static_cast<Receiver&&>(rcvr)};
@@ -1154,11 +1155,6 @@ namespace experimental::execution
 template <>
 struct STDEXEC::__facade::__algorithm<experimental::execution::_pool::_bulk_t>
   : experimental::execution::_pool::_bulk_algo
-{};
-
-template <>
-struct STDEXEC::__facade::__algorithm<experimental::execution::schedule_all_t>
-  : experimental::execution::__sequence_algorithm<experimental::execution::schedule_all_t>
 {};
 
 namespace exec = experimental::execution;
