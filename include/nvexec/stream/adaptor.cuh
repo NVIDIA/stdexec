@@ -38,10 +38,19 @@ namespace nv::execution::_strm
   template <class Data, class Receiver>
   struct adaptor_state : _strm::opstate_base<Receiver>
   {
-    template <class CvData>
-    explicit adaptor_state(CvData&& data, Receiver rcvr, context ctx)
+    // The operation runs on the stream of the scheduler on which the child
+    // completes.
+    template <class Sender>
+    explicit adaptor_state(Sender&& sndr, Receiver&& rcvr)
+      : adaptor_state(static_cast<Sender&&>(sndr),
+                      static_cast<Receiver&&>(rcvr),
+                      _strm::child_scheduler_of(sndr, rcvr).ctx_)
+    {}
+
+    template <class Sender>
+    explicit adaptor_state(Sender&& sndr, Receiver&& rcvr, context ctx)
       : _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr), ctx)
-      , data_(static_cast<CvData&&>(data))
+      , data_(STDEXEC::__facade::__get_data(static_cast<Sender&&>(sndr)))
     {}
 
     ~adaptor_state()
@@ -102,20 +111,7 @@ namespace nv::execution::_strm
     }
 
     template <class Sender, class Receiver>
-    static auto __get_state(Sender&& sndr, Receiver rcvr)
-      -> adaptor_state<__decay_t<STDEXEC::__facade::__data_of_t<Sender>>, Receiver>
-    {
-      using state_t = adaptor_state<__decay_t<STDEXEC::__facade::__data_of_t<Sender>>, Receiver>;
-      auto sched    = STDEXEC::__facade::__query_nested_attrs_of<Derived>(
-        STDEXEC::get_completion_scheduler<set_value_t>,
-        STDEXEC::__facade::__child<0>(),
-        sndr,
-        STDEXEC::get_env(rcvr));
-      context ctx = sched.ctx_;
-      return state_t(STDEXEC::__facade::__get_data(static_cast<Sender&&>(sndr)),
-                     static_cast<Receiver&&>(rcvr),
-                     ctx);
-    }
+    using __state_type = adaptor_state<__decay_t<STDEXEC::__facade::__data_of_t<Sender>>, Receiver>;
 
     template <class State, class Children>
     static auto __start(State& state, Children& children) noexcept

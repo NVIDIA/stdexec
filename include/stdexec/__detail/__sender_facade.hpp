@@ -96,7 +96,7 @@ import stdexec;
 //      way it fails any other algorithm: by throwing when constexpr exceptions
 //      are available, or by returning an __mexception otherwise. Children are
 //      checked before any state type is computed, because state types may
-//      depend on the children's completions. A handler (or `__get_state`)
+//      depend on the children's completions. A handler (or `__state_type`)
 //      that finds its own inputs ill-typed returns a token (or state type)
 //      holding an __mexception, which the walk raises the same way. The
 //      attributes are gated on the walk being a constant expression, so an
@@ -643,10 +643,11 @@ namespace STDEXEC
       _Ops *__ops_;
     };
 
-    // When an algorithm's sender is subscribed, the facade passes __subscribing_t to the
-    // algorithm's __get_state, after the receiver. (The default __get_state ignores it.) An
-    // algorithm that attaches its item source itself (see __connects_children) takes it, and
-    // subscribes the item source (see __attach_child_t).
+    // When an algorithm's sender is subscribed, the facade names the
+    // algorithm's state as __state_type<Sender, Receiver, __subscribing_t>. An
+    // algorithm that attaches its item source itself (see __connects_children)
+    // gives that state another type, which subscribes the item source (see
+    // __attach_child_t).
     //
     // An operation takes the subscription as a pack, _Subscribing..., which is empty unless
     // the sender is subscribed, so that a connected operation's types are the same as if
@@ -656,41 +657,30 @@ namespace STDEXEC
     struct __subscribing_t
     {};
 
-    // Does the algorithm name the type of its state with an alias, __state_type?
+    // The type of the algorithm's state, which the algorithm names with an
+    // alias, __state_type<Sender, Receiver, Subscribing...> (by default, a
+    // __basic_state). The facade makes the state from the sender and the
+    // receiver, as __state_type(sndr, rcvr).
+    //
+    // The walk needs only the type, and gets it from the alias, so it never
+    // asks whether making the state can throw: that would name the operations
+    // that the state holds. (So an alias must not ask either.) An algorithm
+    // reports a type error by naming an __mexception as its state type.
+#  if STDEXEC_NVCC()
+    // (nvcc's front end crashes on an alias template that names the algorithm's
+    // alias directly, so there it is named through a class.)
     template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-    concept __declares_state_type = requires {
-      typename _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
-    };
-
-    // (A class keyed only by whether the algorithm declares __state_type, so that the debug
-    // information, which names the class when it names the state's type by this alias, does
-    // not repeat the types of the sender and the receiver.)
-    template <bool _Declared>
     struct __state_type_of
     {
-      template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-      using __f = decltype(_Algo::__get_state(__declval<_Sender>(),
-                                              __declval<_Receiver>(),
-                                              _Subscribing()...));
+      using __t = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
     };
 
-    template <>
-    struct __state_type_of<true>
-    {
-      template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-      using __f = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
-    };
-
-    // The type of the algorithm's state: the one it declares with __state_type, or else the
-    // type that __get_state returns. Naming the type of a call needs the function's exception
-    // specification ([except.spec]), and its body if its return type is deduced. An algorithm
-    // whose state holds operations declares __state_type, so that the walk, which needs only
-    // the type, does not ask whether making the state can throw: that would name the
-    // operations below the state.
     template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-    using __state_type_t =
-      __state_type_of<__declares_state_type<_Algo, _Sender, _Receiver, _Subscribing...>>::
-        template __f<_Algo, _Sender, _Receiver, _Subscribing...>;
+    using __state_type_t = __state_type_of<_Algo, _Sender, _Receiver, _Subscribing...>::__t;
+#  else
+    template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
+    using __state_type_t = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
+#  endif
 
     // Is the child keyed by __child<_Idx> subscribed? It is if it is the item source of the
     // sender, of type _Sender, and the sender is subscribed.
@@ -1036,16 +1026,13 @@ namespace STDEXEC
       using __children_t            = __children_ops_t<_Algo, _Sender, _Receiver, _Subscribing...>;
       using __ops_t                 = __children_t::__t;
 
-      static constexpr bool __nothrow_v = noexcept(_Algo::__get_state(__declval<_Sender>(),
-                                                                      __declval<_Receiver>(),
-                                                                      _Subscribing()...))
-                                       && __children_t::__nothrow_v;
+      static constexpr bool __nothrow_v =
+        __nothrow_constructible_from<__state_t, _Sender, _Receiver> && __children_t::__nothrow_v;
 
+      // The state is made from the sender and the receiver.
       STDEXEC_ATTRIBUTE(host, device)
       constexpr explicit __opstate(_Sender &&__sndr, _Receiver __rcvr) noexcept(__nothrow_v)
-        : __state_(_Algo::__get_state(static_cast<_Sender &&>(__sndr),
-                                      static_cast<_Receiver &&>(__rcvr),
-                                      _Subscribing()...))
+        : __state_(static_cast<_Sender &&>(__sndr), static_cast<_Receiver &&>(__rcvr))
         , __ops_(__children_t::__connect(static_cast<_Sender &&>(__sndr), __state_))
       {}
 
@@ -1329,7 +1316,7 @@ namespace STDEXEC
         return STDEXEC::__throw_dependent_sender_error_r<__mtype<__mlist<>>,
                                                          typename _Ctx::__sndr_t>();
       }
-      else if constexpr (__merror<__state_of_t<_Ctx>>)  // __get_state reported a type error
+      else if constexpr (__merror<__state_of_t<_Ctx>>)  // __state_type names a type error
       {
         return STDEXEC::__throw_compile_time_error_r<__mtype<__mlist<>>>(__state_of_t<_Ctx>());
       }
@@ -2231,12 +2218,14 @@ namespace STDEXEC
     template <class _Receiver, class _Data>
     struct __basic_state
     {
-      template <class _CvData>
+      template <class _Sender>
       STDEXEC_ATTRIBUTE(host, device)
-      constexpr explicit __basic_state(_Receiver __rcvr, _CvData &&__data)
-        noexcept(__nothrow_decay_copyable<_CvData>)
+      constexpr explicit __basic_state(_Sender &&__sndr, _Receiver __rcvr)
+        noexcept(__nothrow_decay_copyable<__data_of_t<_Sender>>)
         : __rcvr_(static_cast<_Receiver &&>(__rcvr))
-        , __data_(STDEXEC::__allocator_aware_forward(static_cast<_CvData &&>(__data), __rcvr_))
+        , __data_(STDEXEC::__allocator_aware_forward(__facade::__get_data(
+                                                       static_cast<_Sender &&>(__sndr)),
+                                                     __rcvr_))
       {}
 
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
@@ -2390,27 +2379,11 @@ namespace STDEXEC
           return __no_attrs();
       }
 
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr)
-        noexcept(__nothrow_decay_copyable<__data_of_t<_Sender>>)
-          -> __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>
-      {
-        return __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>{
-          static_cast<_Receiver &&>(__rcvr),
-          __facade::__get_data(static_cast<_Sender &&>(__sndr))};
-      }
-
-      // The state when the sender is subscribed (see __subscribing_t): the same
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr, __subscribing_t)
-        noexcept(__nothrow_decay_copyable<__data_of_t<_Sender>>)
-          -> __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>
-      {
-        return __defaults::__get_state(static_cast<_Sender &&>(__sndr),
-                                       static_cast<_Receiver &&>(__rcvr));
-      }
+      // The type of the state, which the facade makes from the sender and the
+      // receiver (see __state_type_t). The pack is __subscribing_t if the
+      // sender is subscribed, and otherwise empty.
+      template <class _Sender, class _Receiver, class... _Subscribing>
+      using __state_type = __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>;
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(always_inline, host, device)

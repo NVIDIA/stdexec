@@ -399,6 +399,14 @@ namespace nv::execution::_strm
         }
       }
 
+      // An rvalue sender gives the operation its reference to the shared state.
+      template <class CvSender>
+      explicit opstate(CvSender&& sndr, Receiver&& rcvr)
+        noexcept(std::is_nothrow_move_constructible_v<Receiver>)
+        : opstate(static_cast<Receiver&&>(rcvr),
+                  __facade::__get_data(static_cast<CvSender&&>(sndr)).sh_state_)
+      {}
+
       opstate(Receiver&& rcvr, std::shared_ptr<sh_state<Sender>> sh_state)
         noexcept(std::is_nothrow_move_constructible_v<Receiver>)
         : opstate_base{nullptr, notify}
@@ -567,13 +575,7 @@ namespace nv::execution::_strm
       }
 
       template <class Sender, class Receiver>
-      static auto __get_state(Sender&& sndr, Receiver rcvr) noexcept
-        -> opstate<algo, typename handle_t<Sender>::child_t, Receiver>
-      {
-        return opstate<algo, typename handle_t<Sender>::child_t, Receiver>(
-          static_cast<Receiver&&>(rcvr),
-          __facade::__get_data(static_cast<Sender&&>(sndr)).sh_state_);
-      }
+      using __state_type = opstate<algo, typename handle_t<Sender>::child_t, Receiver>;
 
       // The operation starts the shared operation, unless another has, and waits for its
       // results. If its receiver asks it to stop first, it stops waiting (see

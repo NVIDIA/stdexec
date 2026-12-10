@@ -235,15 +235,6 @@ namespace experimental::execution
       template <class _Sender, class _Receiver>
       using __state_type = __state<_Sender, _Receiver>;
 
-      template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__nothrow_constructible_from<__state<_Sender, _Receiver>, _Sender, _Receiver>)
-          -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
-
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept
       {

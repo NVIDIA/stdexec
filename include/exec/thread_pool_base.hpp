@@ -599,12 +599,7 @@ namespace experimental::execution
       }
 
       template <class Sender, class Receiver>
-      static auto __get_state(Sender&& sndr, Receiver rcvr)
-        noexcept(_bulk_state<Sender, Receiver>::nothrow_v) -> _bulk_state<Sender, Receiver>
-      {
-        return _bulk_state<Sender, Receiver>(static_cast<Sender&&>(sndr),
-                                             static_cast<Receiver&&>(rcvr));
-      }
+      using __state_type = _bulk_state<Sender, Receiver>;
 
       // The child completed with values: save them, and call the function on the pool's
       // threads, or, if the shape is empty, send them.

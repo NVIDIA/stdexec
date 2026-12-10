@@ -636,7 +636,15 @@ namespace experimental::execution::__shared
 
     static_assert(__one_of<_Tag, split_t, ensure_started_t>);
 
-    constexpr explicit __local_state(__sh_state_ptr_t __sh_state, _Receiver __rcvr) noexcept
+    // An rvalue sender gives the operation its reference to the shared state. A
+    // split sender's operation can share it.
+    template <class _Sender>
+    constexpr explicit __local_state(_Sender &&__sndr, _Receiver &&__rcvr) noexcept
+      : __local_state(__facade::__get_data(static_cast<_Sender &&>(__sndr)).__sh_state_,
+                      static_cast<_Receiver &&>(__rcvr))
+    {}
+
+    constexpr explicit __local_state(__sh_state_ptr_t __sh_state, _Receiver &&__rcvr) noexcept
       : __local_state::__local_state_base{&__local_state::__notify_impl}
       , __rcvr_(static_cast<_Receiver &&>(__rcvr))
       , __sh_state_(std::move(__sh_state))
@@ -870,25 +878,14 @@ namespace experimental::execution::__shared
                                           typename __algo::__handle_t<_Sender>::__env_type,
                                           _Receiver>;
 
+    // An ensure_started sender can only be connected as an rvalue.
     template <class _Sender, class _Receiver>
-    static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr) noexcept  //
-      -> __local_state_t<_Sender, _Receiver>
-    {
-      using __state_t = __local_state_t<_Sender, _Receiver>;
-      // An rvalue sender gives the operation its reference to the shared state. A split
-      // sender's operation can share it.
-      return __state_t(__facade::__get_data(static_cast<_Sender &&>(__sndr)).__sh_state_,
-                       static_cast<_Receiver &&>(__rcvr));
-    }
-
-    template <class _Sender, class _Receiver>
-      requires __same_as<_Tag, ensure_started_t> && std::is_lvalue_reference_v<_Sender>
-    static constexpr auto __get_state(_Sender &&, __ignore) noexcept
-    {
-      return __mexception<_WHAT_(_INVALID_ARGUMENT_),
+    using __state_type =
+      __if_c<__same_as<_Tag, ensure_started_t> && std::is_lvalue_reference_v<_Sender>,
+             __mexception<_WHAT_(_INVALID_ARGUMENT_),
                           _WHERE_(_IN_ALGORITHM_, ensure_started_t),
-                          _WHY_(_AN_ENSURE_STARTED_SENDER_CAN_ONLY_BE_CONNECTED_AS_AN_RVALUE_)>();
-    }
+                          _WHY_(_AN_ENSURE_STARTED_SENDER_CAN_ONLY_BE_CONNECTED_AS_AN_RVALUE_)>,
+             __local_state_t<_Sender, _Receiver>>;
 
     template <class _State, class _Children>
     static constexpr auto __start(_State &__state, _Children &) noexcept
@@ -1006,23 +1003,25 @@ namespace experimental::execution::__shared
     // code: a CUDA stream operation completes a receiver that is not a stream receiver from
     // a kernel. And the child's domain customizes the described sender anyway.)
     template <class _Child, class _Env, class _Receiver>
-    struct __state_type
+    struct __walk_state
     {
       using __variant_t  = __result_variant_t<_Child, _Env>;
       using __receiver_t = _Receiver;
+
+      template <class _Sender>
+      explicit __walk_state(_Sender &&, _Receiver &&__rcvr) noexcept
+        : __rcvr_(static_cast<_Receiver &&>(__rcvr))
+      {
+        static_assert(sizeof(_Sender) == 0,
+                      "The sender that split or ensure_started makes for its domain to customize "
+                      "cannot be connected.");
+      }
 
       _Receiver __rcvr_;
     };
 
     template <class _Sender, class _Receiver>
-    static auto __get_state(_Sender &&, _Receiver) noexcept
-      -> __state_type<__child_t<_Sender>, __data_env_t<_Sender>, _Receiver>
-    {
-      static_assert(sizeof(_Sender) == 0,
-                    "The sender that split or ensure_started makes for its domain to customize "
-                    "cannot be connected.");
-      STDEXEC_UNREACHABLE();
-    }
+    using __state_type = __walk_state<__child_t<_Sender>, __data_env_t<_Sender>, _Receiver>;
 
     template <class _State, class _Children>
     static constexpr auto __start(_State &, _Children &) noexcept

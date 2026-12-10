@@ -116,7 +116,15 @@ namespace nv::execution::_strm
 
       using result_ops_t = __mapply_q<variant_of, args_lists_t>::__t;
 
-      explicit state(Sender&& sndr, Receiver rcvr, context ctx)
+      // The operation runs on the stream of the scheduler on which the child
+      // completes.
+      explicit state(Sender&& sndr, Receiver&& rcvr)
+        : state(static_cast<Sender&&>(sndr),
+                static_cast<Receiver&&>(rcvr),
+                _strm::child_scheduler_of(sndr, rcvr).ctx_)
+      {}
+
+      explicit state(Sender&& sndr, Receiver&& rcvr, context ctx)
         : _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr), ctx)
         , fn_(__facade::__get_data(static_cast<Sender&&>(sndr)))
         , env2_(__mk_secondary_env_t<SetTag>()(__facade::__get_child<0>(sndr),
@@ -207,20 +215,8 @@ namespace nv::execution::_strm
 
       using stream_algorithm::__nested_sender;
 
-      // The operation runs on the stream of the scheduler on which the child completes.
       template <class Sender, class Receiver>
-      static auto
-      __get_state(Sender&& sndr, Receiver rcvr) -> state<LetTag, SetTag, Sender, Receiver>
-      {
-        auto sched  = __facade::__query_nested_attrs_of<algo>(get_completion_scheduler<set_value_t>,
-                                                             __facade::__child<0>(),
-                                                             sndr,
-                                                             STDEXEC::get_env(rcvr));
-        context ctx = sched.ctx_;
-        return state<LetTag, SetTag, Sender, Receiver>(static_cast<Sender&&>(sndr),
-                                                       static_cast<Receiver&&>(rcvr),
-                                                       ctx);
-      }
+      using __state_type = state<LetTag, SetTag, Sender, Receiver>;
 
       template <class State, class Children>
       static auto __start(State& state, Children&) noexcept

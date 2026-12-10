@@ -65,8 +65,9 @@ namespace experimental::execution
       : stoppable_base_for_t<stop_token_of_t<env_of_t<_Receiver>&>,
                              __state<_Receiver, _ResultVariant>>
     {
-      explicit __state(_Receiver&& __rcvr, std::size_t __n_senders) noexcept
-        : __count_{__n_senders}
+      template <class _Sender>
+      explicit __state(_Sender&&, _Receiver&& __rcvr) noexcept
+        : __count_{__nbr_children_of<_Sender>}
         , __rcvr_{static_cast<_Receiver&&>(__rcvr)}
       {}
 
@@ -125,13 +126,7 @@ namespace experimental::execution
       }
 
       template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&&, _Receiver __rcvr) noexcept
-        -> __state<_Receiver, __storage_t<_Sender, _Receiver>>
-      {
-        return __state<_Receiver, __storage_t<_Sender, _Receiver>>(static_cast<_Receiver&&>(__rcvr),
-                                                                   __nbr_children_of<_Sender>);
-      }
+      using __state_type = __state<_Receiver, __storage_t<_Sender, _Receiver>>;
 
       // Only forward the request to the children. The callback can still be running on
       // another thread after the last child has arrived, so it must not arrive itself.

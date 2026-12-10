@@ -48,16 +48,6 @@ namespace STDEXEC
   {
 
     ////////////////////////////////////////////////////////////////////////////
-    template <class _Token, class _Receiver>
-    struct __state
-    {
-      _Token    __token_;
-      _Receiver __rcvr_;
-    };
-
-    template <class _Token, class _Receiver>
-    __state(_Token, _Receiver) -> __state<_Token, _Receiver>;
-
     struct __stop_when_t;
 
     template <class _Token, class _Sender>
@@ -192,6 +182,22 @@ namespace STDEXEC
       }
     };
 
+    // The state holds the token that is stopped when the sender's token or the
+    // receiver's is.
+    template <class _Token, class _Receiver>
+    struct __state
+    {
+      template <class _Sender>
+      constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr) noexcept
+        : __token_(__fuse_token_fn()(__facade::__get_data(static_cast<_Sender&&>(__sndr)),
+                                     get_stop_token(STDEXEC::get_env(__rcvr))))
+        , __rcvr_(static_cast<_Receiver&&>(__rcvr))
+      {}
+
+      _Token    __token_;
+      _Receiver __rcvr_;
+    };
+
     // __stop_when(sndr, token): the child sees the receiver's environment with a stop token
     // that is stopped when token or the receiver's stop token is. The facade derives the
     // completions and attributes, which are the child's in that environment.
@@ -218,13 +224,7 @@ namespace STDEXEC
       }
 
       template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr) noexcept
-        -> __state<__token_t<_Sender, env_of_t<_Receiver>>, _Receiver>
-      {
-        auto __token = __fuse_token_fn()(__facade::__get_data(static_cast<_Sender&&>(__sndr)),
-                                         get_stop_token(STDEXEC::get_env(__rcvr)));
-        return __state{std::move(__token), std::move(__rcvr)};
-      }
+      using __state_type = __state<__token_t<_Sender, env_of_t<_Receiver>>, _Receiver>;
     };
   }  // namespace __stop_when_
 

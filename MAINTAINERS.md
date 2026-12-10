@@ -219,11 +219,13 @@ can use them to move the parts out of an rvalue sender.)
 
 ### The operation state
 
-`__get_state(sndr, rcvr)` makes the state. The state must have a member
-`__rcvr_`, the receiver. The default makes a `__facade::__basic_state`, which
-holds the receiver and the data. An
-algorithm with nested operations makes its own state, and keeps their
-operation states in it:
+An algorithm names the type of its state with an alias template,
+`__state_type<Sender, Receiver>`. The facade makes the state from the sender
+and the receiver, as `__state_type<Sender, Receiver>(sndr, rcvr)`. The state
+must have a member `__rcvr_`, the receiver. The default is a
+`__facade::__basic_state`, which holds the receiver and the data. An algorithm
+with nested operations has its own state, and keeps their operation states in
+it:
 
 * Connect a nested operation to a `__facade::__receiver_t<Algo, Key, State,
   Sender, Receiver>`, which calls `Algo::__complete(Key(), ...)`. Construct it
@@ -240,7 +242,7 @@ operation states in it:
   their completions without one. This type does the same, so the state agrees
   with the walk.
 * If the algorithm cannot work with the sender and receiver it is given, have
-  `__get_state` return an `__mexception` type instead of a state. The walk
+  `__state_type` name an `__mexception` type instead of a state. The walk
   reports that error. (`when_all` does this for children with more than one
   value completion.)
 * The facade connects the children, outside the state, and `__start` can
@@ -462,9 +464,7 @@ algorithms need only `__complete`, and perhaps `__start`.
 |---|---|---|---|
 | `__complete(key, state, tag, args...)` | forwards the completion to the receiver | the algorithm transforms, saves, or counts a completion of a child or nested operation, or starts something from it | `then`, `when_all`, `continues_on` |
 | `__start(state, children)` | starts every child with `children.__start_all()` | the algorithm completes from `start`, starts only some of its children, or starts a nested operation | `just`, `let_value`, `repeat_n` |
-| `__get_state(sndr, rcvr)` | a `__basic_state` that holds the receiver and the sender's data | the state holds more than the data (nested operations, saved results, a stop source), or the algorithm rejects its inputs by returning an `__mexception` | `when_all`, `continues_on`, `let_value` |
-| `__get_state(sndr, rcvr, __subscribing_t)` | the same as the above | the state of a subscribed (sequence) sender differs from that of a connected one | |
-| `__state_type<Sender, Receiver, Subscribing...>` (opt-in) | the type that `__get_state` returns | the state holds nested operations. The walk then gets the state's type without asking whether making the state can throw, which would instantiate the operations below it. It must name the type that `__get_state` returns, or its `__mexception`. A state whose receiver is an archetype (see `__facade::__walking_receiver`) is for the walk, or for asking whether connecting can throw: it holds placeholders for its operations (see `__facade::__state_op_t`) and does not connect them, but whether connecting them can throw is still asked of the real operations | `let_value`, `__sequence`, `exec::ignore_all_values` |
+| `__state_type<Sender, Receiver, Subscribing...>` | a `__basic_state` that holds the receiver and the sender's data | the state holds more than the data (nested operations, saved results, a stop source), or the algorithm rejects its inputs by naming an `__mexception`. The facade makes the state as `__state_type<...>(sndr, rcvr)`. The walk needs only the type, so the alias must not ask whether making the state can throw: that would instantiate the operations below it. `Subscribing...` is `__subscribing_t` when the sender is subscribed, and otherwise empty. A state whose receiver is an archetype (see `__facade::__walking_receiver`) is for the walk, or for asking whether connecting can throw: it holds placeholders for its operations (see `__facade::__state_op_t`) and does not connect them, but whether connecting them can throw is still asked of the real operations | `when_all`, `continues_on`, `let_value` |
 | `__connects_children` | `true` | the algorithm connects a child itself, in its state: to connect it later, to start it from a nested operation, or to destroy its operation early | `__sequence`, `starts_on`, `let_value` |
 | `__connect(key, state, sndr, rcvr)` | `STDEXEC::connect(sndr, rcvr)` | a child or nested operation must be connected to a different kind of receiver, as when a domain adapts a child whose operation completes from a kernel | nvexec |
 | `__receiver_base` | an empty struct | a domain's algorithm needs the facade's receivers to have a base class, so that its senders complete them in the way they expect | nvexec |
@@ -488,7 +488,7 @@ algorithms need only `__complete`, and perhaps `__start`.
 Choose the least powerful hook that does the job. A hook that only changes
 what an algorithm does with a completion (`__complete`, `__start`) leaves
 everything else for the facade to derive. A hook that changes the algorithm's
-operations (`__get_state`, `__connect`, `__connects_children`) must still
+operations (`__state_type`, `__connect`, `__connects_children`) must still
 keep every effect in the tokens the handlers return. The last two hooks,
 `__get_completion_signatures` and `__get_attrs`, replace what the facade
 derives, and so are what lets an algorithm's completions drift away from its

@@ -204,17 +204,6 @@ namespace STDEXEC
       template <class _Sender, class _Receiver, class... _Subscribing>
       using __state_type = __state<_Sender, _Receiver, _Subscribing...>;
 
-      // (The state of a subscribed starts_on takes __facade::__subscribing_t.)
-      template <class _Sender, class _Receiver, class... _Subscribing>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr, _Subscribing...)
-        noexcept(__state<_Sender, _Receiver, _Subscribing...>::__nothrow_v)
-          -> __state<_Sender, _Receiver, _Subscribing...>
-      {
-        return __state<_Sender, _Receiver, _Subscribing...>(static_cast<_Sender&&>(__sndr),
-                                                            static_cast<_Receiver&&>(__rcvr));
-      }
-
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __start(_State& __state, _Children&) noexcept
