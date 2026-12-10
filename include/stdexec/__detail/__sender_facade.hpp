@@ -1016,10 +1016,12 @@ namespace STDEXEC
                                             _Subscribing...>;
 
     // The operation state of a facade sender, which is connected or, if it is a sequence
-    // sender, subscribed (see __subscribing_t)
+    // sender, subscribed (see __subscribing_t). The algorithm's state is its
+    // base, so that a handler, which is given the state, can reach the
+    // children's operations (see __children_of).
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-    struct __opstate
+    struct __opstate : __state_type_t<_Algo, _Sender, _Receiver, _Subscribing...>
     {
       using operation_state_concept = operation_state_tag;
       using __state_t               = __state_type_t<_Algo, _Sender, _Receiver, _Subscribing...>;
@@ -1032,8 +1034,9 @@ namespace STDEXEC
       // The state is made from the sender and the receiver.
       STDEXEC_ATTRIBUTE(host, device)
       constexpr explicit __opstate(_Sender &&__sndr, _Receiver __rcvr) noexcept(__nothrow_v)
-        : __state_(static_cast<_Sender &&>(__sndr), static_cast<_Receiver &&>(__rcvr))
-        , __ops_(__children_t::__connect(static_cast<_Sender &&>(__sndr), __state_))
+        : __state_t(static_cast<_Sender &&>(__sndr), static_cast<_Receiver &&>(__rcvr))
+        , __ops_(__children_t::__connect(static_cast<_Sender &&>(__sndr),
+                                         static_cast<__state_t &>(*this)))
       {}
 
       STDEXEC_IMMOVABLE(__opstate);
@@ -1042,12 +1045,53 @@ namespace STDEXEC
       constexpr void start() & noexcept
       {
         __children_ref<__connected_children_v<_Algo, _Sender>, __ops_t> __children{&__ops_};
-        (void) _Algo::__start(__state_, __children);
+        (void) _Algo::__start(static_cast<__state_t &>(*this), __children);
       }
 
-      __state_t __state_;
-      __ops_t   __ops_;
+      __ops_t __ops_;
     };
+
+    // The handle of the children that the facade connected, for a handler other
+    // than __start that starts them: a nested operation's __complete, which is
+    // given only the state. The handler names the algorithm's tag, and the
+    // state's sender, receiver and subscription, as the facade named the state:
+    //
+    //   template <class _Sender, class _Receiver, class... _Subscribing>
+    //   static constexpr auto
+    //   __complete(__sched_op, __state<_Sender, _Receiver, _Subscribing...>& __state,
+    //              set_value_t) noexcept
+    //   {
+    //     return __facade::__children_of<starts_on_t, _Sender, _Receiver, _Subscribing...>(
+    //       __state).__start_all();
+    //   }
+    //
+    // (The tag, not the algorithm: the operation's algorithm is __algorithm<_Tag>,
+    // which a class it derives from is not. The sender does not say what the tag
+    // is, since a domain's algorithm is walked with the sender it customizes. In a
+    // walk there are no operations, and the handle is the walk's: see
+    // __walking_receiver.)
+    //
+    // (_State is deduced, and must be the state that the facade named: the
+    // cast checks that. Naming it in the signature would pass the pack to the
+    // algorithm's alias before the pack is complete.)
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Tag, class _Sender, class _Receiver, class... _Subscribing, class _State>
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    constexpr auto __children_of(_State &__state) noexcept
+    {
+      using __algo_t                = __algorithm<_Tag>;
+      constexpr std::size_t __count = __connected_children_v<__algo_t, _Sender>;
+      if constexpr (__walking_receiver<_Receiver>)
+      {
+        return __children_ref<__count, void>{nullptr};
+      }
+      else
+      {
+        using __opstate_t = __opstate<__algo_t, _Sender, _Receiver, _Subscribing...>;
+        return __children_ref<__count, typename __opstate_t::__ops_t>{
+          &static_cast<__opstate_t &>(__state).__ops_};
+      }
+    }
 
     ////////////////////////////////////////////////////////////////////////////////////////
     // The walk: a consteval traversal from start() through the effect tokens that finds
