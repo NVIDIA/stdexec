@@ -50,18 +50,17 @@ namespace nv::execution::_strm
 
     struct algo;
 
+    // The state of a starts_on: its schedule operation. (The facade connects
+    // the child.)
     template <class Sender, class Receiver>
     struct state : _strm::opstate_base<Receiver>
     {
       using scheduler_t = __decay_t<STDEXEC::__facade::__data_of_t<Sender>>;
-      using child_t     = STDEXEC::__facade::__nth_child_of_t<Sender, 0>;
       using env2_t =
         decltype(STDEXEC::__mk_sch_env(__declval<scheduler_t>(),
                                        __declval<__decay_t<env_of_t<Receiver>> const &>()));
       using sched_sndr_t = schedule_result_t<scheduler_t const &>;
       using sched_rcvr_t = STDEXEC::__facade::__receiver_t<algo, sched_op, state, Sender, Receiver>;
-      using child_rcvr_t = STDEXEC::__facade::
-        __receiver_t<algo, STDEXEC::__facade::__child<0>, state, Sender, Receiver>;
 
       explicit state(Sender&& sndr, Receiver rcvr)
         : _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr),
@@ -71,17 +70,12 @@ namespace nv::execution::_strm
         , sched_op_(STDEXEC::connect(STDEXEC::schedule(static_cast<scheduler_t const &>(
                                        STDEXEC::__facade::__get_data(sndr))),
                                      sched_rcvr_t{this}))
-        , child_op_(_strm::connect_stream_child(*this,
-                                                STDEXEC::__facade::__get_child<0>(
-                                                  static_cast<Sender&&>(sndr)),
-                                                child_rcvr_t{this}))
       {}
 
       STDEXEC_IMMOVABLE(state);
 
       env2_t const                                 env2_;
       connect_result_t<sched_sndr_t, sched_rcvr_t> sched_op_;
-      stream_child_op_t<child_t, child_rcvr_t>     child_op_;
     };
 
     // starts_on(sch, sndr): schedules on the stream scheduler sch, and then starts sndr,
@@ -92,8 +86,6 @@ namespace nv::execution::_strm
     {
       using stream_algorithm::__env_for;
       using stream_algorithm::__get_env;
-
-      static constexpr bool __connects_children = false;
 
       using __sched_value_t =
         STDEXEC::__facade::__via<sched_op, set_value_t, STDEXEC::__facade::__from_start>;
@@ -155,10 +147,11 @@ namespace nv::execution::_strm
       }
 
       // On the scheduler: start the child.
-      template <class State>
-      static auto __complete(sched_op, State& state, set_value_t) noexcept
+      template <class Sender, class Receiver>
+      static auto __complete(sched_op, state<Sender, Receiver>& state, set_value_t) noexcept
       {
-        return STDEXEC::__facade::__start_nested<STDEXEC::__facade::__child<0>>(state.child_op_);
+        return STDEXEC::__facade::__children_of<_strm::starts_on_t, Sender, Receiver>(state)
+          .__start_all();
       }
 
       // The child completed, or the schedule operation failed or was stopped.

@@ -246,14 +246,18 @@ it:
   reports that error. (`when_all` does this for children with more than one
   value completion.)
 * The facade connects the children, outside the state, and `__start` can
-  start them. Their operations live as long as the algorithm's. If the
-  algorithm needs to connect a child itself, set `static constexpr bool
-  __connects_children = false;`, and connect it in the state with
+  start them. Their operations live as long as the algorithm's. To start them
+  later, from a nested operation's completion, get the same handle with
+  `__facade::__children_of<Tag, Sender, Receiver, Subscribing...>(state)`, as
+  `starts_on` does when its schedule operation completes. (The facade's
+  operation derives from the state, so this stores nothing.) The handler must
+  name the state's sender and receiver, so the state is a template of them.
+* If the algorithm needs to connect a child itself, set `static constexpr
+  bool __connects_children = false;`, and connect it in the state with
   `__receiver_t<..., __child<I>, ...>`. This is necessary to connect a child
-  later (as `__sequence` does), to start it from a nested operation's
-  completion (`starts_on`), or to destroy its operation before the algorithm
-  completes (`let_value` puts the child's operation in a variant, where the
-  operation of the sender that the function returns replaces it).
+  later (as `__sequence` does), or to destroy its operation before the
+  algorithm completes (`let_value` puts the child's operation in a variant,
+  where the operation of the sender that the function returns replaces it).
 
 An algorithm can start an operation again from that operation's own completion
 (or from the completion of another operation that it started), which is a
@@ -516,7 +520,7 @@ algorithms need only `__complete`, and perhaps `__start`.
 | `__complete(key, state, tag, args...)` | forwards the completion to the receiver | the algorithm transforms, saves, or counts a completion of a child or nested operation, or starts something from it | `then`, `when_all`, `continues_on` |
 | `__start(state, children)` | starts every child with `children.__start_all()` | the algorithm completes from `start`, starts only some of its children, or starts a nested operation | `just`, `let_value`, `repeat_n` |
 | `__state_type<Sender, Receiver, Subscribing...>` | a `__basic_state` that holds the receiver and the sender's data | the state holds more than the data (nested operations, saved results, a stop source), or the algorithm rejects its inputs by naming an `__mexception`. The facade makes the state as `__state_type<...>(sndr, rcvr)`. The walk needs only the type, so the alias must not ask whether making the state can throw: that would instantiate the operations below it. `Subscribing...` is `__subscribing_t` when the sender is subscribed, and otherwise empty. A state whose receiver is an archetype (see `__facade::__walking_receiver`) is for the walk, or for asking whether connecting can throw: it holds placeholders for its operations (see `__facade::__state_op_t`) and does not connect them, but whether connecting them can throw is still asked of the real operations | `when_all`, `continues_on`, `let_value` |
-| `__connects_children` | `true` | the algorithm connects a child itself, in its state: to connect it later, to start it from a nested operation, or to destroy its operation early | `__sequence`, `starts_on`, `let_value` |
+| `__connects_children` | `true` | the algorithm connects a child itself, in its state: to connect it later, or to destroy its operation early | `__sequence`, `finally`, `let_value` |
 | `__connect(key, state, sndr, rcvr)` | `STDEXEC::connect(sndr, rcvr)` | a child or nested operation must be connected to a different kind of receiver, as when a domain adapts a child whose operation completes from a kernel | nvexec |
 | `__receiver_base` | an empty struct | a domain's algorithm needs the facade's receivers to have a base class, so that its senders complete them in the way they expect | nvexec |
 | `__nested_sender(key, sndr, env...)` | none: it is called only for the algorithm's own keys (a child's sender is the child) | the algorithm has nested operations of its own, to say what their senders are (the sender itself, `__mtype<Sender>()` if it is made at run time, or `__facade::__schedule_op<Scheduler>` for a schedule operation) | `continues_on`, `let_value`, `exec::split` |
