@@ -28,12 +28,13 @@ import stdexec;
 // include these after __execution_fwd.hpp
 #  include "__concepts.hpp"
 #  include "__diagnostics.hpp"
+#  include "__memory.hpp"
 #  include "__meta.hpp"
-#  include "__operation_states.hpp"
 #  include "__partition_completion_signatures.hpp"
-#  include "__transform_completion_signatures.hpp"
+#  include "__receivers.hpp"
 #  include "__tuple.hpp"
 #  include "__type_traits.hpp"
+#  include "__utility.hpp"
 #  include "__variant.hpp"
 
 #  if !STDEXEC_USE_MODULES()
