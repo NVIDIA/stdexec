@@ -29,7 +29,7 @@ details{margin-top:24px}summary{cursor:pointer;color:var(--text2)}
 </head>
 <body>
 <h1>stdexec compile-cost dashboard</h1>
-<p class="sub" id="sub">Nightly: compile time, peak memory, and object size per compiler. Release (<code>-O2</code>) builds of small benchmark translation units; CI runners are noisy, so look for trends, not single points.</p>
+<p class="sub" id="sub">Nightly: compile time, peak memory, and object size per compiler. Release (<code>-O2</code>) builds of small benchmark translation units; CI runners are noisy, so look for trends, not single points. Compile-time shading is the median &plusmn; 2&sigma;, with &sigma; pooled over the last 7 runs that have 5 or more repeated compilations.</p>
 <div class="bar">
  <label>Translation unit <select id="tu"></select></label>
  <label>Range <select id="range"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="0">all</option></select></label>
@@ -69,13 +69,23 @@ function nice(max){ // round the axis up to a 1/2/5 x 10^k step, ~4 intervals
  return {step,top:Math.ceil(max/step)*step};
 }
 function tick(m,v){return m.key==="time_s"?String(+v.toFixed(2)):m.key==="peak_mem_bytes"?(v/2**20).toFixed(0):(v/1024).toFixed(0)}
+// 2 sigma band: relative variance pooled over the last WIN runs that have enough repeats,
+// weighted by degrees of freedom, so one outlier night doesn't make the band spike.
+const WIN=7;
+function band(pts){
+ pts.forEach((p,i)=>{if(!p.k)return;let num=0,den=0;
+  for(const q of pts.slice(Math.max(0,i-WIN+1),i+1))if(q.k){num+=q.k.df*q.k.cv**2;den+=q.k.df}
+  p.sd=2*p.v*Math.sqrt(num/den)});
+}
 function chart(m,tu,runs){
  const W=800,Ht=260,L=56,R=24,T=12,B=28,fig=document.createElement("figure");
  fig.innerHTML=`<figcaption>${m.title} <span style="color:var(--text2);font-weight:400">(${m.unit})</span></figcaption>`;
  const series=COMPILERS.map(c=>({c,pts:runs.map(r=>{const x=r.compilers[c]?.results[tu];
-   return x&&x.status==="ok"?{t:Date.parse(r.date),r,v:x[m.key]}:null}).filter(Boolean)})).filter(s=>s.pts.length);
+   return x&&x.status==="ok"?{t:Date.parse(r.date),r,v:x[m.key],sd:0,
+   k:m.key==="time_s"&&x.time_n>=5?{df:x.time_n-1,cv:x.time_sd_s/x.time_s}:null}:null}).filter(Boolean)})).filter(s=>s.pts.length);
+ if(m.key==="time_s")for(const s of series)band(s.pts);
  const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox",`0 0 ${W} ${Ht}`);
- const all=series.flatMap(s=>s.pts.map(p=>p.v));
+ const all=series.flatMap(s=>s.pts.map(p=>p.v+p.sd));
  if(!all.length){fig.append("no data");return fig}
  const sc=m.key==="time_s"?1:m.key==="peak_mem_bytes"?2**20:1024,{step:ts0,top:top0}=nice(Math.max(...all)/sc),ts=ts0*sc,max=top0*sc,t0=Date.parse(runs[0].date),t1=Date.parse(runs[runs.length-1].date),xs=t=>L+(t1===t0?0:(t-t0)/(t1-t0)*(W-L-R)),ys=v=>T+(Ht-T-B)*(1-v/max);
  let g="";
@@ -85,6 +95,9 @@ function chart(m,tu,runs){
  for(let k=0;k<nt;k++){const t=nt===1?t0:t0+(t1-t0)*k/(nt-1);
   g+=`<text x="${xs(t)}" y="${Ht-6}" text-anchor="${k===0&&nt>1?"start":k===nt-1&&nt>1?"end":"middle"}" font-size="11" fill="var(--text2)">${new Date(t).toISOString().slice(5,10)}</text>`}
  for(const s of series){
+  const bp=s.pts.filter(p=>p.sd);
+  if(bp.length>1)g+=`<polygon fill="var(--c-${cv(s.c)})" fill-opacity=".15" stroke="none" points="${
+   bp.map(p=>xs(p.t)+","+ys(p.v+p.sd)).concat(bp.map(p=>xs(p.t)+","+ys(Math.max(0,p.v-p.sd))).reverse()).join(" ")}"/>`;
   g+=`<polyline fill="none" stroke="var(--c-${cv(s.c)})" stroke-width="2" stroke-linejoin="round" points="${s.pts.map(p=>xs(p.t)+","+ys(p.v)).join(" ")}"/>`;
   const e=s.pts[s.pts.length-1];g+=`<circle cx="${xs(e.t)}" cy="${ys(e.v)}" r="4" fill="var(--c-${cv(s.c)})" stroke="var(--surface)" stroke-width="2"/>`}
  g+=`<line id="xh" y1="${T}" y2="${Ht-B}" stroke="var(--text2)" display="none"/><rect x="${L}" y="${T}" width="${W-L-R}" height="${Ht-T-B}" fill="transparent"/>`;

@@ -119,7 +119,8 @@ def main():
     ap.add_argument("--std", default="20")
     ap.add_argument("--include-dir", default=str(REPO / "include"),
                     help="stdexec include directory to measure (default: this checkout)")
-    ap.add_argument("--repeats", type=int, default=3)
+    ap.add_argument("--repeats", type=int, default=5,
+                    help="compilations per TU; the dashboard draws a +-2 sigma band from 5 or more")
     ap.add_argument("--only", nargs="*", help="restrict to these TUs")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -151,6 +152,8 @@ def main():
             if rec["status"] == "ok":
                 rec.update(time_s=round(statistics.median(times), 3),
                            time_min_s=round(min(times), 3),
+                           time_n=len(times),
+                           time_sd_s=round(statistics.stdev(times), 4) if len(times) > 1 else 0,
                            peak_mem_bytes=int(max(mems)),
                            obj_bytes=os.path.getsize(obj))
                 print(f"  {tu:16} {rec['time_s']:7.2f} s  {rec['peak_mem_bytes']/2**20:7.0f} MiB"
