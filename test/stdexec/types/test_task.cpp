@@ -273,25 +273,21 @@ namespace
     };
 
     {
-      auto [how] = ex::sync_wait(
-                     make_task()
-                     | ex::write_env(ex::env{
-                       ex::prop{    ex::get_start_scheduler,
-                                recorded_scheduler{recorded_scheduler::via::same}           },
-                       ex::prop{ex::get_scheduler_allocator, counting_allocator<std::byte>{}}
-      }))
-                     .value();
+      static ex::prop sched_prop{ex::get_start_scheduler,
+                                 recorded_scheduler{recorded_scheduler::via::same}};
+      static ex::prop alloc_prop{ex::get_scheduler_allocator, counting_allocator<std::byte>{}};
+      auto [how] =
+        ex::sync_wait(make_task() | ex::write_env(ex::env{sched_prop, alloc_prop})).value();
       CHECK(how == recorded_scheduler::via::same);
     }
 
     {
-      auto [how] = ex::sync_wait(
-                     make_task()
-                     | ex::write_env(ex::env{
-                       ex::prop{    ex::get_start_scheduler,          ex::inline_scheduler{}},
-                       ex::prop{          ex::get_allocator,     std::allocator<std::byte>{}},
-                       ex::prop{ex::get_scheduler_allocator, counting_allocator<std::byte>{}}
-      }))
+      static ex::prop sched_prop{ex::get_start_scheduler, ex::inline_scheduler{}};
+      static ex::prop alloc_prop{ex::get_allocator, std::allocator<std::byte>{}};
+      static ex::prop sched_alloc_prop{ex::get_scheduler_allocator,
+                                       counting_allocator<std::byte>{}};
+      auto [how] = ex::sync_wait(make_task()
+                                 | ex::write_env(ex::env{sched_prop, alloc_prop, sched_alloc_prop}))
                      .value();
       CHECK(how == recorded_scheduler::via::sched_and_alloc);
     }
