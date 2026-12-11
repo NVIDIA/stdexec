@@ -218,6 +218,14 @@ namespace
 
   static_assert(any::__iabstract<ifoo>::__buffer_size < any::__iabstract<ibaz>::__buffer_size);
 
+  // An __any (or __any_ptr) of an interface is not made from one of an
+  // interface that extends it, and does not compare equal to one of another
+  // interface.
+  static_assert(!std::constructible_from<any::__any<ifoo>, any::__any<ibaz>>);
+  static_assert(!std::convertible_to<any::__any_ptr<ibaz>, any::__any_ptr<ifoo>>);
+  static_assert(!std::equality_comparable_with<any::__any<any::__iequality_comparable>,
+                                               any::__any<any::__isemiregular>>);
+
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
   // test constant evaluation works
   template <class T>
@@ -235,6 +243,9 @@ namespace
 
     any::__any<any::__iequality_comparable> a = 42;
     if (a != a)
+      STDEXEC_THROW("error");
+    any::__any<any::__iequality_comparable> b = 42;
+    if (a != b || !(*any::__caddressof(a) == b) || !(b == *any::__caddressof(a)))
       STDEXEC_THROW("error");
 
     any::__any_ptr<ibaz> pifoo = any::__addressof(m);
@@ -273,7 +284,7 @@ namespace
     m.bar();
     m.baz();
 
-    any::__any<ifoo> n = std::move(m);
+    any::__any<ibaz> n = std::move(m);
     n.foo();
 
     m = foobar<TestType>{};
@@ -284,8 +295,6 @@ namespace
     ptr->cfoo();
     auto const ptr2 = any::__addressof(m);
     ptr2->foo();
-    any::__any_ptr<ifoo> pifoo = ptr2;
-    m                          = *ptr;  // assignment from type-erased references is supported
 
     any::__any<any::__isemiregular> a = 42;
     any::__any<any::__isemiregular> b = 42;
@@ -301,13 +310,16 @@ namespace
     REQUIRE(!(b == a));
     REQUIRE(b != a);
 
-    any::__any<any::__iequality_comparable> x = a;
+    any::__any<any::__isemiregular> x = a;
     REQUIRE(x == x);
     REQUIRE(x == a);
     REQUIRE(a == x);
+    REQUIRE(*any::__caddressof(x) == a);
+    REQUIRE(a == *any::__caddressof(x));
     a = 43;
     REQUIRE(x != a);
     REQUIRE(a != x);
+    REQUIRE(*any::__caddressof(x) != a);
 
     any::__reset(a);
     REQUIRE(b == a);
