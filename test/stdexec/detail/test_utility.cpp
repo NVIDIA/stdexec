@@ -53,7 +53,7 @@ namespace
 
   TEST_CASE("transform can wrap input types", "[detail][transform]")
   {
-    using tr  = __mtransform<__qi<as_optional>>;
+    using tr  = __mtransform<__q1<as_optional>>;
     using res = __mcall<tr, int, char>;
     static_assert(is_same_v<res, __mlist<optional<int>, optional<char>>>);
   }
