@@ -429,6 +429,27 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
   //   { root.__empty_() } -> std::same_as<bool>;
   // };
 
+  //////////////////////////////////////////////////////////////////////////////
+  // __storage_ref
+  union __storage_ref
+  {
+    [[nodiscard]]
+    constexpr bool __empty() const noexcept
+    {
+      STDEXEC_IF_CONSTEVAL
+      {
+        return *__root_ptr_ptr == nullptr;
+      }
+      else
+      {
+        return *__std::start_lifetime_as<__tagged_ptr>(__buffer.data()) == nullptr;
+      }
+    }
+
+    __iroot            **__root_ptr_ptr;  //< Used in consteval contexts
+    std::span<std::byte> __buffer;        //< Used in runtime contexts
+  };
+
   //! @c __iabstract must be an alias in order for @c __iabstract<_Derived> to
   //! be derived from @c __iabstract<_Base>. @c __iabstract<_Derived> is an
   //! alias for @c Derived<Base<__iroot>>.
@@ -451,6 +472,14 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     constexpr virtual void __delete_() noexcept
     {
       this->~__iroot();
+    }
+
+    //! Construct in @c __storage a reference model that refers to the value of
+    //! this model, for a reference proxy of this model's own interface.
+    //! @pre !empty(*this)
+    constexpr virtual void __indirect_bind_(__storage_ref) const noexcept
+    {
+      STDEXEC::__die(__pure_virt_msg, "indirect_bind");
     }
 
    private:
@@ -486,9 +515,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     {
       return STDEXEC::__die<void *>(__pure_virt_msg, "data");
     }
-
-    void __slice_to_() noexcept            = delete;  // NOLINT(modernize-use-equals-delete)
-    void __indirect_bind_() const noexcept = delete;  // NOLINT(modernize-use-equals-delete)
   };
 
   //////////////////////////////////////////////////////////////////////////////
@@ -596,13 +622,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     { STDEXEC::__any::__interface_cast<_Interface>(__arg) } -> __has_box_kind<_Derived::__box_kind>;
   };
 
-  // If we are slicing into a buffer that is smaller than our own, then slicing
-  // may throw.
-  template <class _Interface, class _Base, size_t _BufferSize>
-  concept __nothrow_slice = (_Base::__box_kind != __box_kind::__abstract)
-                         && (_Base::__root_kind == __root_kind::__by_value)
-                         && (_Interface::__buffer_size >= _BufferSize);
-
   //////////////////////////////////////////////////////////////////////////////
   // __extends
   template <>
@@ -622,27 +641,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
                          __if_c<__already_implements<_Base, _BaseInterface>,
                                 _BasesOfBase,
                                 _BaseInterface<_BasesOfBase>>>;
-  };
-
-  //////////////////////////////////////////////////////////////////////////////
-  // __storage_ref
-  union __storage_ref
-  {
-    [[nodiscard]]
-    constexpr bool __empty() const noexcept
-    {
-      STDEXEC_IF_CONSTEVAL
-      {
-        return *__root_ptr_ptr == nullptr;
-      }
-      else
-      {
-        return *__std::start_lifetime_as<__tagged_ptr>(__buffer.data()) == nullptr;
-      }
-    }
-
-    __iroot            **__root_ptr_ptr;  //< Used in consteval contexts
-    std::span<std::byte> __buffer;        //< Used in runtime contexts
   };
 
   template <std::size_t _Size, std::size_t _Align>
@@ -725,20 +723,27 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
   }
 
   // reference
-  template <template <class> class _Interface,
-            class _Value,
-            class _Extension = __iabstract<_Interface>>
+  template <template <class> class _Interface, class _Value>
   struct __reference_root;
 
-  template <template <class> class _Interface,
-            class _Value,
-            class _Extension = __iabstract<_Interface>>
+  template <template <class> class _Interface, class _Value>
   struct __reference_model
-    : _Interface<__mcall1<__bases_of<_Interface>, __reference_root<_Interface, _Value, _Extension>>>
+    : _Interface<__mcall1<__bases_of<_Interface>, __reference_root<_Interface, _Value>>>
   {
-    using __base_t = _Interface<
-      __mcall1<__bases_of<_Interface>, __reference_root<_Interface, _Value, _Extension>>>;
+    using __base_t =
+      _Interface<__mcall1<__bases_of<_Interface>, __reference_root<_Interface, _Value>>>;
     using __base_t::__base_t;
+
+    // Copies this reference. Defined here rather than in __reference_root:
+    // the virtual functions of a class are instantiated with the class, and
+    // this one needs __reference_model to be complete.
+    constexpr void __indirect_bind_(__storage_ref __storage) const noexcept final
+    {
+      STDEXEC::__any::__emplace_into<__reference_model>(std::allocator<std::byte>{},  // not used
+                                                        __storage,
+                                                        this->__get_value_ptr_(),
+                                                        this->__get_root_ptr_());
+    }
   };
 
   // reference proxy
@@ -789,6 +794,19 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       __reset(*this);
     }
 
+    // Makes a reference that finds the value through this model. Defined here
+    // rather than in __value_root, for the same reason as __reference_model's:
+    // __reference_model's member functions name __value_root.
+    constexpr void __indirect_bind_(__storage_ref __storage) const noexcept final
+    {
+      __iroot *__root_ptr = const_cast<__value_model *>(this);
+      STDEXEC::__any::__emplace_into<__reference_model<_Interface, _Value>>(
+        std::allocator<std::byte>{},  // not used
+        __storage,
+        static_cast<_Value *>(nullptr),
+        __root_ptr);
+    }
+
     // This is a virtual override if _Interface extends __icopyable
     constexpr void __copy_to(__storage_ref __storage) const
     {
@@ -811,9 +829,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     : _Interface<__mcall1<__bases_of<_Interface>, __value_proxy_root<_Interface>>>
   {};
 
-  template <class _Interface, __root_kind _RootKind>
-  concept __has_root_kind = _Interface::__root_kind == _RootKind;
-
   //////////////////////////////////////////////////////////////////////////////
   //! __interface_base
   template <template <class> class _Interface,
@@ -824,10 +839,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
   struct __interface_base : _Base
   {
     static_assert(std::popcount(_BufferAlignment) == 1, "BufferAlignment must be a power of two");
-    using __bases_type          = _BaseInterfaces;
-    using __this_interface_type = __iabstract<_Interface, _BaseInterfaces>;
-    using _Base::__indirect_bind_;
-    using _Base::__slice_to_;
+    using __bases_type = _BaseInterfaces;
     using _Base::_Base;
 
     // The actual buffer size is the user-specified buffer size plus the size of
@@ -839,64 +851,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     static constexpr size_t __buffer_alignment = _BufferAlignment > _Base::__buffer_alignment
                                                  ? _BufferAlignment
                                                  : _Base::__buffer_alignment;
-
-    static constexpr bool __can_slice = __extension_of<_Base, __imovable>
-                                     && (__has_root_kind<_Base, __root_kind::__by_value>
-                                         || __extension_of<_Base, __icopyable>);
-
-    static constexpr bool __nothrow_slice =
-      STDEXEC::__any::__nothrow_slice<__this_interface_type, _Base, __buffer_size>;
-
-    //! @pre !empty(*this)
-    constexpr virtual void __slice_to_(__value_proxy_root<_Interface> &__result)  //
-      noexcept(__nothrow_slice)
-    {
-      STDEXEC_ASSERT(__can_slice);
-      STDEXEC_ASSERT(!__empty(*this));
-
-      if constexpr (_Base::__box_kind == __box_kind::__abstract || !__can_slice)
-      {
-        STDEXEC_ASSERT(!"should never be here: __slice_to_ called on a type that cannot be sliced");
-        __std::unreachable();
-      }
-      else if constexpr (__same_as<typename _Base::__interface_type, __this_interface_type>)
-      {
-        STDEXEC_ASSERT(!"we should be calling __move_to or __copy_to, not __slice_to_");
-        __std::unreachable();
-      }
-      else if constexpr (_Base::__box_kind == __box_kind::__proxy)
-      {
-        __value(*this).__slice_to_(__result);
-        __reset(*this);
-      }
-      else
-      {
-        // Move from type-erased values, but not from type-erased references.
-        STDEXEC_CONSTEXPR_LOCAL bool __is_value = _Base::__root_kind == __root_kind::__by_value;
-        __result.emplace(__value(STDEXEC::__maybe_move<__is_value>(*this)));  // could throw
-      }
-    }
-
-    //! @pre !empty(*this)
-    constexpr virtual void __indirect_bind_(__reference_proxy_root<_Interface> &__result) noexcept
-    {
-      STDEXEC_ASSERT(!__empty(*this));
-      if constexpr (_Base::__box_kind == __box_kind::__proxy)
-        __value(*this).__indirect_bind_(__result);
-      else if constexpr (_Base::__box_kind == __box_kind::__object)
-        __result.__object_bind_(*this);
-    }
-
-    //! @pre !empty(*this)
-    constexpr virtual void
-    __indirect_bind_(__reference_proxy_root<_Interface> &__result) const noexcept
-    {
-      STDEXEC_ASSERT(!__empty(*this));
-      if constexpr (_Base::__box_kind == __box_kind::__proxy)
-        __value(*this).__indirect_bind_(__result);
-      else if constexpr (_Base::__box_kind == __box_kind::__object)
-        __result.__object_bind_(*this);
-    }
   };
 
   //////////////////////////////////////////////////////////////////////////////
@@ -916,8 +870,10 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     , __box_root_kind<__box_kind::__object, __root_kind::__by_value>
     , __box<_Value>
   {
-    using __value_type     = _Value;
-    using __interface_type = __iabstract<_Interface>;
+    using __value_type          = _Value;
+    using __interface_type      = __iabstract<_Interface>;
+    using __value_root_type     = __value_root;
+    using __reference_root_type = __reference_root<_Interface, _Value>;
     using __value_root::__box_root_kind::__box_kind;
     using __box<_Value>::__box;
     using __box<_Value>::__value_;
@@ -1244,7 +1200,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     union
     {
       _Value  *__value_ptr_ = nullptr;
-      __iroot *__root_ptr_;  // points to a __value_root<_Extension, _Value>
+      __iroot *__root_ptr_;  // points to a __value_root<_Interface, _Value>
     };
     bool __which_ = false;  // true if root, false if value
   };
@@ -1252,12 +1208,14 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
   //////////////////////////////////////////////////////////////////////////////
   // __reference_root
   template <template <class> class _Interface, class _Value>
-  struct STDEXEC_ATTRIBUTE(empty_bases) __reference_root<_Interface, _Value>
+  struct STDEXEC_ATTRIBUTE(empty_bases) __reference_root
     : __iabstract<_Interface>
     , __box_root_kind<__box_kind::__object, __root_kind::__by_reference>
   {
-    using __value_type     = _Value;
-    using __interface_type = __iabstract<_Interface>;
+    using __value_type          = _Value;
+    using __interface_type      = __iabstract<_Interface>;
+    using __value_root_type     = __value_root<_Interface, _Value>;
+    using __reference_root_type = __reference_root;
     using __reference_root::__box_root_kind::__box_kind;
 
     __reference_root(__reference_root &&)            = delete;
@@ -1385,7 +1343,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
                   "_Value must be a concrete type, not an _Interface type.");
 
     [[nodiscard]]
-    constexpr virtual _Value &__dereference_() const noexcept
+    constexpr _Value &__dereference_() const noexcept
     {
       auto *__root_ptr     = __get_root_ptr_();
       using __value_root_t = __value_root<_Interface, __value_type>;
@@ -1397,22 +1355,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       __reference_union<_Value> *__union_;
       __tagged_ptr               __void_ptr_;
     };
-  };
-
-  template <template <class> class _Interface, class _Value, template <class> class _Extension>
-  struct __reference_root<_Interface, _Value, __iabstract<_Extension>>
-    : __reference_root<_Interface, _Value>
-  {
-    using __value_type = _Value;
-    using __reference_root<_Interface, _Value>::__reference_root;
-
-    [[nodiscard]]
-    constexpr _Value &__dereference_() const noexcept final
-    {
-      auto *__root_ptr     = (*this).__get_root_ptr_();
-      using __value_root_t = __value_root<_Extension, __value_type>;
-      return __value(*STDEXEC::__polymorphic_downcast<__value_root_t *>(__root_ptr));
-    }
   };
 
   //////////////////////////////////////////////////////////////////////////////
@@ -1439,7 +1381,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     {
       STDEXEC_IF_CONSTEVAL
       {
-        __value(__other).__indirect_bind_(*this);
+        __value(__other).__indirect_bind_(__storage_);
       }
       else
       {
@@ -1467,54 +1409,24 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       }
     }
 
-    template <__extension_of<_Interface> _CvModel>
+    //! Bind to a model of _Interface (the value of an __any<_Interface>, or of
+    //! a reference to one).
+    template <class _CvModel>
     constexpr void __model_bind_(_CvModel &__model) noexcept
     {
-      static_assert(__extension_of<_CvModel, _Interface>, "CvModel must implement Interface");
+      static_assert(__same_as<std::remove_const_t<_CvModel>, __iabstract<_Interface>>,
+                    "a reference can only refer to a model of its own interface");
       STDEXEC_IF_CONSTEVAL
       {
-        __model.__indirect_bind_(*this);
+        __model.__indirect_bind_(__storage_);
       }
       else
       {
-        if constexpr (std::derived_from<_CvModel, __iabstract<_Interface>>)
-        {
-          //! Optimize for when Base derives from __iabstract<_Interface>.
-          //! Store the address of __value(__other) directly in __result as a
-          //! tagged ptr instead of introducing an indirection.
-          //! @post __is_tagged() == true
-          auto &__ptr = *__std::start_lifetime_as<__tagged_ptr>(__storage_.__buffer);
-          __ptr = static_cast<__interface_type *>(std::addressof(STDEXEC::__unconst(__model)));
-        }
-        else
-        {
-          //! @post __is_tagged() == false
-          __model.__indirect_bind_(*this);
-        }
-      }
-    }
-
-    template <class _CvModel>
-    constexpr void __object_bind_(_CvModel &__model) noexcept
-    {
-      static_assert(__extension_of<_CvModel, _Interface>);
-      using __extension_type = _CvModel::__interface_type;
-      using __value_type     = _CvModel::__value_type;
-      using __model_type     = __reference_model<_Interface, __value_type, __extension_type>;
-      if constexpr (_CvModel::__root_kind == __root_kind::__by_reference)
-      {
-        STDEXEC::__any::__emplace_into<__model_type>(std::allocator<std::byte>{},  // not used
-                                                     __storage_,
-                                                     __model.__get_value_ptr_(),
-                                                     __model.__get_root_ptr_());
-      }
-      else
-      {
-        __iroot *__root_ptr = std::addressof(STDEXEC::__unconst(__model));
-        STDEXEC::__any::__emplace_into<__model_type>(std::allocator<std::byte>{},  // not used
-                                                     __storage_,
-                                                     static_cast<__value_type *>(nullptr),
-                                                     STDEXEC_DECAY_COPY(__root_ptr));
+        //! Store the address of the model directly as a tagged ptr instead of
+        //! introducing an indirection.
+        //! @post __is_tagged() == true
+        auto &__ptr = *__std::start_lifetime_as<__tagged_ptr>(__storage_.__buffer);
+        __ptr       = static_cast<__interface_type *>(std::addressof(STDEXEC::__unconst(__model)));
       }
     }
 
@@ -1835,6 +1747,12 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
   template <class _Value, template <class> class _Interface>
   concept __model_of = __decayed<_Value> && !std::derived_from<_Value, __iroot>;
 
+  // An __any<_Interface>, or a reference to one: not one of another interface,
+  // even if it extends _Interface.
+  template <class _Proxy, template <class> class _Interface>
+  concept __proxy_of = (_Proxy::__box_kind == __box_kind::__proxy)
+                    && __same_as<typename _Proxy::__interface_type, __iabstract<_Interface>>;
+
   //////////////////////////////////////////////////////////////////////////////
   // any
 #  if defined(STDEXEC_FORBID_ANY_INSTANTIATION)
@@ -1854,11 +1772,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
 #  endif
 
    private:
-    template <class _Other>
-    static constexpr bool __as_large_as =
-      (__iabstract<_Interface>::__buffer_size >= _Interface<_Other>::__buffer_size)
-      && (_Interface<_Other>::__buffer_alignment % __iabstract<_Interface>::__buffer_alignment == 0)
-      && (_Other::__root_kind == __root_kind::__by_value);
+    using __root_t = __value_proxy_root<_Interface>;
 
    public:
     __any() = default;
@@ -1887,23 +1801,17 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       (*this).__emplace_from_(static_cast<_Fn &&>(__fn), static_cast<_Args &&>(__args)...);
     }
 
-    // Implicit derived-to-base conversion constructor
+    // From an object of a class (other than __any) derived from
+    // __any<_Interface>. Inherited constructors do not include the move
+    // constructor.
     template <class _Other>
-      requires __extension_of<_Interface<_Other>, __imovable>
+      requires __proxy_of<_Interface<_Other>, _Interface>
             && (_Other::__root_kind == __root_kind::__by_value)
-    constexpr __any(_Interface<_Other> __other) noexcept(__as_large_as<_Other>)
+            && __extension_of<_Interface<_Other>, __imovable>
+    constexpr __any(_Interface<_Other> __other) noexcept
+      : __any()
     {
-      (*this).__assign_from(std::move(__other));
-    }
-
-    template <class _Other>
-      requires __extension_of<_Interface<_Other>, __icopyable>
-            && (_Other::__root_kind == __root_kind::__by_reference)
-    constexpr __any(_Interface<_Other> const &__other)
-    {
-      _Interface<_Other> __tmp;
-      __tmp.__copy_from(__other);
-      (*this).__assign_from(std::move(__tmp));
+      static_cast<__root_t &>(*this) = static_cast<__root_t &&>(__other);
     }
 
     template <__model_of<_Interface> _Value>
@@ -1914,31 +1822,13 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       return *this;
     }
 
-    // Implicit derived-to-base conversion constructor
     template <class _Other>
-      requires __extension_of<_Interface<_Other>, __imovable>
+      requires __proxy_of<_Interface<_Other>, _Interface>
             && (_Other::__root_kind == __root_kind::__by_value)
-    constexpr __any &operator=(_Interface<_Other> __other) noexcept(__as_large_as<_Other>)
+            && __extension_of<_Interface<_Other>, __imovable>
+    constexpr __any &operator=(_Interface<_Other> __other) noexcept
     {
-      __reset(*this);
-      (*this).__assign_from(std::move(__other));
-      return *this;
-    }
-
-    template <class _Other>
-      requires __extension_of<_Interface<_Other>, __icopyable>
-            && (_Other::__root_kind == __root_kind::__by_reference)
-    constexpr __any &operator=(_Interface<_Other> const &__other)
-    {
-      // Guard against self-assignment when __other is a reference to *this
-      if (__data(__other) == __data(*this))
-        return *this;
-
-      _Interface<_Other> __tmp;
-      __tmp.__copy_from(__other);
-
-      __reset(*this);
-      (*this).__assign_from(std::move(__tmp));
+      static_cast<__root_t &>(*this) = static_cast<__root_t &&>(__other);
       return *this;
     }
 
@@ -1946,47 +1836,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       requires __any::__movable
     {
       __lhs.swap(__rhs);
-    }
-
-   private:
-    // Assigning from a type that __extends _Interface. Its buffer may be larger
-    // than ours, or it may be a reference type, so we can be only conditionally
-    // noexcept.
-    template <class _Other>
-      requires __extension_of<_Interface<_Other>, __imovable>
-    constexpr void __assign_from(_Interface<_Other> &&__other) noexcept(__as_large_as<_Other>)
-    {
-      using __root_t = __value_proxy_root<_Interface>;
-      STDEXEC_CONSTEXPR_LOCAL
-      bool __is_value = _Other::__root_kind == __root_kind::__by_value;
-      STDEXEC_CONSTEXPR_LOCAL
-      bool __ptr_convertible = std::derived_from<_Other, __iabstract<_Interface>>;
-
-      if (__empty(__other))
-        return;
-
-      if constexpr (!__is_value || !__ptr_convertible)  // compile-time condition
-      {
-        return __other.__slice_to_(*this);
-      }
-      else if (__other.__in_situ_())  // runtime condition
-      {
-        using __other_interface_t = _Other::__interface_type;
-        if constexpr (__same_as<__other_interface_t, __iabstract<_Interface>>)
-          static_cast<__root_t &>(*this) = static_cast<__root_t &&>(__other);
-        else
-          return __other.__slice_to_(*this);
-      }
-      else STDEXEC_IF_CONSTEVAL
-      {
-        (*this).__storage_.__root_ptr = std::exchange(__other.__storage_.__root_ptr, nullptr);
-      }
-      else
-      {
-        auto &__this_ptr = *__std::start_lifetime_as<__tagged_ptr>((*this).__storage_.__buffer);
-        auto &__that_ptr = *__std::start_lifetime_as<__tagged_ptr>(__other.__storage_.__buffer);
-        __this_ptr       = std::exchange(__that_ptr, nullptr);
-      }
     }
 
     static_assert(sizeof(__iabstract<_Interface>) == sizeof(void *));  // sanity check
@@ -2009,14 +1858,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       __reference_.__copy_from(__other.__reference_);
     }
 
-    template <template <class> class _OtherInterface>
-      requires __extension_of<__iabstract<_OtherInterface>, _Interface>
-    constexpr __any_ptr_base(__any_ptr_base<_OtherInterface> const &__other) noexcept
-      : __reference_()
-    {
-      (*this).__proxy_assign(std::addressof(__other.__reference_));
-    }
-
     constexpr __any_ptr_base &operator=(__any_ptr_base const &__other) noexcept
     {
       __reset(__reference_);
@@ -2027,15 +1868,6 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     constexpr __any_ptr_base &operator=(std::nullptr_t) noexcept
     {
       __reset(__reference_);
-      return *this;
-    }
-
-    template <template <class> class _OtherInterface>
-      requires __extension_of<__iabstract<_OtherInterface>, _Interface>
-    constexpr __any_ptr_base &operator=(__any_ptr_base<_OtherInterface> const &__other) noexcept
-    {
-      __reset(__reference_);
-      (*this).__proxy_assign(std::addressof(__other.__reference_));
       return *this;
     }
 
@@ -2054,51 +1886,27 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     using __model_type = __reference_proxy_model<_Interface>;
     static_assert(sizeof(__iabstract<_Interface>) == sizeof(void *));  // sanity check
 
-    template <template <class> class>
-    friend struct __any_ptr_base;
     friend struct __any_ptr<_Interface>;
     friend struct __any_cptr<_Interface>;
 
-    //! @param __other A pointer to a value proxy model implementing _Interface.
-    template <__extension_of<_Interface> _CvValueProxy>
+    //! @param __proxy_ptr A pointer to an __any<_Interface>.
+    template <__proxy_of<_Interface> _CvValueProxy>
     constexpr void __proxy_assign(_CvValueProxy *__proxy_ptr) noexcept
     {
-      static_assert(_CvValueProxy::__box_kind == __box_kind::__proxy);
       constexpr bool __is_const_ = STDEXEC_IS_CONST(_CvValueProxy);
-
-      if (__proxy_ptr == nullptr || __empty(*__proxy_ptr))
-        return;
-      // Optimize for when _CvValueProxy derives from __iabstract<_Interface>.
-      // Store the address of __value(__other) directly in __result as a tagged
-      // ptr instead of introducing an indirection.
-      else if constexpr (std::derived_from<_CvValueProxy, __iabstract<_Interface>>)
+      if (__proxy_ptr != nullptr && !__empty(*__proxy_ptr))
         __reference_.__model_bind_(STDEXEC::__as_const_if<__is_const_>(__value(*__proxy_ptr)));
-      else
-        __value(*__proxy_ptr).__indirect_bind_(__reference_);
     }
 
-    //! @param __other A pointer to a reference proxy model implementing _Interface.
-    template <__extension_of<_Interface> _CvReferenceProxy>
+    //! @param __proxy_ptr A pointer to a reference to an __any<_Interface>.
+    template <__proxy_of<_Interface> _CvReferenceProxy>
       requires(_CvReferenceProxy::__root_kind == __root_kind::__by_reference)
     constexpr void __proxy_assign(_CvReferenceProxy *__proxy_ptr) noexcept
     {
-      static_assert(_CvReferenceProxy::__box_kind == __box_kind::__proxy);
-      constexpr bool __is_const_ = STDEXEC_IS_CONST(_CvReferenceProxy);
-
-      if (__proxy_ptr == nullptr || __empty(*__proxy_ptr))
-        return;
-      // in the case where _CvReferenceProxy is a base class of __model_type, we
-      // can simply downcast and copy the model directly.
-      else if constexpr (std::derived_from<__model_type, _CvReferenceProxy>)
+      // _CvReferenceProxy is __model_type, or one of its bases.
+      if (__proxy_ptr != nullptr && !__empty(*__proxy_ptr))
         __reference_.__copy_from(
           *STDEXEC::__polymorphic_downcast<__model_type const *>(__proxy_ptr));
-      // Otherwise, we are assigning from a derived reference to a base
-      // reference, and the __other reference is indirect (i.e., it holds a
-      // __reference_model in its buffer). We need to copy the referant model.
-      else if ((*__proxy_ptr).__is_indirect_())
-        __value(*__proxy_ptr).__indirect_bind_(__reference_);
-      else
-        __reference_.__model_bind_(STDEXEC::__as_const_if<__is_const_>(__value(*__proxy_ptr)));
     }
 
     template <class _CvValue>
@@ -2137,14 +1945,14 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       (*this).__value_assign(__value_ptr);
     }
 
-    template <__extension_of<_Interface> _Proxy>
+    template <__proxy_of<_Interface> _Proxy>
     constexpr __any_ptr(_Proxy *__proxy_ptr) noexcept
       : __any_ptr_base<_Interface>()
     {
       (*this).__proxy_assign(__proxy_ptr);
     }
 
-    template <__extension_of<_Interface> _Proxy>
+    template <__proxy_of<_Interface> _Proxy>
     __any_ptr(_Proxy const *) = delete;
 
     template <__model_of<_Interface> _Value>
@@ -2155,7 +1963,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       return *this;
     }
 
-    template <__extension_of<_Interface> _Proxy>
+    template <__proxy_of<_Interface> _Proxy>
     constexpr __any_ptr &operator=(_Proxy *__proxy_ptr) noexcept
     {
       __reset((*this).__reference_);
@@ -2163,7 +1971,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       return *this;
     }
 
-    template <__extension_of<_Interface> _Proxy>
+    template <__proxy_of<_Interface> _Proxy>
     __any_ptr &operator=(_Proxy const *__proxy_ptr) = delete;
 
     STDEXEC_ATTRIBUTE(nodiscard, always_inline)
@@ -2200,7 +2008,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       (*this).__value_assign(__value_ptr);
     }
 
-    template <__extension_of<_Interface> _Proxy>
+    template <__proxy_of<_Interface> _Proxy>
     constexpr __any_cptr(_Proxy const *__proxy_ptr) noexcept
       : __any_ptr_base<_Interface>()
     {
@@ -2215,7 +2023,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
       return *this;
     }
 
-    template <__extension_of<_Interface> _Proxy>
+    template <__proxy_of<_Interface> _Proxy>
     constexpr __any_cptr &operator=(_Proxy const *__proxy_ptr) noexcept
     {
       __reset((*this).__reference_);
@@ -2253,27 +2061,78 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     using __iequality_comparable::__interface_base::__interface_base;
 
     template <class _Other>
+      requires __same_as<typename _Other::__interface_type, typename _Base::__interface_type>
     [[nodiscard]]
     constexpr bool operator==(__iequality_comparable<_Other> const &__other) const
     {
-      return __equal_to(STDEXEC::__any::__caddressof(__other));
+      auto const &__type_ = STDEXEC::__any::__type(*this);
+      if (__type_ != STDEXEC::__any::__type(__other))
+        return false;
+
+      if (__type_ == __mtypeid<void>)
+        return true;
+
+      return __model_(*this).__equal_to(__model_(__other), __is_reference_model_(__other));
     }
 
    private:
+    template <class>
+    friend struct __iequality_comparable;
+
+    // The model of a proxy (an __any, or a reference to one), or the model
+    // itself.
+    template <class _Self>
+    static constexpr auto const &__model_(_Self const &__self) noexcept
+    {
+      if constexpr (_Self::__box_kind == __box_kind::__proxy)
+        return __value(__self);
+      else
+        return __self;
+    }
+
+    template <class _Self>
+    static constexpr bool __is_reference_model_(_Self const &__self) noexcept
+    {
+      if constexpr (_Self::__root_kind == __root_kind::__by_value)
+        return false;
+      else if constexpr (_Self::__box_kind == __box_kind::__proxy)
+        return __self.__is_indirect_();
+      else
+        return true;
+    }
+
+    //! @pre __type(*this) == __type(__other) and is not void, and __other is a
+    //! model of this model's interface: a reference model if
+    //! __other_is_reference, otherwise a value model.
     [[nodiscard]]
     // NOLINTNEXTLINE(modernize-use-override)
-    constexpr virtual bool __equal_to(__any_cptr<__iequality_comparable> __other) const
+    constexpr virtual bool __equal_to(__iroot const &__other, bool __other_is_reference) const
     {
-      auto const &type = STDEXEC::__any::__type(*this);
-
-      if (type != STDEXEC::__any::__type(*__other))
-        return false;
-
-      if (type == __mtypeid<void>)
-        return true;
-
-      using __value_type = __value_of_t<__iequality_comparable>;
-      return __value(*this) == STDEXEC::__any::__any_static_cast<__value_type>(*__other);
+      if constexpr (_Base::__box_kind != __box_kind::__object)
+      {
+        // Only models (not proxies) compare their values.
+        return STDEXEC::__die<bool>(__pure_virt_msg, "equal_to");
+      }
+      else
+      {
+        using __value_type = __value_of_t<__iequality_comparable>;
+        STDEXEC_IF_CONSTEVAL
+        {
+          // A cast from void* is not a constant expression before C++26.
+          using __reference_root_t = _Base::__reference_root_type;
+          using __value_root_t     = _Base::__value_root_type;
+          if (__other_is_reference)
+            return __value(*this)
+                == __value(*STDEXEC::__polymorphic_downcast<__reference_root_t const *>(&__other));
+          else
+            return __value(*this)
+                == __value(*STDEXEC::__polymorphic_downcast<__value_root_t const *>(&__other));
+        }
+        else
+        {
+          return __value(*this) == *static_cast<__value_type const *>(__data(__other));
+        }
+      }
     }
   };
 
