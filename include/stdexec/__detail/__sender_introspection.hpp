@@ -87,7 +87,7 @@ namespace STDEXEC
   template <class _CvSender>
   using __data_of = __copy_cvref_t<_CvSender, typename __decay_t<_CvSender>::__data_t>;
 
-  template <class _CvSender, class _Continuation = __qq<__mlist>>
+  template <class _CvSender, class _Continuation = __q<__mlist>>
   using __children_of = __mapply<__mtransform<__copy_cvref_fn<_CvSender>, _Continuation>,
                                  typename __decay_t<_CvSender>::__children_t>;
 
@@ -99,14 +99,14 @@ namespace STDEXEC
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _CvSender>
-  using __child_of = __children_of<_CvSender, __qq<__mfront>>;
+  using __child_of = __children_of<_CvSender, __q<__mfront>>;
 
   template <class _CvSender>
   inline constexpr std::size_t __nbr_children_of = __children_of<_CvSender, __msize>::value;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _CvSender, class... _Tag>
-  concept __sender_for = sender<_CvSender> && __minvocable_q<tag_of_t, _CvSender>
+  concept __sender_for = sender<_CvSender> && __mcallable_q<tag_of_t, _CvSender>
                       && (__std::same_as<tag_of_t<_CvSender>, _Tag> && ...);
 
   template <class _CvSender>

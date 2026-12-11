@@ -148,11 +148,11 @@ namespace nv::execution::_strm
       // A tuple of the children's value tuples, if each child can complete with values
       using values_t =
         __if_c<all_send_values,
-               __mcall<__mconcat<__qq<__tuple>>, typename child_results<sigs_t<Is>>::values_t...>,
+               __mcall<__mconcat<__q<__tuple>>, typename child_results<sigs_t<Is>>::values_t...>,
                __ignore>;
 
-      using errors_t = __mcall<__mconcat<__qq<__uniqued_variant>>,
-                               typename child_results<sigs_t<Is>>::errors_t...>;
+      using errors_t =
+        __mcall<__mconcat<__q<__uniqued_variant>>, typename child_results<sigs_t<Is>>::errors_t...>;
     };
 
     template <class Sender, class Receiver>

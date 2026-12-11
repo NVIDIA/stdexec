@@ -95,7 +95,7 @@ namespace STDEXEC
   using __call_result_t = decltype(__declval<_Fun>()(__declval<_As>()...));
 
   template <class _Fun, class _Default, class... _As>
-  using __call_result_or_t = __minvoke_or_q<__call_result_t, _Default, _Fun, _As...>;
+  using __call_result_or_t = __mcall_or<__qi<__call_result_t>, _Default, _Fun, _As...>;
 
 // BUGBUG TODO file this bug with nvc++ (nvcc has it too)
 #  if STDEXEC_EDG()

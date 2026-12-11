@@ -178,7 +178,7 @@ namespace STDEXEC
 
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class... _Tokens>
-    using __union_t = __mcall<__mconcat<__munique<__qq<__effects>>>, _Tokens...>;
+    using __union_t = __mcall<__mconcat<__munique<__q<__effects>>>, _Tokens...>;
 
     // A handler that finds its inputs ill-typed returns a token holding an __mexception
     // that describes the problem. The walk raises it (see part 4 above).
@@ -1314,7 +1314,7 @@ namespace STDEXEC
     template <class... _Sigs, class... _Srcs>
     struct __sigs_of<__mlist<__walk_event<_Sigs, _Srcs>...>>
     {
-      using __t = __mcall<__munique<__qq<completion_signatures>>, _Sigs...>;
+      using __t = __mcall<__munique<__q<completion_signatures>>, _Sigs...>;
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
@@ -1373,7 +1373,7 @@ namespace STDEXEC
     template <class... _Domains>
     consteval auto __domain_of_several() noexcept
     {
-      if constexpr (__minvocable_q<std::common_type_t, _Domains...>)
+      if constexpr (__mcallable_q<std::common_type_t, _Domains...>)
         return __mtype<std::common_type_t<_Domains...>>();
       else
         return __mtype<indeterminate_domain<_Domains...>>();
@@ -2256,7 +2256,7 @@ namespace STDEXEC
     // sends in the environment
     template <class _Pred, class _Env, class... _Tags>
     using __one_sched_tag_t =
-      __mcall<__mremove_if<__mbind_back_q<__never_sends_t, _Pred, _Env>,
+      __mcall<__mremove_if<__mbind_back<__qi<__never_sends_t>, _Pred, _Env>,
                            __mbind_front_q<__one_sched_tag, __decay_t<env_of_t<_Pred>>, _Env>>,
               _Tags...>::__t;
 
@@ -2560,6 +2560,9 @@ namespace STDEXEC
       using __data_t     = _Data;
       using __children_t = __mlist<_Child...>;
 
+      // Don't use __m_at_c here: when pack indexing is available it is evaluated
+      // eagerly, which is an error for a sender that has no children. The
+      // __type_pack_element builtin is lazy.
 #  if STDEXEC_HAS_BUILTIN(__type_pack_element)
       template <std::size_t _Idx>
       using __child_t = __type_pack_element<_Idx, _Child...>;

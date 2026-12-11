@@ -43,7 +43,7 @@ namespace
   TEST_CASE("transform can avoid the __mlist wrapping with __q1<__midentity>",
             "[detail][transform]")
   {
-    using tr  = __mtransform<__q1<__midentity>, __q1<__midentity>>;
+    using tr  = __mtransform<__q1<__midentity>, __qi<__midentity>>;
     using res = __mcall<tr, int>;
     static_assert(is_same_v<res, int>);
   }
@@ -53,7 +53,7 @@ namespace
 
   TEST_CASE("transform can wrap input types", "[detail][transform]")
   {
-    using tr  = __mtransform<__q<as_optional>>;
+    using tr  = __mtransform<__qi<as_optional>>;
     using res = __mcall<tr, int, char>;
     static_assert(is_same_v<res, __mlist<optional<int>, optional<char>>>);
   }
@@ -61,7 +61,7 @@ namespace
   TEST_CASE("transform continuation can be used to wrap the result in another template",
             "[detail][transform]")
   {
-    using tr  = __mtransform<__q<as_optional>, __q<tuple>>;
+    using tr  = __mtransform<__q1<as_optional>, __q<tuple>>;
     using res = __mcall<tr, int, char>;
     static_assert(is_same_v<res, tuple<optional<int>, optional<char>>>);
   }

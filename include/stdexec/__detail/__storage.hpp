@@ -76,8 +76,8 @@ namespace STDEXEC
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class... _Signatures>
   struct __results_storage
-    : __mcall<__mconcat<__qq<__uniqued_variant>>,
-              __mapply_q<__detail::__tuples_for_t, _Signatures>...>
+    : __mcall<__mconcat<__q<__uniqued_variant>>,
+              __mapply<__qi<__detail::__tuples_for_t>, _Signatures>...>
   {
     constexpr __results_storage() noexcept
       : __results_storage::__variant(__no_init)

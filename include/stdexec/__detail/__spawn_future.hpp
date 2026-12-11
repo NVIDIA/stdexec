@@ -51,11 +51,11 @@ import stdexec;
 namespace STDEXEC
 {
   template <class _Signature>
-  using __decayed_signature_t = __mapply<__mtransform<__q1<__decay_t>, __q<__fn_t>>, _Signature>;
+  using __decayed_signature_t = __mapply<__mtransform<__q1<__decay_t>, __qi<__fn_t>>, _Signature>;
 
   template <class _Signature>
   inline constexpr bool __nothrow_storable_signature =
-    __mapply<__qq<__nothrow_decay_copyable_t>, _Signature>::value;
+    __mapply<__q<__nothrow_decay_copyable_t>, _Signature>::value;
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.spawn.future]
@@ -105,7 +105,7 @@ namespace STDEXEC
       //   future; and
       // - the stop token provided by the future's receiver can
       //   no-throw-construct a stop callback in the future's operation state
-      using type = __mcall<__munique<__qq<completion_signatures>>,
+      using type = __mcall<__munique<__q<completion_signatures>>,
                            set_stopped_t(),
                            __decayed_signature_t<_Sigs>...>;
     };
@@ -113,7 +113,7 @@ namespace STDEXEC
     template <class... _Sigs>
     struct __future_completions<false, _Sigs...>
     {
-      using type = __mcall<__munique<__qq<completion_signatures>>,
+      using type = __mcall<__munique<__q<completion_signatures>>,
                            set_stopped_t(),
                            set_error_t(std::exception_ptr),
                            __decayed_signature_t<_Sigs>...>;

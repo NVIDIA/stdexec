@@ -95,8 +95,8 @@ namespace experimental::execution
     // compute the corresponding completion signatures, where each signature is
     // of the form `Tag(const Args&...)`.
     template <class... AsyncResults>
-    using _cache_sndr_completions_t =
-      STDEXEC::completion_signatures<STDEXEC::__mapply<STDEXEC::__q<_cref_sig_t>, AsyncResults>...>;
+    using _cache_sndr_completions_t = STDEXEC::completion_signatures<
+      STDEXEC::__mapply<STDEXEC::__qi<_cref_sig_t>, AsyncResults>...>;
 
     template <class Rcvr, class Variant>
     struct _cache_opstate
@@ -121,7 +121,7 @@ namespace experimental::execution
       STDEXEC_ATTRIBUTE(host, device)
       static consteval auto get_completion_signatures()
       {
-        return STDEXEC::__mapply<STDEXEC::__qq<_cache_sndr_completions_t>, Variant>{};
+        return STDEXEC::__mapply<STDEXEC::__q<_cache_sndr_completions_t>, Variant>{};
       }
 
       template <class Rcvr>
@@ -304,7 +304,7 @@ namespace experimental::execution
     // asked only if the first holds.)
     template <class Sndr, class Rcvr>
     concept _has_state =
-      STDEXEC::__minvocable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>
+      STDEXEC::__mcallable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>
       && STDEXEC::__decay_copyable_results_t<__child_completions_of_t<Sndr, Rcvr>>::value;
 
     struct _algo : STDEXEC::__facade::__forwarding_defaults
@@ -315,7 +315,7 @@ namespace experimental::execution
       // customizations, cannot always be known without an environment.
       template <class Sndr>
       static constexpr bool __depends_on_env =
-        !STDEXEC::__minvocable_q<_child_domain_t, STDEXEC::__decay_t<Sndr>>;
+        !STDEXEC::__mcallable_q<_child_domain_t, STDEXEC::__decay_t<Sndr>>;
 
       // The child sees the forwarded environment of the receiver.
       using STDEXEC::__facade::__forwarding_defaults::__env_for;
@@ -382,7 +382,7 @@ namespace experimental::execution
       // Why there is no state
       template <class Sndr, class Rcvr>
       using _state_error_t = STDEXEC::__if_c<
-        STDEXEC::__minvocable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>,
+        STDEXEC::__mcallable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>,
         STDEXEC::__mexception<STDEXEC::_WHAT_(STDEXEC::_PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_),
                               STDEXEC::_IN_ALGORITHM_(fork_join_t)>,
         STDEXEC::__mexception<INVALID_ARGUMENTS_TO_FORK_JOIN,
@@ -392,11 +392,11 @@ namespace experimental::execution
       // The state, or the reason there is none. (Named without asking whether
       // making the state can throw: see __facade::__state_type_t.)
       template <class Sndr, class Rcvr>
-      using __state_type = STDEXEC::__minvoke_if_c<_has_state<Sndr, Rcvr>,
-                                                   STDEXEC::__q<_state>,
-                                                   STDEXEC::__q<_state_error_t>,
-                                                   Sndr,
-                                                   Rcvr>;
+      using __state_type = STDEXEC::__mcall2<STDEXEC::__if_c<_has_state<Sndr, Rcvr>,
+                                                             STDEXEC::__q2<_state>,
+                                                             STDEXEC::__q2<_state_error_t>>,
+                                             Sndr,
+                                             Rcvr>;
 
       template <class State, class Children>
       STDEXEC_ATTRIBUTE(host, device)

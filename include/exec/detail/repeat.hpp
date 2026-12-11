@@ -215,11 +215,10 @@ namespace experimental::execution::__repeat
     // The state, or the reason there is none. (Named without asking whether
     // making the state can throw: see __facade::__state_type_t.)
     template <class _Sender, class _Receiver>
-    using __state_type = __minvoke_if_c<__connectable<_Derived, _Sender, _Receiver>,
-                                        __q<__state_t>,
-                                        __q<__state_error_t>,
-                                        _Sender,
-                                        _Receiver>;
+    using __state_type = __mcall2<
+      __if_c<__connectable<_Derived, _Sender, _Receiver>, __q2<__state_t>, __q2<__state_error_t>>,
+      _Sender,
+      _Receiver>;
 
     using __iteration_effects_t = __facade::__effects<__facade::__starts<__bounce>>;
 

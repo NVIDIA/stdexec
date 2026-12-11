@@ -217,22 +217,22 @@ namespace STDEXEC
     using __environment_t = _TaskEnv::template env_type<_ParentEnv>;
 
     template <class _TaskEnv>
-    using __allocator_type = __minvoke_or_q<__allocator_t, std::allocator<std::byte>, _TaskEnv>;
+    using __allocator_type = __mcall_or<__qi<__allocator_t>, std::allocator<std::byte>, _TaskEnv>;
 
     template <class _TaskEnv>
-    using __start_scheduler_type = __minvoke_or_q<__start_scheduler_t, task_scheduler, _TaskEnv>;
+    using __start_scheduler_type = __mcall_or<__qi<__start_scheduler_t>, task_scheduler, _TaskEnv>;
 
     template <class _TaskEnv>
-    using __stop_source_type = __minvoke_or_q<__stop_source_t, inplace_stop_source, _TaskEnv>;
+    using __stop_source_type = __mcall_or<__qi<__stop_source_t>, inplace_stop_source, _TaskEnv>;
 
     template <class _TaskEnv>
     using __stop_token_type = __stop_source_token_t<__stop_source_type<_TaskEnv>>;
 
     template <class _TaskEnv>
-    using __error_types = __minvoke_or_q<__error_t, __eptr_completion_t, _TaskEnv>;
+    using __error_types = __mcall_or<__qi<__error_t>, __eptr_completion_t, _TaskEnv>;
 
     template <class _TaskEnv, class _ParentEnv>
-    using __environment_type = __minvoke_or_q<__environment_t, env<>, _TaskEnv, _ParentEnv>;
+    using __environment_type = __mcall_or<__qi<__environment_t>, env<>, _TaskEnv, _ParentEnv>;
 
     template <class _Promise>
     concept __stoppable_promise = requires(_Promise& __promise) {
@@ -859,7 +859,7 @@ namespace STDEXEC
     template <class _Error>
     static consteval bool __nothrow_error_conversion()
     {
-      using __is_convertible_error = __mbind_front_q<__mconvertible_to, _Error>;
+      using __is_convertible_error = __mbind_front<__qi<__mconvertible_to>, _Error>;
       constexpr auto __count =
         __mapply<__mcount_if<__is_convertible_error>, __error_variant_t>::value;
       if constexpr (__count == 1)
@@ -877,7 +877,7 @@ namespace STDEXEC
     template <class _Error>
     constexpr void __set_error(_Error&& __error) noexcept(__nothrow_error_conversion<_Error>())
     {
-      using __is_convertible_error = __mbind_front_q<__mconvertible_to, _Error>;
+      using __is_convertible_error = __mbind_front<__qi<__mconvertible_to>, _Error>;
       constexpr auto __count =
         __mapply<__mcount_if<__is_convertible_error>, __error_variant_t>::value;
       static_assert(__count == 1,

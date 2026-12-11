@@ -82,11 +82,11 @@ namespace STDEXEC
     // The result of subscribing, without building the body of __subscribe_t::operator()
     // (see below)
     template <class _Sender, class _Receiver>
-    using __result_t = __minvoke_if_c<__has_static_memfn<_Sender, _Receiver>,
-                                      __q<__static_memfn_result_t>,
-                                      __q<__memfn_result_t>,
-                                      _Sender,
-                                      _Receiver>;
+    using __result_t = __mcall2<__if_c<__has_static_memfn<_Sender, _Receiver>,
+                                       __q2<__static_memfn_result_t>,
+                                       __q2<__memfn_result_t>>,
+                                _Sender,
+                                _Receiver>;
 
     // The customization point behind exec::subscribe. A sender hooks it with a
     // static __static_subscribe(sndr, rcvr) member or a subscribe(rcvr) member

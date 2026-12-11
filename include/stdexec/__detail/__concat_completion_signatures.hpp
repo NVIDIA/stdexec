@@ -40,7 +40,7 @@ namespace STDEXEC
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class... _Sigs>
   using __concat_completion_signatures_t =
-    __mcall<__mconcat<__munique<__qq<completion_signatures>>>, _Sigs...>;
+    __mcall<__mconcat<__munique<__q<completion_signatures>>>, _Sigs...>;
 
   namespace __detail
   {

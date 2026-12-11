@@ -124,13 +124,13 @@ namespace STDEXEC
   // completion signatures type traits
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sigs,
-            class _Tuple   = __qq<__decayed_std_tuple>,
-            class _Variant = __qq<__std_variant>>
+            class _Tuple   = __q<__decayed_std_tuple>,
+            class _Variant = __q<__std_variant>>
   using __value_types_t =
     __cmplsigs::__partitions_of_t<_Sigs>::template __value_types<_Tuple, _Variant>;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
-  template <class _Sigs, class _Variant = __qq<__std_variant>, class _Transform = __q1<__midentity>>
+  template <class _Sigs, class _Variant = __q<__std_variant>, class _Transform = __q1<__midentity>>
   using __error_types_t =
     __cmplsigs::__partitions_of_t<_Sigs>::template __error_types<_Variant, _Transform>;
 
