@@ -103,6 +103,7 @@ These algorithms use the facade, and are good examples:
 | `exec::repeat_n`, `exec::repeat_until`, `exec::repeat` | `exec/detail/repeat.hpp` | loops |
 | `exec::split`, `exec::ensure_started` | `exec/detail/shared.hpp` | a shared operation; a sender that describes another |
 | `exec::when_any` | `exec/when_any.hpp` | several children, the first to complete wins; saved results |
+| `exec::stopped_by` | `exec/stopped_by.hpp` | a nested operation started from a stop callback; a state that depends on the environment |
 | `exec::just_from`, `exec::just_error_from`, `exec::just_stopped_from` | `exec/just_from.hpp` | completing from `start` through a sink that the user's function calls; the signatures come from the function (`__get_completion_signatures`) |
 | `exec::empty_sequence` | `exec/sequence/empty_sequence.hpp` | a sequence sender with no items (`__always_sequence`) |
 | `exec::transform_each` | `exec/sequence/transform_each.hpp` | a sequence sender that changes its item source's items; it cannot be connected |
