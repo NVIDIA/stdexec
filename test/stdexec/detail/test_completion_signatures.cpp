@@ -71,7 +71,7 @@ namespace
             "signatures",
             "[detail][completion_signatures]")
   {
-    using set_error_f = ex::__q<set_error_sig>;
+    using set_error_f = ex::__q1<set_error_sig>;
 
     using tr = ex::__mtransform<set_error_f, ex::__q<ex::__mlist>>;
 
@@ -85,7 +85,7 @@ namespace
   TEST_CASE("set_error_sig can be used to transform exception_ptr",
             "[detail][completion_signatures]")
   {
-    using set_error_f = ex::__q<set_error_sig>;
+    using set_error_f = ex::__q1<set_error_sig>;
 
     using tr = ex::__mtransform<set_error_f, ex::__q<ex::__mlist>>;
 
@@ -119,7 +119,7 @@ namespace
     using snd_ec_t   = decltype(ex::just_error(error_code{}));
     using snd_str_t  = decltype(ex::just_error(std::string{}));
 
-    using set_error_f = ex::__q<set_error_sig>;
+    using set_error_f = ex::__q1<set_error_sig>;
     using tr          = ex::__mtransform<set_error_f>;
 
     using sig_eptr = ex::__error_types_of_t<snd_eptr_t, ex::env<>, tr>;
@@ -148,7 +148,7 @@ namespace
     using expected_t = ex::__mmake_set<Expected...>;
     using actual_t   = ex::__gather_completion_signatures_t<ex::set_error_t,
                                                             CS,
-                                                            ex::__q<ex::__midentity>,
+                                                            ex::__qi<ex::__midentity>,
                                                             ex::__q<ex::__mset>>;
     static_assert(ex::__mset_eq<actual_t, expected_t>);
   }

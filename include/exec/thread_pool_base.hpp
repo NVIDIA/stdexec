@@ -451,8 +451,8 @@ namespace experimental::execution
       // The child's values, decayed
       using values_t = __value_types_t<
         __facade::__completions_of_t<_bulk_algo, __facade::__child<0>, Sender, Receiver>,
-        __qq<__decayed_tuple>,
-        __munique<__qq<__variant>>>;
+        __q<__decayed_tuple>,
+        __munique<__q<__variant>>>;
       using task_t = _bulk_task<_bulk_state>;
 
       // The receiver of the operation keyed by _bulk_op<Ts...>

@@ -261,7 +261,7 @@ namespace STDEXEC
     template <class... _Ts>
       requires(sizeof...(_Ts) >= 1)
     using __f =
-      __mcall<__if_c<(sizeof...(_Ts) == 1), __q<__decay_t>, __qq<__decayed_std_tuple>>, _Ts...>;
+      __mcall<__if_c<(sizeof...(_Ts) == 1), __qi<__decay_t>, __q<__decayed_std_tuple>>, _Ts...>;
   };
 
   //! See @c single-sender-value-type in [exec.snd.concepts] in the C++26
@@ -271,7 +271,7 @@ namespace STDEXEC
   using __single_sender_value_t =  //
     __value_types_t<__completion_signatures_of_t<_Sender, _Env...>,
                     __as_single_value,
-                    __qq<__msingle>>;
+                    __q<__msingle>>;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Tag, class _Sender, class... _Env>
@@ -295,7 +295,7 @@ namespace STDEXEC
   template <class _Sender, class... _Env>
   concept __has_eptr_completion = sender_in<_Sender, _Env...>  //
                                && __error_types_t<__completion_signatures_of_t<_Sender, _Env...>,
-                                                  __qq<__mor_t>,
+                                                  __q<__mor_t>,
                                                   __q1<__is_eptr_t>>::value;
 
   template <class _Sender, class... _Env>

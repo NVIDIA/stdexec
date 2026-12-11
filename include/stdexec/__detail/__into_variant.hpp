@@ -57,7 +57,7 @@ namespace STDEXEC
     template <class _Completions>
     struct __variant_of
     {
-      using __t = __value_types_t<_Completions, __qq<__decayed_std_tuple>, __qq<__std_variant>>;
+      using __t = __value_types_t<_Completions, __q<__decayed_std_tuple>, __q<__std_variant>>;
     };
 
     template <class _Completions>
@@ -65,7 +65,7 @@ namespace STDEXEC
 #  else
     template <class _Completions>
     using __variant_of_t =
-      __value_types_t<_Completions, __qq<__decayed_std_tuple>, __qq<__std_variant>>;
+      __value_types_t<_Completions, __q<__decayed_std_tuple>, __q<__std_variant>>;
 #  endif
 
     template <class _Receiver, class _Variant>

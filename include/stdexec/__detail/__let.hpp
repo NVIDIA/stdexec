@@ -183,7 +183,7 @@ namespace STDEXEC
       template <class... _Ts>
       struct __result_op_for<__mlist<_Ts...>>
       {
-        using __t = __result_op_of<__minvoke_or_q<__invoke_result_t, void, __fn_t, _Ts&...>,
+        using __t = __result_op_of<__mcall_or<__qi<__invoke_result_t>, void, __fn_t, _Ts&...>,
                                    __receiver2_t<_Ts...>,
                                    _Ts...>::__t;
       };

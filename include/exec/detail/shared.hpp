@@ -203,7 +203,7 @@ namespace experimental::execution::__shared
     static constexpr bool __nothrow_value_copies =
       __value_types_t<__completion_signatures_of_t<_Child, __child_env_t>,
                       __q<__nothrow_decay_copyable_t>,
-                      __qq<__mand>>::value;
+                      __q<__mand>>::value;
 
     template <class _SetTag>
     using __sched_of_t = __maybe_sched<_SetTag,
@@ -509,7 +509,7 @@ namespace experimental::execution::__shared
   // split completes with const T&. ensure_started completes with T&&.
   template <class _Tag>
   using __cvref_results_t =
-    __mcompose<__if_c<__same_as<_Tag, split_t>, __cpclr, __cp>, __q1<__decay_t>>;
+    __mcompose<__if_c<__same_as<_Tag, split_t>, __cpclr, __cp>, __qi<__decay_t>>;
 
   // The shared operation, as the operations that wait for it see it: it completes with its
   // results (see __cvref_results_t), and it has the attributes of __shared_attrs. It is

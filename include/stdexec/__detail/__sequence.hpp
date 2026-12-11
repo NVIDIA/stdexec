@@ -202,17 +202,17 @@ namespace STDEXEC
       // The operation of the _Idx-th sender. (A class template rather than an alias: MSVC
       // 14.52 substitutes an alias template used in the pattern of a pack expansion over
       // _Is, __op_t<_Is>..., before expanding it, and then fails to forward the resulting
-      // arguments through __minvoke_if_c with error C3546.)
+      // arguments through __mcall_if_c with error C3546.)
       template <std::size_t _Idx>
       struct __op
       {
-        using __t = __minvoke_if_c<__subscribes<_Idx>(),
-                                   __q<__subscribed_op_t>,
-                                   __q<__connected_op_t>,
-                                   __subscribe_t<_Idx>,
-                                   __seq_state,
-                                   __sender_t<_Idx>,
-                                   __receiver_t<_Idx>>;
+        using __t = __mcall_if_c<__subscribes<_Idx>(),
+                                 __qi<__subscribed_op_t>,
+                                 __qi<__connected_op_t>,
+                                 __subscribe_t<_Idx>,
+                                 __seq_state,
+                                 __sender_t<_Idx>,
+                                 __receiver_t<_Idx>>;
       };
 
       // Can making the operation of the _Idx-th sender throw? In a walk, where

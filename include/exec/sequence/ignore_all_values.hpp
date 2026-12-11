@@ -168,7 +168,7 @@ namespace experimental::execution
     template <class _Completions>
     struct __result_variant
     {
-      using __t = __mapply<__mremove_if<__q1<__is_set_value_signature_t>, __qq<__results_storage>>,
+      using __t = __mapply<__mremove_if<__q1<__is_set_value_signature_t>, __q<__results_storage>>,
                            _Completions>;
     };
 

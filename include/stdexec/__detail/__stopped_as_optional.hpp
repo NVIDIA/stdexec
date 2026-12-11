@@ -51,7 +51,7 @@ namespace STDEXEC
 
     // The type of the child's value: the single value it sends, or a tuple of its values
     template <class _Completions>
-    using __value_of_t = __value_types_t<_Completions, __as_single_value, __qq<__msingle>>;
+    using __value_of_t = __value_types_t<_Completions, __as_single_value, __q<__msingle>>;
 
     template <class _Receiver, class _Value>
     struct __state
@@ -79,8 +79,8 @@ namespace STDEXEC
 
       // The child must complete with a value in exactly one way.
       template <class _Sender, class _Receiver>
-      using __state_type = __minvoke_or_q<
-        __state_t,
+      using __state_type = __mcall_or<
+        __qi<__state_t>,
         __mexception<_WHAT_(
                        _SENDER_MUST_HAVE_EXACTLY_ONE_VALUE_COMPLETION_WITH_AT_LEAST_ONE_ARGUMENT_),
                      _WHERE_(_IN_ALGORITHM_, stopped_as_optional_t),

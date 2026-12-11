@@ -242,8 +242,8 @@ namespace nv::execution::_strm
 
       template <class Sender, class Receiver>
       static constexpr bool _multi_gpu = requires {
-        __minvoke_or_q<_sched_t, stream_scheduler, Sender, Receiver>::num_devices_;
-      } || requires(__minvoke_or_q<_sched_t, stream_scheduler, Sender, Receiver> sched) {
+        __mcall_or_q<_sched_t, stream_scheduler, Sender, Receiver>::num_devices_;
+      } || requires(__mcall_or_q<_sched_t, stream_scheduler, Sender, Receiver> sched) {
         sched.num_devices_;
       };
 

@@ -528,7 +528,7 @@ namespace experimental::execution
 
       // Make this task generally awaitable:
       constexpr auto operator co_await() && noexcept -> __task_awaiter<void>
-        requires __minvocable_q<awaiter_context_t, __promise>
+        requires __mcallable_q<awaiter_context_t, __promise>
       {
         return __task_awaiter<void>{std::exchange(__coro_, {})};
       }

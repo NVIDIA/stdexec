@@ -230,6 +230,7 @@ namespace STDEXEC
   template <class _Fn, class _Arg>
   using __mcall1 = _Fn::template __f<_Arg>;
 
+  STDEXEC_MODULE_EXPORT_META
   template <class _Fn, class _First, class _Second>
   using __mcall2 = _Fn::template __f<_First, _Second>;
 
@@ -242,6 +243,7 @@ namespace STDEXEC
   template <template <class, class> class _Fn, class _First, class _Second>
   using __mcall2_q = _Fn<_First, _Second>;
 
+  STDEXEC_MODULE_EXPORT_META
   template <class _Fn, class... _Args>
   concept __mcallable = requires { typename __mcall<_Fn, _Args...>; };
 
@@ -251,6 +253,7 @@ namespace STDEXEC
   template <class _Fn, class _First, class _Second>
   concept __mcallable2 = requires { typename __mcall2<_Fn, _First, _Second>; };
 
+  STDEXEC_MODULE_EXPORT_META
   template <template <class...> class _Fn, class... _Args>
   concept __mcallable_q = requires { typename __mcall_q<_Fn, _Args...>; };
 
@@ -259,14 +262,6 @@ namespace STDEXEC
 
   template <template <class, class> class _Fn, class _First, class _Second>
   concept __mcallable2_q = requires { typename __mcall2_q<_Fn, _First, _Second>; };
-
-  STDEXEC_MODULE_EXPORT_META
-  template <template <class...> class _Fn>
-  struct __qq
-  {
-    template <class... _Args>
-    using __f = _Fn<_Args...>;
-  };
 
   //! `__i` is the implementation of P2300's
   //! [_`indirect-meta-apply`_](https://eel.is/c++draft/exec#cmplsig-5).
@@ -293,14 +288,27 @@ namespace STDEXEC
     using __g = _Fn<_Args...>;
   };
 
-  template <template <class...> class _Fn, class... _Args>
-  using __minvoke_q = __i<__true_v<_Args...>>::template __g<_Fn, _Args...>;
+  //! "Function, indirect". Like `__mcall<_Fn, _Args...>`, but safe to use where
+  //! `_Args...` is a pack that is forwarded from an enclosing alias template and
+  //! `_Fn` may have a non-variadic `__f`. Plain `__mcall` would be rejected there
+  //! (CWG 1430).
+  STDEXEC_MODULE_EXPORT_META
+  template <class _Fn>
+  struct __fi
+  {
+    template <class... _Args>
+    using __f = __i<__true_v<_Args...>>::template __f<_Fn, _Args...>;
+  };
 
-  //! Like `__mcall`, but safe to use where `_Args...` is a pack that is
-  //! forwarded from an enclosing alias template and `_Fn` may have a non-variadic
-  //! `__f`. Plain `__mcall` would be rejected there (CWG 1430).
-  template <class _Fn, class... _Args>
-  using __minvoke = __i<__true_v<_Args...>>::template __f<_Fn, _Args...>;
+  //! "Quote, indirect". Like `__q<_Fn>`, but safe to use where `_Fn` is a
+  //! non-variadic template (see `__fi`).
+  STDEXEC_MODULE_EXPORT_META
+  template <template <class...> class _Fn>
+  struct __qi
+  {
+    template <class... _Args>
+    using __f = __i<__true_v<_Args...>>::template __g<_Fn, _Args...>;
+  };
 
   STDEXEC_MODULE_EXPORT_META
   template <template <class> class _Fn>
@@ -310,6 +318,7 @@ namespace STDEXEC
     using __f = _Fn<_Ty>;
   };
 
+  STDEXEC_MODULE_EXPORT_META
   template <template <class, class> class _Fn>
   struct __q2
   {
@@ -325,7 +334,7 @@ namespace STDEXEC
   struct __q
   {
     template <class... _Args>
-    using __f = __minvoke_q<_Fn, _Args...>;
+    using __f = _Fn<_Args...>;
   };
 
   STDEXEC_MODULE_EXPORT_META
@@ -333,7 +342,7 @@ namespace STDEXEC
   struct __mbind_front_q
   {
     template <class... _Args>
-    using __f = __minvoke_q<_Fn, _Front..., _Args...>;
+    using __f = __mcall_q<_Fn, _Front..., _Args...>;
   };
 
   STDEXEC_MODULE_EXPORT_META
@@ -345,47 +354,28 @@ namespace STDEXEC
   struct __mbind_back_q
   {
     template <class... _Args>
-    using __f = __minvoke_q<_Fn, _Args..., _Back...>;
+    using __f = __mcall_q<_Fn, _Args..., _Back...>;
   };
 
   template <class _Fn, class... _Back>
   using __mbind_back = __mbind_back_q<_Fn::template __f, _Back...>;
-
-  STDEXEC_MODULE_EXPORT_META
-  template <template <class...> class _Tp, class... _Args>
-  concept __minvocable_q = requires { typename __minvoke_q<_Tp, _Args...>; };
-
-  template <class _Fn, class... _Args>
-  concept __minvocable = __minvocable_q<_Fn::template __f, _Args...>;
-
-  namespace __detail
-  {
-    template <class _Fn, class... _Args>
-    struct __minvoke_force_
-    {
-      using __t = __minvoke<_Fn, _Args...>;
-    };
-  }  // namespace __detail
-
-  template <class _Fn, class... _Args>
-  using __minvoke_force = __t<__detail::__minvoke_force_<_Fn, _Args...>>;
 
   template <class _Fn, class... _Args>
   struct __mdefer
   {};
 
   template <class _Fn, class... _Args>
-    requires __minvocable<_Fn, _Args...>
+    requires __mcallable<_Fn, _Args...>
   struct __mdefer<_Fn, _Args...>
   {
-    using __t = __minvoke<_Fn, _Args...>;
+    using __t = __mcall<_Fn, _Args...>;
   };
 
   template <class _Fn, class... _Args>
   using __mmemoize = __t<__mdefer<_Fn, _Args...>>;
 
   template <template <class...> class _Fn, class... _Args>
-  using __mmemoize_q = __mmemoize<__q<_Fn>, _Args...>;
+  using __mmemoize_q = __mmemoize<__qi<_Fn>, _Args...>;
 
 #  if STDEXEC_GCC() || (STDEXEC_CLANG() && STDEXEC_CLANG_VERSION < 1800)
   // GCC and Clang < 18 cannot mangle builtins. __mmangle_t introduces an
@@ -412,27 +402,24 @@ namespace STDEXEC
       template <class _Then, class _Else>
       using __f = _Else;
     };
-
-    template <class _Pred, class _Then, class _Else>
-    using __if_t = __if_<bool(_Pred::value)>::template __f<_Then, _Else>;
   }  // namespace __detail
 
   //! Metafunction selects `_Then` if the bool template is `true`, otherwise the
   //! second. This is similar to `std::conditional_t<Pred, Then, Else>` but
   //! instantiates fewer templates.
   template <class _Pred, class _Then, class _Else>
-  using __if = __detail::__if_t<_Pred, _Then, _Else>;
+  using __if = __detail::__if_<bool(_Pred::value)>::template __f<_Then, _Else>;
 
   STDEXEC_MODULE_EXPORT_META
   template <bool _Pred, class _Then, class _Else>
   using __if_c = __mcall<__detail::__if_<_Pred>, _Then, _Else>;
 
   template <class _Pred, class _Then, class _Else, class... _Args>
-  using __minvoke_if = __mcall<__if<_Pred, _Then, _Else>, _Args...>;
+  using __mcall_if = __mcall<__if<_Pred, _Then, _Else>, _Args...>;
 
   STDEXEC_MODULE_EXPORT_META
   template <bool _Pred, class _Then, class _Else, class... _Args>
-  using __minvoke_if_c = __mcall<__if_c<_Pred, _Then, _Else>, _Args...>;
+  using __mcall_if_c = __mcall<__if_c<_Pred, _Then, _Else>, _Args...>;
 
   STDEXEC_MODULE_EXPORT_META
   template <class _Tp>
@@ -443,17 +430,17 @@ namespace STDEXEC
   };
 
   template <template <class...> class _Try, class _Catch>
-  struct __mtry_catch_q
+  struct __mupon_error_q
   {
     template <class... _Args>
-    using __f = __mcall<__if_c<__minvocable_q<_Try, _Args...>, __q<_Try>, _Catch>, _Args...>;
+    using __f = __mcall<__if_c<__mcallable_q<_Try, _Args...>, __qi<_Try>, _Catch>, _Args...>;
   };
 
   template <class _Try, class _Catch>
-  struct __mtry_catch
+  struct __mupon_error
   {
     template <class... _Args>
-    using __f = __minvoke_if_c<__minvocable<_Try, _Args...>, _Try, _Catch, _Args...>;
+    using __f = __mcall_if_c<__mcallable<_Try, _Args...>, _Try, _Catch, _Args...>;
   };
 
   //! @brief Adds error propagation to a metafunction.
@@ -468,32 +455,33 @@ namespace STDEXEC
   struct __mtry
   {
     template <class... _Args>
-    using __f = __minvoke_if_c<__merror<__mfind_error<_Args...>>,
-                               __mconst<__mfind_error<_Args...>>,
-                               _Fn,
-                               _Args...>;
+    using __f = __mcall_if_c<__merror<__mfind_error<_Args...>>,
+                             __mconst<__mfind_error<_Args...>>,
+                             _Fn,
+                             _Args...>;
   };
 
   STDEXEC_MODULE_EXPORT_META
   template <class _Fn, class _Default>
-  using __mwith_default = __mtry_catch<_Fn, __mconst<_Default>>;
+  using __mwith_default = __mupon_error<_Fn, __mconst<_Default>>;
 
   STDEXEC_MODULE_EXPORT_META
   template <template <class...> class _Fn, class _Default>
-  using __mwith_default_q = __mtry_catch_q<_Fn, __mconst<_Default>>;
+  using __mwith_default_q = __mupon_error_q<_Fn, __mconst<_Default>>;
 
+  STDEXEC_MODULE_EXPORT_META
   template <class _Fn, class _Default, class... _Args>
-  using __minvoke_or = __mcall<__mwith_default<_Fn, _Default>, _Args...>;
+  using __mcall_or = __mcall<__mwith_default<_Fn, _Default>, _Args...>;
 
   template <template <class...> class _Fn, class _Default, class... _Args>
-  using __minvoke_or_q = __mcall<__mwith_default_q<_Fn, _Default>, _Args...>;
+  using __mcall_or_q = __mcall<__mwith_default_q<_Fn, _Default>, _Args...>;
 
   STDEXEC_MODULE_EXPORT_META
   template <class _Fn, class _Continuation = __q<__mlist>>
   struct __mtransform
   {
     template <class... _Args>
-    using __f = __minvoke<_Continuation, __mcall1<_Fn, _Args>...>;
+    using __f = __mcall<_Continuation, __mcall1<_Fn, _Args>...>;
   };
 
 #  define _M0(_Iy, _Ty) , class _Ty ## _Iy
@@ -585,21 +573,21 @@ namespace STDEXEC
   struct __mfor<_Ap<_As...>>
   {
     template <class _Fn>
-    using __f = __minvoke<_Fn, _As...>;
+    using __f = __mcall<_Fn, _As...>;
   };
 
   template <class... _As>
   struct __mfor<__mlist_ptr<_As...>>
   {
     template <class _Fn>
-    using __f = __minvoke<_Fn, _As...>;
+    using __f = __mcall<_Fn, _As...>;
   };
 
   template <class _Ret, class... _As>
   struct __mfor<_Ret(_As...)>
   {
     template <class _Fn>
-    using __f = __minvoke<_Fn, _Ret, _As...>;
+    using __f = __mcall<_Fn, _Ret, _As...>;
   };
 
   template <std::size_t... _Ns>
@@ -630,10 +618,10 @@ namespace STDEXEC
     using __f = __mapply<_Fn, _List>;
   };
 
-  template <std::size_t _Ny, class _Ty, class _Continuation = __qq<__mlist>>
+  template <std::size_t _Ny, class _Ty, class _Continuation = __q<__mlist>>
   using __mfill_c = __mapply<__mtransform<__mconst<_Ty>, _Continuation>, __make_indices<_Ny>>;
 
-  template <class _Ny, class _Ty, class _Continuation = __qq<__mlist>>
+  template <class _Ny, class _Ty, class _Continuation = __q<__mlist>>
   using __mfill = __mfill_c<_Ny::value, _Ty, _Continuation>;
 
   template <bool _Empty>
@@ -673,7 +661,7 @@ namespace STDEXEC
       -> __mconcat_result_t<__mlist<_Ts..., _As..., _Bs..., _Cs..., _Ds...>, _Tail...>;
   };
 
-  template <class _Continuation = __qq<__mlist>>
+  template <class _Continuation = __q<__mlist>>
   struct __mconcat
   {
     template <class... _Args>
@@ -715,13 +703,6 @@ namespace STDEXEC
     using __f = __mbool<(__same_as<_Tp, _Args> || ...)>;
   };
 
-  template <class _Continuation = __q<__mlist>>
-  struct __mpush_back
-  {
-    template <class _List, class _Item>
-    using __f = __mapply<__mbind_back<_Continuation, _Item>, _List>;
-  };
-
   STDEXEC_MODULE_EXPORT_META
   template <class...>
   struct __mcompose
@@ -735,14 +716,14 @@ namespace STDEXEC
   struct __mcompose<_Second, _First>
   {
     template <class... _Args>
-    using __f = __minvoke<_Second, __minvoke<_First, _Args...>>;
+    using __f = __mcall1<_Second, __mcall<_First, _Args...>>;
   };
 
   template <class _Last, class _Penultimate, class... _Rest>
   struct __mcompose<_Last, _Penultimate, _Rest...>
   {
     template <class... _Args>
-    using __f = __minvoke<_Last, __minvoke<__mcompose<_Penultimate, _Rest...>, _Args...>>;
+    using __f = __mcall1<_Last, __mcall<__mcompose<_Penultimate, _Rest...>, _Args...>>;
   };
 
   template <template <class...> class _Second, template <class...> class _First>
@@ -783,35 +764,48 @@ namespace STDEXEC
     using __f = _Return(_Args...);
   };
 
-#  if !STDEXEC_NO_STDCPP_PACK_INDEXING()
+#  if (STDEXEC_GCC() || STDEXEC_NVCC())                                                            \
+    && (!STDEXEC_NO_STDCPP_PACK_INDEXING() || STDEXEC_HAS_BUILTIN(__type_pack_element))
 
-  template <bool>
+  // GCC cannot mangle a pack-index type or __type_pack_element in a function
+  // signature ("use of built-in trait in function signature" / "sorry,
+  // unimplemented: mangling type pack index"), and when cudafe++ regenerates
+  // host code it expands alias templates, which exposes them to the host
+  // compiler in the same way. Hide them behind a class template.
+  template <std::size_t _Np, class... _Ts>
   struct __m_at_
   {
-    template <class _Np, class... _Ts>
-    using __f = _Ts...[_Np::value];
+#    if !STDEXEC_NO_STDCPP_PACK_INDEXING()
+    using __t = _Ts...[_Np];
+#    else
+    using __t = __type_pack_element<_Np, _Ts...>;
+#    endif
   };
 
+  template <std::size_t _Np, class... _Ts>
+  using __m_at_c = __m_at_<_Np, _Ts...>::__t;
+
   template <class _Np, class... _Ts>
-  using __m_at = __minvoke<__m_at_<_Np::value == ~0ul>, _Np, _Ts...>;
+  using __m_at = __m_at_c<_Np::value, _Ts...>;
+
+#  elif !STDEXEC_NO_STDCPP_PACK_INDEXING()
+
+  template <class _Np, class... _Ts>
+  using __m_at = _Ts...[_Np::value];
 
   template <std::size_t _Np, class... _Ts>
-  using __m_at_c = __minvoke<__m_at_<_Np == ~0ul>, __msize_t<_Np>, _Ts...>;
+  using __m_at_c = _Ts...[_Np];
 
 #  elif STDEXEC_HAS_BUILTIN(__type_pack_element)
-  template <bool>
-  struct __m_at_
-  {
-    template <class _Np, class... _Ts>
-    using __f = __type_pack_element<_Np::value, _Ts...>;
-  };
 
   template <class _Np, class... _Ts>
-  using __m_at = __minvoke<__m_at_<_Np::value == ~0ul>, _Np, _Ts...>;
+  using __m_at = __type_pack_element<_Np::value, _Ts...>;
 
   template <std::size_t _Np, class... _Ts>
-  using __m_at_c = __minvoke<__m_at_<_Np == ~0ul>, __msize_t<_Np>, _Ts...>;
+  using __m_at_c = __type_pack_element<_Np, _Ts...>;
+
 #  else
+
   template <std::size_t>
   using __void_ptr = void *;
 
@@ -831,10 +825,11 @@ namespace STDEXEC
   };
 
   template <std::size_t _Np, class... _Ts>
-  using __m_at_c = __minvoke<__m_at_<__make_indices<_Np>>, _Ts...>;
+  using __m_at_c = __mcall<__m_at_<__make_indices<_Np>>, _Ts...>;
 
   template <class _Np, class... _Ts>
   using __m_at = __m_at_c<_Np::value, _Ts...>;
+
 #  endif
 
   STDEXEC_MODULE_EXPORT_META
@@ -856,24 +851,6 @@ namespace STDEXEC
     using __f = __mfront<_As..., _Default>;
   };
 
-  template <class _List1, class _List2>
-  struct __mzip_with2_ : __mzip_with2_<__mapply_q<__mlist, _List1>, __mapply_q<__mlist, _List2>>
-  {};
-
-  template <template <class...> class _Cp, class... _Cs, template <class...> class _Dp, class... _Ds>
-  struct __mzip_with2_<_Cp<_Cs...>, _Dp<_Ds...>>
-  {
-    template <class _Fn, class _Continuation>
-    using __f = __minvoke<_Continuation, __mcall2<_Fn, _Cs, _Ds>...>;
-  };
-
-  template <class _Fn, class _Continuation = __q<__mlist>>
-  struct __mzip_with2
-  {
-    template <class _Cp, class _Dp>
-    using __f = __mcall<__mzip_with2_<_Cp, _Dp>, _Fn, _Continuation>;
-  };
-
   template <class _Ty, class _Uy>
   using __msame_as = __mbool<STDEXEC_IS_SAME(_Ty, _Uy)>;
 
@@ -885,10 +862,10 @@ namespace STDEXEC
   {
     template <class _Fn, class _Continuation, class _Head, class... _Tail>
     using __f =
-      __minvoke_if_c<__mcall1<_Fn, _Head>::value,
-                     __mbind_front<_Continuation, _Head>,
-                     __mbind_front<__mfind_if_<(sizeof...(_Tail) != 0)>, _Fn, _Continuation>,
-                     _Tail...>;
+      __mcall_if_c<__mcall1<_Fn, _Head>::value,
+                   __mbind_front<_Continuation, _Head>,
+                   __mbind_front<__fi<__mfind_if_<(sizeof...(_Tail) != 0)>>, _Fn, _Continuation>,
+                   _Tail...>;
   };
 
   template <>
@@ -909,7 +886,8 @@ namespace STDEXEC
   struct __mfind
   {
     template <class... _Args>
-    using __f = __mcall<__mfind_if<__mbind_front_q<__msame_as, _Needle>, _Continuation>, _Args...>;
+    using __f =
+      __mcall<__mfind_if<__mbind_front<__qi<__msame_as>, _Needle>, _Continuation>, _Args...>;
   };
 
   template <class _Needle>
@@ -923,12 +901,12 @@ namespace STDEXEC
   using __mand_t = __mbool<(_Booleans::value && ...)>;
   STDEXEC_MODULE_EXPORT_META
   template <class... _Booleans>
-  using __mand = __minvoke_q<__mand_t, _Booleans...>;
+  using __mand = __mand_t<_Booleans...>;
 
   template <class... _Booleans>
   using __mor_t = __mbool<(_Booleans::value || ...)>;
   template <class... _Booleans>
-  using __mor = __minvoke_q<__mor_t, _Booleans...>;
+  using __mor = __mor_t<_Booleans...>;
 
   template <class _Boolean>
   using __mnot_t = __mbool<!_Boolean::value>;
@@ -939,21 +917,21 @@ namespace STDEXEC
   struct __mall_of
   {
     template <class... _Args>
-    using __f = __minvoke_q<__mand, __mcall1<_Fn, _Args>...>;
+    using __f = __mand<__mcall1<_Fn, _Args>...>;
   };
 
   template <class _Fn>
   struct __mnone_of
   {
     template <class... _Args>
-    using __f = __minvoke_q<__mand, __mnot<__mcall1<_Fn, _Args>>...>;
+    using __f = __mand<__mnot<__mcall1<_Fn, _Args>>...>;
   };
 
   template <class _Fn>
   struct __many_of
   {
     template <class... _Args>
-    using __f = __minvoke_q<__mor, __mcall1<_Fn, _Args>...>;
+    using __f = __mor<__mcall1<_Fn, _Args>...>;
   };
 
   template <class _Set, class... _Ty>

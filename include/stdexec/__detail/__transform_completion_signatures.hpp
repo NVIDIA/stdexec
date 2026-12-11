@@ -226,7 +226,7 @@ namespace STDEXEC
     [[nodiscard]]
     consteval auto __apply_transform(_Fn const &__fn)
     {
-      if constexpr (__minvocable_q<__transform_expr_t, _Fn, _Args...>)
+      if constexpr (__mcallable_q<__transform_expr_t, _Fn, _Args...>)
       {
         using __completions_t = __transform_expr_t<_Fn, _Args...>;
         if constexpr (__well_formed_completions<__completions_t>)
@@ -344,7 +344,7 @@ namespace STDEXEC
     template <class... _Args>
     consteval auto operator()() const noexcept
     {
-      if constexpr ((__minvocable<_Fn, _Args> && ...))
+      if constexpr ((__mcallable<_Fn, _Args> && ...))
       {
         return completion_signatures<_SetTag(__mcall1<_Fn, _Args>...)>();
       }
@@ -358,7 +358,7 @@ namespace STDEXEC
     template <class _Arg>
     static consteval auto __check_transform()
     {
-      if constexpr (__minvocable<_Fn, _Arg>)
+      if constexpr (__mcallable<_Fn, _Arg>)
       {
         return __msuccess();
       }
@@ -551,8 +551,8 @@ namespace STDEXEC
     __if<__gather_completion_signatures_t<
            _Tag,
            __completion_signatures_of_t<_Sender, _Env...>,
-           __mbind_front<__mtry_catch_q<__nothrow_invocable_t, _Catch>, _Fun>,
-           __qq<__mand>>,
+           __mbind_front<__mupon_error_q<__nothrow_invocable_t, _Catch>, _Fun>,
+           __q<__mand>>,
          completion_signatures<>,
          __eptr_completion_t>;
 

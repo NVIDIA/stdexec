@@ -545,8 +545,8 @@ namespace STDEXEC
     struct __child_results<completion_signatures<_Sigs...>, true>
     {
       using __values_t = __mlist<__optional<__value_types_t<completion_signatures<_Sigs...>,
-                                                            __qq<__decayed_std_tuple>,
-                                                            __qq<__std_variant>>>>;
+                                                            __q<__decayed_std_tuple>,
+                                                            __q<__std_variant>>>>;
       using __errors_t = __mcall<__mconcat<>, typename __error_of_sig<_Sigs>::__t...>;
     };
 
@@ -583,14 +583,14 @@ namespace STDEXEC
       // some child cannot complete with a value (so when_all never does).
       using __values_t =
         __if_c<__all_send_values,
-               __mcall<__mconcat<__qq<__tuple>>,
+               __mcall<__mconcat<__q<__tuple>>,
                        typename __child_results<__cmplsigs_t<_Is>, __with_variant>::__values_t...>,
                __ignore>;
 
       // (when_all_with_variant can complete with an exception_ptr even when saving the values
       // cannot throw, because into_variant declares that error.)
       using __errors_t =
-        __mcall<__mconcat<__qq<__uniqued_variant>>,
+        __mcall<__mconcat<__q<__uniqued_variant>>,
                 typename __child_results<__cmplsigs_t<_Is>, __with_variant>::__errors_t...,
                 __if_c<__nothrow_decay && !__with_variant, __mlist<>, __mlist<std::exception_ptr>>>;
     };

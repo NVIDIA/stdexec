@@ -66,8 +66,8 @@ namespace STDEXEC
       __mlist<_SetSig>,
       __gather_completion_signatures_t<__signature_tag_t<_SetSig>,
                                        __completion_signatures_of_t<_Sender, _Env...>,
-                                       __mcompose<__qq<__mlist>, __qf<__signature_tag_t<_SetSig>>>,
-                                       __mconcat<__qq<__mlist>>>>;
+                                       __mcompose<__q<__mlist>, __qf<__signature_tag_t<_SetSig>>>,
+                                       __mconcat<__q<__mlist>>>>;
 
   template <class _Sender, class... _Env>
   concept __nofail_sender = __never_sends<set_error_t, _Sender, _Env...>;

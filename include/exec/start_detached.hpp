@@ -207,12 +207,11 @@ namespace experimental::execution
   struct start_detached_t
   {
     template <class _Sender, class _Env>
-    using __compl_domain_t =
-      STDEXEC::__mcall<STDEXEC::__mwith_default_q<STDEXEC::__completion_domain_of_t,
-                                                  STDEXEC::indeterminate_domain<>>,
-                       STDEXEC::set_value_t,
-                       _Sender,
-                       STDEXEC::__as_root_env_t<_Env>>;
+    using __compl_domain_t = STDEXEC::__mcall_or<STDEXEC::__qi<STDEXEC::__completion_domain_of_t>,
+                                                 STDEXEC::indeterminate_domain<>,
+                                                 STDEXEC::set_value_t,
+                                                 _Sender,
+                                                 STDEXEC::__as_root_env_t<_Env>>;
 
     //! @brief Eagerly start @c __sndr; allocate its operation state on the
     //!        heap with the default allocator.

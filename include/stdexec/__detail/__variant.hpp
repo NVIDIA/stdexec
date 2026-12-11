@@ -458,7 +458,7 @@ namespace STDEXEC
   };
 
   template <class... Ts>
-  using __uniqued_variant = __mcall<__munique<__qq<__variant>>, __decay_t<Ts>...>;
+  using __uniqued_variant = __mcall<__munique<__q<__variant>>, __decay_t<Ts>...>;
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

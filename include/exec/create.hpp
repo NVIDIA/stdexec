@@ -96,7 +96,7 @@ namespace experimental::execution
       }
 
       // (The walk does not call the function, so it does not ask what the function returns.)
-      using __result_t = __minvoke_or_q<__call_result_t, void, __fun_t, __context_t&>;
+      using __result_t = __mcall_or<__qi<__call_result_t>, void, __fun_t, __context_t&>;
       using __result_storage_t =
         __if_c<__facade::__walking_receiver<_Receiver> || __same_as<__result_t, void>,
                __void,

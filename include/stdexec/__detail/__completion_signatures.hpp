@@ -204,18 +204,18 @@ namespace STDEXEC
       {
         return __value_types_t<completion_signatures,
                                __qf<set_value_t>,
-                               __qq<STDEXEC::completion_signatures>>();
+                               __q<STDEXEC::completion_signatures>>();
       }
       else if constexpr (_Tag() == set_error)
       {
         return __error_types_t<completion_signatures,
-                               __qq<STDEXEC::completion_signatures>,
+                               __q<STDEXEC::completion_signatures>,
                                __qf<set_error_t>>();
       }
       else
       {
         return __stopped_types_t<completion_signatures,  //
-                                 __qq<STDEXEC::completion_signatures>>();
+                                 __q<STDEXEC::completion_signatures>>();
       }
     }
 

@@ -604,7 +604,7 @@ namespace STDEXEC
   template <class _Scheduler, class... _Env>
   struct __sched_env
   {
-    using __domain_t = __minvoke_or_q<__detail::__scheduler_domain_t, void, _Scheduler, _Env...>;
+    using __domain_t = __mcall_or<__qi<__detail::__scheduler_domain_t>, void, _Scheduler, _Env...>;
 
     constexpr explicit __sched_env(_Scheduler __sch, _Env const &...) noexcept
       : __sched_{std::move(__sch)}
@@ -707,8 +707,8 @@ namespace STDEXEC
    public:
     template <class _Sender, class _Env>
     using __impl_t =
-      __mcall<__mremove_if<__mbind_back_q<__never_sends_t, _Sender, __fwd_env_t<_Env const &>>,
-                           __qq<__impl>>,
+      __mcall<__mremove_if<__mbind_back<__qi<__never_sends_t>, _Sender, __fwd_env_t<_Env const &>>,
+                           __q<__impl>>,
               _SetTags...>;
 
     template <class _Sender, class _Env>

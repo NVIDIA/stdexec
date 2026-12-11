@@ -110,7 +110,7 @@ namespace experimental::execution
         // adaptor could not be applied to that item sender).
         return []<class... _Results>(_Results...)
         {
-          return STDEXEC::__mcall<STDEXEC::__mtry<STDEXEC::__munique<STDEXEC::__qq<item_types>>>,
+          return STDEXEC::__mcall<STDEXEC::__mtry<STDEXEC::__munique<STDEXEC::__q<item_types>>>,
                                   typename __item_sender_of<_Results>::__t...>();
         };
       }

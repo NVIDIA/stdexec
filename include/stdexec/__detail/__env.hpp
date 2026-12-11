@@ -421,7 +421,7 @@ namespace STDEXEC
   STDEXEC_GLOBAL_CONSTANT get_env_t get_env{};
 
   template <class _EnvProvider>
-  concept __environment_provider = __minvocable_q<__call_result_t, get_env_t, _EnvProvider const &>;
+  concept __environment_provider = __mcallable_q<__call_result_t, get_env_t, _EnvProvider const &>;
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"
