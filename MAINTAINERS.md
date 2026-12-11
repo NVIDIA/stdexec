@@ -263,6 +263,10 @@ it:
   later (as `__sequence` does), or to destroy its operation before the
   algorithm completes (`let_value` puts the child's operation in a variant,
   where the operation of the sender that the function returns replaces it).
+  If that child is the algorithm's item source, the state must subscribe it
+  instead when the sender is subscribed (`Subscribing...` is
+  `__subscribing_t`) and the child is a sequence sender, as `__sequence` does
+  with `__facade::__attach_child_fn`.
 
 An algorithm can start an operation again from that operation's own completion
 (or from the completion of another operation that it started), which is a

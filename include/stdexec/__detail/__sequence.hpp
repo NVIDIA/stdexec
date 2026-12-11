@@ -148,9 +148,17 @@ namespace STDEXEC
 
     struct __algo;
 
+    // The operation of a sender of a sequence, which is connected, or subscribed
+    // with _Subscribe (see __seq_state::__subscribes)
+    template <class _Subscribe, class _State, class _Child, class _Rcvr>
+    using __subscribed_op_t = __call_result_t<_Subscribe, _State &, _Child, _Rcvr>;
+
+    template <class _Subscribe, class _State, class _Child, class _Rcvr>
+    using __connected_op_t = connect_result_t<_Child, _Rcvr>;
+
     // The state of a sequence. If the sequence is subscribed (_Subscribing is
-    // __facade::__subscribing_t), so is its item source, the last sender, when that is a
-    // sequence sender (see __facade::__attaches_child).
+    // __facade::__subscribing_t), so is its item source, the last sender, when
+    // that is a sequence sender (see __subscribes).
     template <class _Sender, class _Receiver, class _Indices, class... _Subscribing>
     struct __seq_state;
 
@@ -168,17 +176,28 @@ namespace STDEXEC
       using __receiver_t =
         __facade::__receiver_t<__algo, __facade::__child<_Idx>, __seq_state, _Sender, _Receiver>;
 
-      // Is the _Idx-th sender the item source, attached with __attach_t? (See
-      // __facade::__attaches_child.)
+      // Is the _Idx-th sender the sequence's item source, the last sender, and
+      // a sequence sender?
       template <std::size_t _Idx>
-      static consteval auto __attaches() noexcept -> bool
+      static consteval auto __is_item_sequence() noexcept -> bool
       {
-        return __facade::__attaches_child<__algo, _Sender, _Idx>;
+        return _Idx + 1 == __nbr
+            && __sequence_sender_tagged<__facade::__nth_child_of_t<_Sender, _Idx>>;
       }
 
+      // Is the _Idx-th sender subscribed? Such an item source is, when the
+      // sequence is. The other senders are connected, and so is it otherwise.
       template <std::size_t _Idx>
-      using __attach_t =
-        __facade::__attach_child_t<__algo, _Sender, _Idx, __receiver_t<_Idx>, _Subscribing...>;
+      static consteval auto __subscribes() noexcept -> bool
+      {
+        return sizeof...(_Subscribing) != 0 && __is_item_sequence<_Idx>();
+      }
+
+      // Subscribes the _Idx-th sender as the facade does by default (__algo,
+      // which is incomplete here, does not override __subscribe). It is given
+      // the state, the sender and its receiver.
+      template <std::size_t _Idx>
+      using __subscribe_t = __facade::__attach_child_fn<__facade::__defaults, _Idx, true>;
 
       // The operation of the _Idx-th sender. (A class template rather than an alias: MSVC
       // 14.52 substitutes an alias template used in the pattern of a pack expansion over
@@ -187,26 +206,31 @@ namespace STDEXEC
       template <std::size_t _Idx>
       struct __op
       {
-        using __t = __facade::__child_op_t<__algo,
-                                           _Sender,
-                                           _Idx,
-                                           __seq_state,
-                                           __sender_t<_Idx>,
-                                           __receiver_t<_Idx>,
-                                           _Subscribing...>;
+        using __t = __minvoke_if_c<__subscribes<_Idx>(),
+                                   __q<__subscribed_op_t>,
+                                   __q<__connected_op_t>,
+                                   __subscribe_t<_Idx>,
+                                   __seq_state,
+                                   __sender_t<_Idx>,
+                                   __receiver_t<_Idx>>;
       };
 
-      // Can making the operation of the _Idx-th sender throw?
+      // Can making the operation of the _Idx-th sender throw? In a walk, where
+      // the receiver is an archetype, an item source that is a sequence sender
+      // is not asked: the archetype cannot subscribe it, and connecting a
+      // sequence sender can be ill-formed. It is assumed that it can throw.
       template <std::size_t _Idx>
       static consteval auto __nothrow_attach() noexcept -> bool
       {
-        return __facade::__nothrow_attachable_child<__algo,
-                                                    _Sender,
-                                                    _Idx,
-                                                    __seq_state,
-                                                    __sender_t<_Idx>,
-                                                    __receiver_t<_Idx>,
-                                                    _Subscribing...>;
+        if constexpr (__facade::__walking_receiver<_Receiver> && __is_item_sequence<_Idx>())
+          return false;
+        else if constexpr (__subscribes<_Idx>())
+          return __nothrow_callable<__subscribe_t<_Idx>,
+                                    __seq_state &,
+                                    __sender_t<_Idx>,
+                                    __receiver_t<_Idx>>;
+        else
+          return __nothrow_connectable<__sender_t<_Idx>, __receiver_t<_Idx>>;
       }
 
       template <std::size_t _Idx>
@@ -257,10 +281,10 @@ namespace STDEXEC
       {
         if constexpr (__nbr != 0)
         {
-          if constexpr (__attaches<0>())
+          if constexpr (__subscribes<0>())
           {
             __facade::__emplace_state_op<_Receiver>(__ops_,
-                                                    __attach_t<0>(),
+                                                    __subscribe_t<0>(),
                                                     *this,
                                                     __facade::__get_child<0>(
                                                       static_cast<_Sender &&>(__sndr)),
@@ -418,15 +442,15 @@ namespace STDEXEC
         }
         else
         {
-          // Connecting (or attaching) the next sender destroys the operation of the one that
+          // Connecting (or subscribing) the next sender destroys the operation of the one that
           // just completed.
           auto __start = [&]()
           {
-            if constexpr (_State::template __attaches<_Idx>())
+            if constexpr (_State::template __subscribes<_Idx>())
             {
-              using __attach_t = _State::template __attach_t<_Idx>;
-              auto &__op       = __state.__ops_.__emplace_from(
-                __attach_t(),
+              using __subscribe_t = _State::template __subscribe_t<_Idx>;
+              auto &__op          = __state.__ops_.__emplace_from(
+                __subscribe_t(),
                 __state,
                 static_cast<__sender_t &&>(STDEXEC::__get<_Idx - 1>(__state.__sndrs_)),
                 __receiver_t{&__state});

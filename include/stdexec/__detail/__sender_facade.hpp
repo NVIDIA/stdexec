@@ -645,9 +645,9 @@ namespace STDEXEC
 
     // When an algorithm's sender is subscribed, the facade names the
     // algorithm's state as __state_type<Sender, Receiver, __subscribing_t>. An
-    // algorithm that attaches its item source itself (see __connects_children)
-    // gives that state another type, which subscribes the item source (see
-    // __attach_child_t).
+    // algorithm that connects its item source itself (see __connects_children)
+    // gives that state another type, which subscribes the item source instead
+    // (as __sequence does).
     //
     // An operation takes the subscription as a pack, _Subscribing..., which is empty unless
     // the sender is subscribed, so that a connected operation's types are the same as if
@@ -687,25 +687,6 @@ namespace STDEXEC
     template <class _Algo, class _Sender, std::size_t _Idx, class... _Subscribing>
     concept __subscribes_child = (sizeof...(_Subscribing) != 0)
                               && __same_as<__child<_Idx>, __item_source_t<_Algo, _Sender>>;
-
-    // Is the child keyed by __child<_Idx> the item source, and a sequence sender? An algorithm
-    // that attaches its children itself (see __connects_children) attaches such a child with
-    // __attach_child_t, so that it is subscribed when the algorithm's sender is, and connects
-    // the others. (Attaching passes the algorithm's state, whose type would then be repeated
-    // in the debug information of each child's connection.)
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo, class _Sender, std::size_t _Idx>
-    concept __attaches_child = __same_as<__child<_Idx>, __item_source_t<_Algo, _Sender>>
-                            && __sequence_sender_tagged<__nth_child_of_t<_Sender, _Idx>>;
-
-    // Is the child keyed by __child<_Idx> a sequence sender that is the item source, attached
-    // in the walk (where its receiver, _Rcvr, is an archetype)? Then it is not attached: the
-    // archetype cannot subscribe it, and connecting a sequence sender can be ill-formed. The
-    // walk asks the child for its completions, not for its operation, so a placeholder stands
-    // in for the operation, and attaching it is assumed to be potentially throwing.
-    template <class _Algo, class _Sender, std::size_t _Idx, class _Rcvr>
-    concept __walks_item_source = __std::derived_from<_Rcvr, __receiver_archetype_base>
-                               && __attaches_child<_Algo, _Sender, _Idx>;
 
     struct __walk_op
     {
@@ -842,20 +823,15 @@ namespace STDEXEC
     using __lazy_state_ops_t =
       __lazy_state_ops<__walking_receiver<_Rcvr>>::template __f<_Lazy, _Walk>;
 
-    struct __walk_attach_t
-    {
-      template <class _State, class _Child, class _Rcvr>
-      STDEXEC_ATTRIBUTE(host, device)
-      constexpr auto operator()(_State &, _Child &&, _Rcvr &&) const noexcept(false) -> __walk_op
-      {
-        return {};
-      }
-    };
-
     // Connects the child keyed by __child<_Idx>, or, if _Subscribes, subscribes it. (A
     // specialization chooses, not constrained overloads: Clang 16 substitutes into a function
     // template's return type before it checks the constraints (see CWG 2369), so it would
     // compute the connecting overload's for an item source that can only be subscribed.)
+    //
+    // An algorithm that connects its children itself (see __connects_children)
+    // subscribes its item source with this when its sender is subscribed and
+    // the item source is a sequence sender, as __sequence does.
+    STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Algo, std::size_t _Idx, bool _Subscribes>
     struct __attach_child_fn
     {
@@ -879,71 +855,6 @@ namespace STDEXEC
                                                static_cast<_Child &&>(__child_sndr),
                                                static_cast<_Rcvr &&>(__rcvr)))
     };
-
-    // The function object that attaches the child keyed by __child<_Idx> of a sender of type
-    // _Sender to a receiver of type _Rcvr: it connects the child, or subscribes it (see
-    // __subscribes_child), or, in the walk, neither (see __walks_item_source). An algorithm
-    // that attaches its children itself uses it for its item source, so that the item source
-    // is subscribed when the algorithm's sender is (see __subscribing_t and
-    // __attaches_child).
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo, class _Sender, std::size_t _Idx, class _Rcvr, class... _Subscribing>
-    using __attach_child_t = __if_c<
-      __walks_item_source<_Algo, _Sender, _Idx, _Rcvr>,
-      __walk_attach_t,
-      __attach_child_fn<_Algo, _Idx, __subscribes_child<_Algo, _Sender, _Idx, _Subscribing...>>>;
-
-    template <class _Attach, class _State, class _Child, class _Rcvr>
-    using __attach_result_t =
-      decltype(_Attach()(__declval<_State &>(), __declval<_Child>(), __declval<_Rcvr>()));
-
-    template <class _Attach, class _State, class _Child, class _Rcvr>
-    using __connect_result_t = connect_result_t<_Child, _Rcvr>;
-
-    template <class _Attach, class _State, class _Child, class _Rcvr>
-    concept __nothrow_attachable = requires(_State &__state, _Child &&__child, _Rcvr &&__rcvr) {
-      {
-        _Attach()(__state, static_cast<_Child &&>(__child), static_cast<_Rcvr &&>(__rcvr))
-      } noexcept;
-    };
-
-    // The operation of the child keyed by __child<_Idx>, a sender of type _Child, that an
-    // algorithm with a state of type _State attaches itself to a receiver of type _Rcvr:
-    // attached with __attach_child_t or connected (see __attaches_child)
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo,
-              class _Sender,
-              std::size_t _Idx,
-              class _State,
-              class _Child,
-              class _Rcvr,
-              class... _Subscribing>
-    using __child_op_t =
-      __minvoke_if_c<__attaches_child<_Algo, _Sender, _Idx>,
-                     __q<__attach_result_t>,
-                     __q<__connect_result_t>,
-                     __attach_child_t<_Algo, _Sender, _Idx, _Rcvr, _Subscribing...>,
-                     _State,
-                     _Child,
-                     _Rcvr>;
-
-    // Can making that operation throw? (A disjunction, so that a sequence sender is not asked
-    // whether it can be connected.)
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo,
-              class _Sender,
-              std::size_t _Idx,
-              class _State,
-              class _Child,
-              class _Rcvr,
-              class... _Subscribing>
-    concept __nothrow_attachable_child =
-      (__attaches_child<_Algo, _Sender, _Idx>
-       && __nothrow_attachable<__attach_child_t<_Algo, _Sender, _Idx, _Rcvr, _Subscribing...>,
-                               _State,
-                               _Child,
-                               _Rcvr>)
-      || (!__attaches_child<_Algo, _Sender, _Idx> && __nothrow_connectable<_Child, _Rcvr>);
 
     template <class _Algo, class _Sender, class _Receiver, class _Indices, class... _Subscribing>
     struct __children_ops;
