@@ -217,22 +217,22 @@ namespace STDEXEC
     using __environment_t = _TaskEnv::template env_type<_ParentEnv>;
 
     template <class _TaskEnv>
-    using __allocator_type = __minvoke_or_q<__allocator_t, std::allocator<std::byte>, _TaskEnv>;
+    using __allocator_type = __mcall_or<__qi<__allocator_t>, std::allocator<std::byte>, _TaskEnv>;
 
     template <class _TaskEnv>
-    using __start_scheduler_type = __minvoke_or_q<__start_scheduler_t, task_scheduler, _TaskEnv>;
+    using __start_scheduler_type = __mcall_or<__qi<__start_scheduler_t>, task_scheduler, _TaskEnv>;
 
     template <class _TaskEnv>
-    using __stop_source_type = __minvoke_or_q<__stop_source_t, inplace_stop_source, _TaskEnv>;
+    using __stop_source_type = __mcall_or<__qi<__stop_source_t>, inplace_stop_source, _TaskEnv>;
 
     template <class _TaskEnv>
     using __stop_token_type = __stop_source_token_t<__stop_source_type<_TaskEnv>>;
 
     template <class _TaskEnv>
-    using __error_types = __minvoke_or_q<__error_t, __eptr_completion_t, _TaskEnv>;
+    using __error_types = __mcall_or<__qi<__error_t>, __eptr_completion_t, _TaskEnv>;
 
     template <class _TaskEnv, class _ParentEnv>
-    using __environment_type = __minvoke_or_q<__environment_t, env<>, _TaskEnv, _ParentEnv>;
+    using __environment_type = __mcall_or<__qi<__environment_t>, env<>, _TaskEnv, _ParentEnv>;
 
     template <class _Promise>
     concept __stoppable_promise = requires(_Promise& __promise) {
@@ -250,18 +250,34 @@ namespace STDEXEC
     concept __has_compatible_allocator = __has_allocator_compatible_with<_ParentEnv, _Alloc>
                                       || std::default_initializable<_Alloc>;
 
-    template <class _ParentEnv, class _Scheduler, class... _Alloc>
-    concept __has_scheduler_compatible_with = requires(_ParentEnv const & __parent_env,
-                                                       _Alloc const &... __alloc) {
-      _Scheduler(STDEXEC::get_start_scheduler(__parent_env), __alloc...);
+    template <class _Scheduler, class _ParentEnv>
+    concept __same_start_scheduler = requires(_ParentEnv const & __parent_env) {
+      { STDEXEC::get_start_scheduler(__parent_env) } -> __decays_to<_Scheduler>;
+    };
+
+    template <class _Scheduler, class _ParentEnv>
+    concept __sched_constructible_from_sched_and_alloc = requires(_ParentEnv const & __parent_env) {
+      _Scheduler(STDEXEC::get_start_scheduler(__parent_env),
+                 STDEXEC::get_scheduler_allocator(__parent_env));
+    };
+
+    template <class _Scheduler, class _ParentEnv>
+    concept __sched_constructible_from_sched = requires(_ParentEnv const & __parent_env) {
+      _Scheduler(STDEXEC::get_start_scheduler(__parent_env));
+    };
+
+    template <class _Scheduler, class _ParentEnv>
+    concept __sched_constructible_from_alloc = requires(_ParentEnv const & __parent_env) {
+      _Scheduler(STDEXEC::get_scheduler_allocator(__parent_env));
     };
 
     STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _ParentEnv, class _Scheduler, class _Alloc>
+    template <class _ParentEnv, class _Scheduler>
     concept __has_compatible_scheduler =
-      __has_scheduler_compatible_with<_ParentEnv, _Scheduler, _Alloc>
-      || __has_scheduler_compatible_with<_ParentEnv, _Scheduler>
-      || __std::constructible_from<_Scheduler, _Alloc const &>
+      __same_start_scheduler<_Scheduler, _ParentEnv>
+      || __sched_constructible_from_sched_and_alloc<_Scheduler, _ParentEnv>
+      || __sched_constructible_from_sched<_Scheduler, _ParentEnv>
+      || __sched_constructible_from_alloc<_Scheduler, _ParentEnv>
       || __std::default_initializable<_Scheduler>;
 
     template <class _StopSource, class _StopToken>
@@ -342,37 +358,36 @@ namespace STDEXEC
 
     template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_sched(_Env const & __env, __allocator_type<_TaskEnv> const & __alloc) noexcept  //
+    auto __mk_sched(_Env const & __env) noexcept  //
       -> __start_scheduler_type<_TaskEnv>
     {
-      using __allocator_t       = __allocator_type<_TaskEnv>;
       using __start_scheduler_t = __start_scheduler_type<_TaskEnv>;
 
-      // NOT TO SPEC: try constructing the scheduler with a scheduler and an
-      // allocator if possible. See https://wg21.link/P4453 for details.
-      if constexpr (__task::__has_scheduler_compatible_with<_Env,
-                                                            __start_scheduler_t,
-                                                            __allocator_t>)
+      if constexpr (__task::__same_start_scheduler<__start_scheduler_t, _Env>)
       {
-        return __start_scheduler_t(get_start_scheduler(__env), __alloc);
+        return STDEXEC::get_start_scheduler(__env);
       }
-      else if constexpr (__task::__has_scheduler_compatible_with<_Env, __start_scheduler_t>)
+      else if constexpr (__task::__sched_constructible_from_sched_and_alloc<__start_scheduler_t,
+                                                                            _Env>)
       {
-        return __start_scheduler_t(get_start_scheduler(__env));
+        return __start_scheduler_t(STDEXEC::get_start_scheduler(__env),
+                                   STDEXEC::get_scheduler_allocator(__env));
       }
-      // NOT TO SPEC: try constructing the scheduler with an allocator if
-      // possible. See https://wg21.link/P4453 for details.
-      else if constexpr (__std::constructible_from<__start_scheduler_t, __allocator_t const &>)
+      else if constexpr (__task::__sched_constructible_from_sched<__start_scheduler_t, _Env>)
       {
-        return __start_scheduler_t(__alloc);
+        return __start_scheduler_t(STDEXEC::get_start_scheduler(__env));
+      }
+      else if constexpr (__task::__sched_constructible_from_alloc<__start_scheduler_t, _Env>)
+      {
+        return __start_scheduler_t(STDEXEC::get_scheduler_allocator(__env));
       }
       else if constexpr (__std::default_initializable<__start_scheduler_t>)
       {
-        return __start_scheduler_t{};
+        return __start_scheduler_t();
       }
       else
       {
-        static_assert(__task::__has_compatible_scheduler<_Env, __start_scheduler_t, __allocator_t>,
+        static_assert(__task::__has_compatible_scheduler<_Env, __start_scheduler_t>,
                       "Unable to construct the task's start scheduler. No suitable constructor "
                       "found.");
         __std::unreachable();
@@ -461,9 +476,7 @@ namespace STDEXEC
           _WITH_ALLOCATOR_(allocator_type),
           _WITH_ENVIRONMENT_(_Env)>();
       }
-      else if constexpr (!__task::__has_compatible_scheduler<_Env,
-                                                             start_scheduler_type,
-                                                             allocator_type>)
+      else if constexpr (!__task::__has_compatible_scheduler<_Env, start_scheduler_type>)
       {
         return __throw_compile_time_error<
           _WHAT_(_THE_CURRENT_ENVIRONMENT_IS_INCOMPATIBLE_WITH_THE_TASK_ENVIRONMENT_),
@@ -492,11 +505,10 @@ namespace STDEXEC
       static_assert(__task::__has_compatible_allocator<env_of_t<_ParentPromise&>, allocator_type>,
                     "Cannot await task from this coroutine: the allocator in the parent "
                     "coroutine's environment is incompatible with the task's allocator.");
-      static_assert(__task::__has_compatible_scheduler<env_of_t<_ParentPromise&>,
-                                                       start_scheduler_type,
-                                                       allocator_type>,
-                    "Cannot await task from this coroutine: the start scheduler in the parent "
-                    "coroutine's environment is incompatible with the task's scheduler.");
+      static_assert(
+        __task::__has_compatible_scheduler<env_of_t<_ParentPromise&>, start_scheduler_type>,
+        "Cannot await task from this coroutine: the start scheduler in the parent "
+        "coroutine's environment is incompatible with the task's scheduler.");
       return __awaiter<_ParentPromise>(static_cast<task&&>(*this), __parent);
     }
 
@@ -516,9 +528,7 @@ namespace STDEXEC
       static_assert(__task::__has_compatible_allocator<env_of_t<_Receiver>, allocator_type>,
                     "Cannot connect task to receiver: the allocator in the receiver's environment "
                     "is incompatible with the task's allocator.");
-      static_assert(__task::__has_compatible_scheduler<env_of_t<_Receiver>,
-                                                       start_scheduler_type,
-                                                       allocator_type>,
+      static_assert(__task::__has_compatible_scheduler<env_of_t<_Receiver>, start_scheduler_type>,
                     "Cannot connect task to receiver: the start scheduler in the receiver's "
                     "environment is incompatible with the task's scheduler.");
       return __opstate<_Receiver>(static_cast<task&&>(*this), static_cast<_Receiver&&>(__rcvr));
@@ -545,7 +555,7 @@ namespace STDEXEC
                                         _ParentEnv const & __parent_env,
                                         _OwnEnv const &    __own_env) noexcept
         : allocator_type(__task::__mk_alloc<_TaskEnv>(__parent_env))
-        , __sch_(__task::__mk_sched<_TaskEnv>(__parent_env, __get_allocator()))
+        , __sch_(__task::__mk_sched<_TaskEnv>(__parent_env))
         , __env_(__task::__mk_env<_TaskEnv>(__parent_env, __own_env))
         , __task_(static_cast<task&&>(__task))
       {
@@ -859,7 +869,7 @@ namespace STDEXEC
     template <class _Error>
     static consteval bool __nothrow_error_conversion()
     {
-      using __is_convertible_error = __mbind_front_q<__mconvertible_to, _Error>;
+      using __is_convertible_error = __mbind_front<__qi<__mconvertible_to>, _Error>;
       constexpr auto __count =
         __mapply<__mcount_if<__is_convertible_error>, __error_variant_t>::value;
       if constexpr (__count == 1)
@@ -877,7 +887,7 @@ namespace STDEXEC
     template <class _Error>
     constexpr void __set_error(_Error&& __error) noexcept(__nothrow_error_conversion<_Error>())
     {
-      using __is_convertible_error = __mbind_front_q<__mconvertible_to, _Error>;
+      using __is_convertible_error = __mbind_front<__qi<__mconvertible_to>, _Error>;
       constexpr auto __count =
         __mapply<__mcount_if<__is_convertible_error>, __error_variant_t>::value;
       static_assert(__count == 1,

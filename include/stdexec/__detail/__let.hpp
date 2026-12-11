@@ -29,7 +29,6 @@ import stdexec;
 #  include "__diagnostics.hpp"
 #  include "__env.hpp"
 #  include "__meta.hpp"
-#  include "__schedulers.hpp"
 #  include "__sender_adaptor_closure.hpp"
 #  include "__sender_facade.hpp"
 #  include "__sender_introspection.hpp"
@@ -58,11 +57,10 @@ namespace STDEXEC
     template <class _SetTag>
     struct __let_t;
 
-    template <class _SetTag, class _Sender, class _Env>
-    using __env2_t = __secondary_env_t<_Sender, _Env, _SetTag>;
-
-    template <class _SetTag, class _Sender, class _Env>
-    using __result_env_t = __join_env_t<__env2_t<_SetTag, _Sender, _Env>, _Env>;
+    // Makes the secondary environment of the sender that the function returns,
+    // which starts when the child completes with _SetTag
+    template <class _SetTag>
+    using __mk_env2_t = __facade::__mk_env2_t<_SetTag>;
 
     template <class _LetTag, class _Fun, class _Sender>
     struct __let_sender : __facade::__sender<_LetTag, _Fun, _Sender>
@@ -152,7 +150,8 @@ namespace STDEXEC
       using __algo_t    = __algo<_LetTag, __set_tag_t>;
       using __fn_t      = __decay_t<__data_of<_Sender>>;
       using __env_t     = env_of_t<_Receiver>;
-      using __env2_t    = __secondary_env_t<__child_of<_Sender>, __decay_t<__env_t>, __set_tag_t>;
+      using __env2_t =
+        __call_result_t<__mk_env2_t<__set_tag_t>, __cref_t<__child_of<_Sender>>, __cref_t<__env_t>>;
 
       // The results of the child's __set_tag_t completions, decayed
       using __args_lists_t = __args_lists<
@@ -184,7 +183,7 @@ namespace STDEXEC
       template <class... _Ts>
       struct __result_op_for<__mlist<_Ts...>>
       {
-        using __t = __result_op_of<__minvoke_or_q<__invoke_result_t, void, __fn_t, _Ts&...>,
+        using __t = __result_op_of<__mcall_or<__qi<__invoke_result_t>, void, __fn_t, _Ts&...>,
                                    __receiver2_t<_Ts...>,
                                    _Ts...>::__t;
       };
@@ -233,8 +232,8 @@ namespace STDEXEC
         , __fn_(
             STDEXEC::__allocator_aware_forward(__facade::__get_data(static_cast<_Sender&&>(__sndr)),
                                                __rcvr_))
-        , __env2_(__mk_secondary_env_t<__set_tag_t>()(__facade::__get_child<0>(__sndr),
-                                                      STDEXEC::get_env(__rcvr_)))
+        , __env2_(
+            __mk_env2_t<__set_tag_t>()(__facade::__get_child<0>(__sndr), STDEXEC::get_env(__rcvr_)))
       {
         __facade::__emplace_state_op<_Receiver>(__ops_,
                                                 STDEXEC::connect,
@@ -276,24 +275,27 @@ namespace STDEXEC
       using __dispatch_source =
         __facade::__via<__facade::__child<0>, _SetTag, __facade::__from_start>;
 
-      // The sender that the function returns sees where the child completed.
+      // The sender that the function returns starts where the child completed,
+      // which its environment says (see __facade::__mk_env2_t).
+      //
+      // NOT TO SPEC: the specification does not hide the receiver's start
+      // scheduler and domain from that sender when the child does not complete
+      // where it starts.
       template <class... _Ts, class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(__result_op<_Ts...>,
                                       _Sender const & __sndr,
                                       _Env&&          __env) noexcept
       {
-        return __env::__join(__mk_secondary_env_t<_SetTag>()(__facade::__get_child<0>(__sndr),
-                                                             __env),
-                             static_cast<_Env&&>(__env));
+        return __mk_env2_t<_SetTag>()(__facade::__get_child<0>(__sndr), __env)
+          .__join(static_cast<_Env&&>(__env));
       }
 
       template <class... _Ts, class _State>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __get_env(__result_op<_Ts...>, _State const & __state) noexcept
       {
-        using __env2_t = __decay_t<decltype(__state.__env2_)>;
-        return __env::__join(__env2_t(__state.__env2_), STDEXEC::get_env(__state.__rcvr_));
+        return __state.__env2_.__join(STDEXEC::get_env(__state.__rcvr_));
       }
 
       using __facade::__defaults::__env_for;
@@ -314,16 +316,6 @@ namespace STDEXEC
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver>
       using __state_type = __state<_LetTag, _Sender, _Receiver>;
-
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__state<_LetTag, _Sender, _Receiver>::__nothrow_v)
-          -> __state<_LetTag, _Sender, _Receiver>
-      {
-        return __state<_LetTag, _Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                                    static_cast<_Receiver&&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(always_inline, host, device)

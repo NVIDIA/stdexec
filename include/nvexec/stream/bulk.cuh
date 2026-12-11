@@ -82,12 +82,19 @@ namespace nv::execution::_strm
     template <class Data, class Receiver>
     struct multi_gpu_state : adaptor_state<Data, Receiver>
     {
-      template <class CvData>
-      explicit multi_gpu_state(CvData&& data, Receiver rcvr, context ctx, int num_devices)
-        : adaptor_state<Data, Receiver>(static_cast<CvData&&>(data),
+      template <class Sender>
+      explicit multi_gpu_state(Sender&& sndr, Receiver&& rcvr)
+        : multi_gpu_state(static_cast<Sender&&>(sndr),
+                          static_cast<Receiver&&>(rcvr),
+                          _strm::child_scheduler_of(sndr, rcvr))
+      {}
+
+      template <class Sender, class Scheduler>
+      explicit multi_gpu_state(Sender&& sndr, Receiver&& rcvr, Scheduler sched)
+        : adaptor_state<Data, Receiver>(static_cast<Sender&&>(sndr),
                                         static_cast<Receiver&&>(rcvr),
-                                        ctx)
-        , num_devices_(num_devices)
+                                        sched.ctx_)
+        , num_devices_(sched.num_devices_)
         , streams_(new cudaStream_t[num_devices_])
         , ready_to_complete_(new cudaEvent_t[num_devices_])
       {
@@ -235,8 +242,8 @@ namespace nv::execution::_strm
 
       template <class Sender, class Receiver>
       static constexpr bool _multi_gpu = requires {
-        __minvoke_or_q<_sched_t, stream_scheduler, Sender, Receiver>::num_devices_;
-      } || requires(__minvoke_or_q<_sched_t, stream_scheduler, Sender, Receiver> sched) {
+        __mcall_or_q<_sched_t, stream_scheduler, Sender, Receiver>::num_devices_;
+      } || requires(__mcall_or_q<_sched_t, stream_scheduler, Sender, Receiver> sched) {
         sched.num_devices_;
       };
 
@@ -247,30 +254,7 @@ namespace nv::execution::_strm
                adaptor_state<__decay_t<STDEXEC::__facade::__data_of_t<Sender>>, Receiver>>;
 
       template <class Sender, class Receiver>
-      static auto __get_state(Sender&& sndr, Receiver rcvr) -> _state_t<Sender, Receiver>
-      {
-        auto sched = STDEXEC::__facade::__query_nested_attrs_of<algo>(
-          STDEXEC::get_completion_scheduler<set_value_t>,
-          STDEXEC::__facade::__child<0>(),
-          sndr,
-          STDEXEC::get_env(rcvr));
-        context ctx = sched.ctx_;
-        if constexpr (_multi_gpu<Sender, Receiver>)
-        {
-          return _state_t<Sender, Receiver>(STDEXEC::__facade::__get_data(
-                                              static_cast<Sender&&>(sndr)),
-                                            static_cast<Receiver&&>(rcvr),
-                                            ctx,
-                                            sched.num_devices_);
-        }
-        else
-        {
-          return _state_t<Sender, Receiver>(STDEXEC::__facade::__get_data(
-                                              static_cast<Sender&&>(sndr)),
-                                            static_cast<Receiver&&>(rcvr),
-                                            ctx);
-        }
-      }
+      using __state_type = _state_t<Sender, Receiver>;
 
       template <class State, class... Args>
       static auto

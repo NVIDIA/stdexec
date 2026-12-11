@@ -237,25 +237,8 @@ namespace STDEXEC
     // lowered to bulk_chunked by its tag's transform_sender, so that customizations of
     // bulk_chunked apply to it. It calls the function once per index.)
     template <class _AlgoTag>
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
-      // The child sees the forwarded environment of the receiver
-      template <class _Sender, class _Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __env_for(__facade::__child<0>, _Sender const &, _Env&& __env) noexcept
-        -> __fwd_env_t<_Env>
-      {
-        return __fwd_env(static_cast<_Env&&>(__env));
-      }
-
-      template <class _State>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __get_env(__facade::__child<0>, _State const & __state) noexcept
-        -> decltype(auto)
-      {
-        return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
-      }
-
       // The child completed with values: call the function, and then send them.
       template <class _State, class... _Args>
       STDEXEC_ATTRIBUTE(host, device)

@@ -1091,8 +1091,8 @@ namespace experimental::execution::__win32
   {
     using variant_t = STDEXEC::__value_types_of_t<CvSender,
                                                   STDEXEC::env_of_t<Rcvr>,
-                                                  STDEXEC::__qq<STDEXEC::__decayed_tuple>,
-                                                  STDEXEC::__qq<STDEXEC::__variant>>;
+                                                  STDEXEC::__q<STDEXEC::__decayed_tuple>,
+                                                  STDEXEC::__q<STDEXEC::__variant>>;
 
     explicit bulk_shared_state(windows_thread_pool &pool, Rcvr rcvr, Shape shape, Fun fun)
       : rcvr_(static_cast<Rcvr &&>(rcvr))

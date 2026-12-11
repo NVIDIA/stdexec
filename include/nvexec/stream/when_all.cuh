@@ -148,11 +148,11 @@ namespace nv::execution::_strm
       // A tuple of the children's value tuples, if each child can complete with values
       using values_t =
         __if_c<all_send_values,
-               __mcall<__mconcat<__qq<__tuple>>, typename child_results<sigs_t<Is>>::values_t...>,
+               __mcall<__mconcat<__q<__tuple>>, typename child_results<sigs_t<Is>>::values_t...>,
                __ignore>;
 
-      using errors_t = __mcall<__mconcat<__qq<__uniqued_variant>>,
-                               typename child_results<sigs_t<Is>>::errors_t...>;
+      using errors_t =
+        __mcall<__mconcat<__q<__uniqued_variant>>, typename child_results<sigs_t<Is>>::errors_t...>;
     };
 
     template <class Sender, class Receiver>
@@ -169,8 +169,18 @@ namespace nv::execution::_strm
       using errors_t                   = traits_t::errors_t;
       static constexpr std::size_t nbr = STDEXEC::__facade::__nbr_children_v<Sender>;
 
+      // Each child runs on the stream of the scheduler on which it completes.
+      explicit state(Sender&& sndr, Receiver&& rcvr)
+        : state(sndr, static_cast<Receiver&&>(rcvr), __make_indices<nbr>())
+      {}
+
+      template <std::size_t... Is>
+      explicit state(__cref_t<Sender> sndr, Receiver&& rcvr, __indices<Is...>)
+        : state(static_cast<Receiver&&>(rcvr), _strm::child_scheduler_of<Is>(sndr, rcvr).ctx_...)
+      {}
+
       template <class... Contexts>
-      explicit state(Receiver rcvr, Contexts... ctxs)
+      explicit state(Receiver&& rcvr, Contexts... ctxs)
         : rcvr_(static_cast<Receiver&&>(rcvr))
         , stream_providers_{ctxs...}
       {
@@ -277,15 +287,7 @@ namespace nv::execution::_strm
         state<Sender, Receiver>>;
 
       template <class Sender, class Receiver>
-      static auto __get_state(Sender&& sndr, Receiver rcvr) -> _state_t<Sender, Receiver>
-      {
-        if constexpr (traits_t<Sender, Receiver>::too_many_values)
-          return {};
-        else
-          return algo::_make_state(sndr,
-                                   rcvr,
-                                   __make_indices<STDEXEC::__facade::__nbr_children_v<Sender>>());
-      }
+      using __state_type = _state_t<Sender, Receiver>;
 
       template <class State, class Children>
       static auto __start(State& state, Children& children) noexcept
@@ -366,26 +368,6 @@ namespace nv::execution::_strm
       }
 
      private:
-      template <class Sender, class Receiver, std::size_t... Is>
-      static auto
-      _make_state(Sender& sndr, Receiver& rcvr, __indices<Is...>) -> state<Sender, Receiver>
-      {
-        return state<Sender, Receiver>(static_cast<Receiver&&>(rcvr),
-                                       algo::_child_context<Is>(sndr, rcvr)...);
-      }
-
-      // The context of the scheduler on which the child completes, whose stream it uses
-      template <std::size_t I, class Sender, class Receiver>
-      static auto _child_context(Sender const & sndr, Receiver const & rcvr) -> context
-      {
-        return STDEXEC::__facade::__query_nested_attrs_of<algo>(
-                 STDEXEC::get_completion_scheduler<set_value_t>,
-                 STDEXEC::__facade::__child<I>(),
-                 sndr,
-                 STDEXEC::get_env(rcvr))
-          .ctx_;
-      }
-
       // Is this the last child to complete? If so, it completes the operation.
       template <class State>
       static auto _arrive(State& state) noexcept

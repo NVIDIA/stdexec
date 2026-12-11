@@ -545,8 +545,8 @@ namespace STDEXEC
     struct __child_results<completion_signatures<_Sigs...>, true>
     {
       using __values_t = __mlist<__optional<__value_types_t<completion_signatures<_Sigs...>,
-                                                            __qq<__decayed_std_tuple>,
-                                                            __qq<__std_variant>>>>;
+                                                            __q<__decayed_std_tuple>,
+                                                            __q<__std_variant>>>>;
       using __errors_t = __mcall<__mconcat<>, typename __error_of_sig<_Sigs>::__t...>;
     };
 
@@ -583,14 +583,14 @@ namespace STDEXEC
       // some child cannot complete with a value (so when_all never does).
       using __values_t =
         __if_c<__all_send_values,
-               __mcall<__mconcat<__qq<__tuple>>,
+               __mcall<__mconcat<__q<__tuple>>,
                        typename __child_results<__cmplsigs_t<_Is>, __with_variant>::__values_t...>,
                __ignore>;
 
       // (when_all_with_variant can complete with an exception_ptr even when saving the values
       // cannot throw, because into_variant declares that error.)
       using __errors_t =
-        __mcall<__mconcat<__qq<__uniqued_variant>>,
+        __mcall<__mconcat<__q<__uniqued_variant>>,
                 typename __child_results<__cmplsigs_t<_Is>, __with_variant>::__errors_t...,
                 __if_c<__nothrow_decay && !__with_variant, __mlist<>, __mlist<std::exception_ptr>>>;
     };
@@ -627,7 +627,7 @@ namespace STDEXEC
       static constexpr bool        __sends_stopped    = _SendsStopped;
       using __stop_source_t = __if_c<__uses_stop_source, inplace_stop_source, __empty>;
 
-      constexpr explicit __state(_Receiver&& __rcvr) noexcept
+      constexpr explicit __state(__ignore, _Receiver&& __rcvr) noexcept
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
       {}
 
@@ -714,24 +714,13 @@ namespace STDEXEC
       // A child that completes successfully in more than one way is an error: use
       // when_all_with_variant instead.
       template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&&, _Receiver __rcvr) noexcept  //
-        -> __state_for_t<_Sender, _Receiver>
-      {
-        return __state_for_t<_Sender, _Receiver>(static_cast<_Receiver&&>(__rcvr));
-      }
-
-      template <class _Sender, class _Receiver>
-        requires __traits_t<_Sender, _Receiver>::__too_many_values
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&&, _Receiver) noexcept
-      {
-        return __mexception<_WHAT_(_INVALID_ARGUMENT_),
-                            _WHERE_(_IN_ALGORITHM_, when_all_t),
-                            _WHY_(
-                              _THE_GIVEN_SENDER_CAN_COMPLETE_SUCCESSFULLY_IN_MORE_THAN_ONE_WAY_),
-                            _TO_FIX_THIS_ERROR_(_USE_WHEN_ALL_WITH_VARIANT_INSTEAD_)>();
-      }
+      using __state_type = __if_c<
+        __traits_t<_Sender, _Receiver>::__too_many_values,
+        __mexception<_WHAT_(_INVALID_ARGUMENT_),
+                     _WHERE_(_IN_ALGORITHM_, when_all_t),
+                     _WHY_(_THE_GIVEN_SENDER_CAN_COMPLETE_SUCCESSFULLY_IN_MORE_THAN_ONE_WAY_),
+                     _TO_FIX_THIS_ERROR_(_USE_WHEN_ALL_WITH_VARIANT_INSTEAD_)>,
+        __state_for_t<_Sender, _Receiver>>;
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(host, device)

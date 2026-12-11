@@ -325,7 +325,7 @@ namespace experimental::execution
 
     template <class _Completions>
     using __completions_as_variant_t = __mapply<
-      __mtransform<__q<__completion_as_tuple_t>, __mbind_front_q<std::variant, std::monostate>>,
+      __mtransform<__q1<__completion_as_tuple_t>, __mbind_front_q<std::variant, std::monostate>>,
       _Completions>;
 
     template <class _Ty>

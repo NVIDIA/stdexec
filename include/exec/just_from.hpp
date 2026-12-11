@@ -93,10 +93,10 @@ namespace experimental::execution
     };
 
     template <class Fn>
-    using _completions = STDEXEC::__minvoke_if_c<STDEXEC::__nothrow_callable<Fn, _probe_fn>,
-                                                 _nothrow_completions,
-                                                 _throw_completions,
-                                                 Fn>;
+    using _completions = STDEXEC::__mcall_if_c<STDEXEC::__nothrow_callable<Fn, _probe_fn>,
+                                               _nothrow_completions,
+                                               _throw_completions,
+                                               Fn>;
 
     template <class... Tags>
     struct _attrs
@@ -126,7 +126,7 @@ namespace experimental::execution
         // construct the attributes.
         return STDEXEC::__mapply<
           STDEXEC::__mtransform<STDEXEC::__q1<STDEXEC::__signature_tag_t>,
-                                STDEXEC::__munique<STDEXEC::__qq<_just_from::_attrs>>>,
+                                STDEXEC::__munique<STDEXEC::__q<_just_from::_attrs>>>,
           _completions<STDEXEC::__decay_t<STDEXEC::__facade::__data_of_t<Sndr>>>>();
       }
 

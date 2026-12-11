@@ -37,7 +37,6 @@ import stdexec;
 #  include "__senders.hpp"
 #  include "__spawn_common.hpp"
 #  include "__storage.hpp"
-#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
 
 #  if !STDEXEC_USE_MODULES()
@@ -52,11 +51,11 @@ import stdexec;
 namespace STDEXEC
 {
   template <class _Signature>
-  using __decayed_signature_t = __mapply<__mtransform<__q1<__decay_t>, __q<__fn_t>>, _Signature>;
+  using __decayed_signature_t = __mapply<__mtransform<__q1<__decay_t>, __qi<__fn_t>>, _Signature>;
 
   template <class _Signature>
   inline constexpr bool __nothrow_storable_signature =
-    __mapply<__qq<__nothrow_decay_copyable_t>, _Signature>::value;
+    __mapply<__q<__nothrow_decay_copyable_t>, _Signature>::value;
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.spawn.future]
@@ -106,7 +105,7 @@ namespace STDEXEC
       //   future; and
       // - the stop token provided by the future's receiver can
       //   no-throw-construct a stop callback in the future's operation state
-      using type = __mcall<__munique<__qq<completion_signatures>>,
+      using type = __mcall<__munique<__q<completion_signatures>>,
                            set_stopped_t(),
                            __decayed_signature_t<_Sigs>...>;
     };
@@ -114,7 +113,7 @@ namespace STDEXEC
     template <class... _Sigs>
     struct __future_completions<false, _Sigs...>
     {
-      using type = __mcall<__munique<__qq<completion_signatures>>,
+      using type = __mcall<__munique<__q<completion_signatures>>,
                            set_stopped_t(),
                            set_error_t(std::exception_ptr),
                            __decayed_signature_t<_Sigs>...>;
@@ -201,20 +200,7 @@ namespace STDEXEC
       template <class _Tag, class... _Ts>
       void __set_complete(_Ts&&... __ts) noexcept
       {
-        STDEXEC_TRY
-        {
-          using __tuple_t = __decayed_tuple<_Tag, _Ts...>;
-          __state_->__result_.template emplace<__tuple_t>(_Tag{}, static_cast<_Ts&&>(__ts)...);
-        }
-        STDEXEC_CATCH_ALL
-        {
-          if constexpr (!__nothrow_decay_copyable<_Ts...>)
-          {
-            using tuple_t = __decayed_tuple<set_error_t, std::exception_ptr>;
-            __state_->__result_.template emplace<tuple_t>(set_error_t{}, std::current_exception());
-          }
-        }
-
+        __state_->__result_.__save(_Tag(), static_cast<_Ts&&>(__ts)...);
         __state_->__complete();
       }
     };
@@ -706,11 +692,7 @@ namespace STDEXEC
       }
 
       template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr) noexcept
-        -> __future_operation<__decay_t<_Sender>, _Receiver>
-      {
-        return {std::move(__facade::__get_data(__sndr)), std::move(__rcvr)};
-      }
+      using __state_type = __future_operation<__decay_t<_Sender>, _Receiver>;
 
       // (Once the operation waits for the results, they can be sent at any time, so the
       // path that waits does not touch the state again.)
@@ -768,7 +750,13 @@ namespace STDEXEC
     {
       using __base = __future_operation_base<_Sender>;
 
-      __future_operation(__base::__unique_ptr_t&& __future, _Receiver __rcvr) noexcept
+      template <class _CvSender>
+      explicit __future_operation(_CvSender&& __sndr, _Receiver&& __rcvr) noexcept
+        : __future_operation(std::move(__facade::__get_data(__sndr)),
+                             static_cast<_Receiver&&>(__rcvr))
+      {}
+
+      __future_operation(__base::__unique_ptr_t&& __future, _Receiver&& __rcvr) noexcept
         : __future_operation_base<_Sender>(std::move(__future))
         , __rcvr_(std::move(__rcvr))
       {}

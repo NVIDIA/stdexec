@@ -19,7 +19,9 @@
 #include "exec/sender_for.hpp"
 #include "exec/single_thread_context.hpp"
 #include "exec/static_thread_pool.hpp"
+#include "test_common/receivers.hpp"
 #include "test_common/schedulers.hpp"
+#include "test_common/senders.hpp"
 #include "test_common/type_helpers.hpp"
 
 #include <test_common/catch2.hpp>
@@ -468,4 +470,65 @@ namespace
     CHECK_THROWS_AS(sync_wait(let_value(just(), fork_throws)), std::logic_error);
   }
 #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+
+  TEST_CASE("fork_join tells its closures' senders that they start on the child's completion "
+            "scheduler when the child's completions all come from one scheduler",
+            "[adaptors][fork_join]")
+  {
+    using scheduler_t = basic_inline_scheduler<identifiable_domain<'A'>>;
+
+    scheduler_t sched;
+
+    // The child completes with a value or, because the function given to bulk
+    // can throw, with an error. Either way it completes on sched, so that is
+    // where the closures' senders start.
+    auto sndr = STDEXEC::schedule(sched)
+              | STDEXEC::bulk(STDEXEC::par, 1, [](int) noexcept(false) -> void {})
+              | exec::fork_join(STDEXEC::then(ForwardingThen{}),
+                                STDEXEC::then(ForwardingThen{})
+                                  | STDEXEC::let_value(
+                                    []()
+                                    {
+                                      return STDEXEC::read_env(STDEXEC::get_start_scheduler)
+                                           | STDEXEC::then(
+                                               []<typename T>(T)
+                                               { STATIC_CHECK(std::same_as<T, scheduler_t>); });
+                                    }));
+
+    auto opstate = STDEXEC::connect(std::move(sndr), expect_void_receiver{});
+    STDEXEC::start(opstate);
+  }
+
+  TEST_CASE("fork_join does not tell its closures' senders where they start when the child's "
+            "completions come from different schedulers",
+            "[adaptors][fork_join]")
+  {
+    using value_sched_t   = basic_inline_scheduler<identifiable_domain<'v'>>;
+    using error_sched_t   = basic_inline_scheduler<identifiable_domain<'e'>>;
+    using stopped_sched_t = basic_inline_scheduler<identifiable_domain<'s'>>;
+
+    // The child completes on a different scheduler for each kind of completion,
+    // and the closures' senders start from whichever completion it was. So
+    // there is no one scheduler on which they start.
+    auto child = make_per_channel_scheduler_sender(value_sched_t{},
+                                                   error_sched_t{},
+                                                   stopped_sched_t{})
+               | STDEXEC::then([](int x) { return x + 1; });
+
+    // A closure's sender that asks where it starts does not type-check.
+    auto asks = child
+              | exec::fork_join(STDEXEC::let_value(
+                                  [](int)
+                                  { return STDEXEC::read_env(STDEXEC::get_start_scheduler); })
+                                  | STDEXEC::then([](auto...) noexcept {}),
+                                STDEXEC::then([](int) noexcept {}));
+    STATIC_REQUIRE(!STDEXEC::sender_in<decltype(asks), STDEXEC::env<>>);
+
+    // One that does not ask does.
+    auto does_not_ask = child
+                      | exec::fork_join(STDEXEC::let_value([](int) { return STDEXEC::just(); })
+                                          | STDEXEC::then([](auto...) noexcept {}),
+                                        STDEXEC::then([](int) noexcept {}));
+    STATIC_REQUIRE(STDEXEC::sender_in<decltype(does_not_ask), STDEXEC::env<>>);
+  }
 }  // namespace

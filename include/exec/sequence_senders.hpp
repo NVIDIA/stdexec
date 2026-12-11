@@ -276,17 +276,17 @@ namespace experimental::execution
       typename STDEXEC_REMOVE_REFERENCE(transform_sender_result_t<_Sequence, _Env...>)::item_types;
 
     template <class _Sequence, class... _Env>
-    concept __with_member = __minvocable_q<__member_result_t, _Sequence, _Env...>;
+    concept __with_member = __mcallable_q<__member_result_t, _Sequence, _Env...>;
 
     template <class _Sequence, class... _Env>
-    concept __with_static_member = __minvocable_q<__static_member_result_t, _Sequence, _Env...>;
+    concept __with_static_member = __mcallable_q<__static_member_result_t, _Sequence, _Env...>;
 
     template <class _Sequence, class... _Env>
-    concept __with_member_alias = __minvocable_q<__member_alias_t, _Sequence, _Env...>;
+    concept __with_member_alias = __mcallable_q<__member_alias_t, _Sequence, _Env...>;
 
     template <class _Sequence, class... _Env>
     concept __with_consteval_static_member =
-      __minvocable_q<__consteval_static_member_result_t, _Sequence, _Env...>;
+      __mcallable_q<__consteval_static_member_result_t, _Sequence, _Env...>;
 
     // A sequence sender whose items are the items of another sender, in some
     // environment, names that sender and environment with a nested
@@ -297,7 +297,7 @@ namespace experimental::execution
 
     template <class _Sequence, class... _Env>
     concept __with_item_types_from = enable_sequence_sender<STDEXEC::__decay_t<_Sequence>>
-                                  && __minvocable_q<__item_types_from_t, _Sequence, _Env...>;
+                                  && __mcallable_q<__item_types_from_t, _Sequence, _Env...>;
 
     template <class _Sender, class... _Env>
     consteval auto __get_item_types_helper();
@@ -438,7 +438,7 @@ namespace experimental::execution
 #  if STDEXEC_NO_STDCPP_CONSTEXPR_EXCEPTIONS()
   template <class _Sequence>
   concept __dependent_item_types =
-    STDEXEC::__minvocable_q<__item_types_of_t, _Sequence>
+    STDEXEC::__mcallable_q<__item_types_of_t, _Sequence>
     && STDEXEC::__std::derived_from<__item_types_of_t<_Sequence>, STDEXEC::dependent_sender_error>;
 #  else   // ^^^ no constexpr exceptions ^^^ / vvv constexpr exceptions vvv
   // Without an environment, a sequence whose item types depend on one throws an
@@ -1083,7 +1083,7 @@ namespace experimental::execution
     using __sequence_receiver_t =
       STDEXEC::__mapply<STDEXEC::__mtransform<
                           STDEXEC::__mcompose<STDEXEC::__q1<std::remove_pointer_t>,
-                                              STDEXEC::__q1<STDEXEC::__cmplsigs::__normalize_t>>,
+                                              STDEXEC::__qi<STDEXEC::__cmplsigs::__normalize_t>>,
                           STDEXEC::__mbind_front_q<__sequence_receiver, _CvSequence, _Env, _Items>>,
                         _Sigs>;
 

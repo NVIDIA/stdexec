@@ -431,8 +431,8 @@ namespace STDEXEC
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender,
             class _Env     = env<>,
-            class _Tuple   = __qq<__decayed_std_tuple>,
-            class _Variant = __qq<__std_variant>>
+            class _Tuple   = __q<__decayed_std_tuple>,
+            class _Variant = __q<__std_variant>>
   using __value_types_of_t =
     __value_types_t<__completion_signatures_of_t<_Sender, _Env>, _Tuple, _Variant>;
 
@@ -442,12 +442,12 @@ namespace STDEXEC
             template <class...> class _Tuple   = __decayed_std_tuple,
             template <class...> class _Variant = __std_variant>
   using value_types_of_t =
-    __value_types_t<__completion_signatures_of_t<_Sender, _Env>, __q<_Tuple>, __q<_Variant>>;
+    __value_types_t<__completion_signatures_of_t<_Sender, _Env>, __qi<_Tuple>, __qi<_Variant>>;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class _Sender,
             class _Env       = env<>,
-            class _Variant   = __qq<__std_variant>,
+            class _Variant   = __q<__std_variant>,
             class _Transform = __q1<__midentity>>
   using __error_types_of_t =
     __error_types_t<__completion_signatures_of_t<_Sender, _Env>, _Variant, _Transform>;
@@ -455,7 +455,7 @@ namespace STDEXEC
   STDEXEC_MODULE_EXPORT
   template <class _Sender, class _Env = env<>, template <class...> class _Variant = __std_variant>
   using error_types_of_t =
-    __error_types_t<__completion_signatures_of_t<_Sender, _Env>, __q<_Variant>>;
+    __error_types_t<__completion_signatures_of_t<_Sender, _Env>, __qi<_Variant>>;
 
   STDEXEC_MODULE_EXPORT
   template <class _Sender, class... _Env>

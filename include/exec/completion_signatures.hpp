@@ -42,7 +42,7 @@ namespace experimental::execution
 
     template <class... Sigs>
     constexpr auto make_unique(Sigs*...)
-      -> STDEXEC::__mcall<STDEXEC::__munique<STDEXEC::__qq<STDEXEC::completion_signatures>>,
+      -> STDEXEC::__mcall<STDEXEC::__munique<STDEXEC::__q<STDEXEC::completion_signatures>>,
                           Sigs...>;
 
     template <class... Sigs>

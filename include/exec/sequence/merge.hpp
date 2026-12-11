@@ -18,7 +18,7 @@
 
 #include "../../stdexec/execution.hpp"
 
-#include "../detail/sequence_algorithm.hpp"
+#include "../detail/sequence_expr.hpp"
 #include "../sender_for.hpp"
 #include "../sequence_senders.hpp"
 #include "ignore_all_values.hpp"
@@ -126,7 +126,7 @@ namespace experimental::execution
     struct merge_t;
 
     template <class... _Sequences>
-    struct merge_sender : STDEXEC::__facade::__sender<merge_t, STDEXEC::__, _Sequences...>
+    struct merge_sender : __sequence_expr<merge_t, STDEXEC::__, _Sequences...>
     {};
 
     template <class... _Sequences>
@@ -162,9 +162,9 @@ namespace experimental::execution
         {
           // __mtry propagates an error instead of splicing it into the result
           // as if it were a list.
-          return STDEXEC::__mcall<STDEXEC::__mtry<STDEXEC::__mconcat<
-                                    STDEXEC::__munique<STDEXEC::__qq<exec::item_types>>>>,
-                                  _ItemLists...>();
+          return STDEXEC::__mcall<
+            STDEXEC::__mtry<STDEXEC::__mconcat<STDEXEC::__munique<STDEXEC::__q<exec::item_types>>>>,
+            _ItemLists...>();
         };
       }
 
@@ -189,7 +189,7 @@ namespace experimental::execution
       static consteval auto get_completion_signatures()
       {
         static_assert(sender_for<_Self, merge_t>);
-        auto __items = STDEXEC::__children_of<_Self, STDEXEC::__qq<item_types>>();
+        auto __items = STDEXEC::__children_of<_Self, STDEXEC::__q<item_types>>();
         return exec::concat_completion_signatures(
           completion_signatures<set_stopped_t()>(),
           __items.__transform(__mk_item_transform<_Env...>(), exec::concat_completion_signatures));
@@ -199,7 +199,7 @@ namespace experimental::execution
       static consteval auto get_item_types()
       {
         static_assert(sender_for<_Self, merge_t>);
-        auto __items = STDEXEC::__children_of<_Self, STDEXEC::__qq<item_types>>();
+        auto __items = STDEXEC::__children_of<_Self, STDEXEC::__q<item_types>>();
         return __items.__transform(__mk_get_item_types<_Env...>(), __mk_unique_concat_items());
       }
 
@@ -219,13 +219,5 @@ namespace experimental::execution
 }  // namespace experimental::execution
 
 namespace exec = experimental::execution;
-
-// NOLINTNEXTLINE(bugprone-std-namespace-modification, modernize-concat-nested-namespaces)
-namespace STDEXEC
-{
-  template <>
-  struct __facade::__algorithm<exec::merge_t> : exec::__sequence_algorithm<exec::merge_t>
-  {};
-}  // namespace STDEXEC
 
 #include "../../stdexec/__detail/__epilogue.hpp"

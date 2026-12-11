@@ -168,7 +168,7 @@ namespace experimental::execution
     template <class _Completions>
     struct __result_variant
     {
-      using __t = __mapply<__mremove_if<__q1<__is_set_value_signature_t>, __qq<__results_storage>>,
+      using __t = __mapply<__mremove_if<__q1<__is_set_value_signature_t>, __q<__results_storage>>,
                            _Completions>;
     };
 
@@ -234,15 +234,6 @@ namespace experimental::execution
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver>
       using __state_type = __state<_Sender, _Receiver>;
-
-      template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__nothrow_constructible_from<__state<_Sender, _Receiver>, _Sender, _Receiver>)
-          -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept

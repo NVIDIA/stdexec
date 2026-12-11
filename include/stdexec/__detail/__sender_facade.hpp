@@ -96,7 +96,7 @@ import stdexec;
 //      way it fails any other algorithm: by throwing when constexpr exceptions
 //      are available, or by returning an __mexception otherwise. Children are
 //      checked before any state type is computed, because state types may
-//      depend on the children's completions. A handler (or `__get_state`)
+//      depend on the children's completions. A handler (or `__state_type`)
 //      that finds its own inputs ill-typed returns a token (or state type)
 //      holding an __mexception, which the walk raises the same way. The
 //      attributes are gated on the walk being a constant expression, so an
@@ -111,10 +111,10 @@ import stdexec;
 //      environment opts in by defining
 //        template <class _Sender> static constexpr bool __depends_on_env = true;
 //
-// A facade algorithm is a class that derives from `__facade::__defaults` and
-// overrides the hooks it needs. Its senders are `__facade::__sender`s, products
-// of a tag, the algorithm's data, and its children, and `__facade::__algorithm`
-// maps the tag to the algorithm:
+// A facade algorithm is a class that derives from `__facade::__defaults` (or
+// `__facade::__forwarding_defaults`) and overrides the hooks it needs. Its
+// senders are `__facade::__sender`s, products of a tag, the algorithm's data,
+// and its children, and `__facade::__algorithm` maps the tag to the algorithm:
 //
 //   template <>
 //   struct __facade::__algorithm<then_t> : __upon::__algo<then_t, set_value_t>
@@ -178,7 +178,7 @@ namespace STDEXEC
 
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class... _Tokens>
-    using __union_t = __mcall<__mconcat<__munique<__qq<__effects>>>, _Tokens...>;
+    using __union_t = __mcall<__mconcat<__munique<__q<__effects>>>, _Tokens...>;
 
     // A handler that finds its inputs ill-typed returns a token holding an __mexception
     // that describes the problem. The walk raises it (see part 4 above).
@@ -643,10 +643,11 @@ namespace STDEXEC
       _Ops *__ops_;
     };
 
-    // When an algorithm's sender is subscribed, the facade passes __subscribing_t to the
-    // algorithm's __get_state, after the receiver. (The default __get_state ignores it.) An
-    // algorithm that attaches its item source itself (see __connects_children) takes it, and
-    // subscribes the item source (see __attach_child_t).
+    // When an algorithm's sender is subscribed, the facade names the
+    // algorithm's state as __state_type<Sender, Receiver, __subscribing_t>. An
+    // algorithm that connects its item source itself (see __connects_children)
+    // gives that state another type, which subscribes the item source instead
+    // (as __sequence does).
     //
     // An operation takes the subscription as a pack, _Subscribing..., which is empty unless
     // the sender is subscribed, so that a connected operation's types are the same as if
@@ -656,66 +657,36 @@ namespace STDEXEC
     struct __subscribing_t
     {};
 
-    // Does the algorithm name the type of its state with an alias, __state_type?
+    // The type of the algorithm's state, which the algorithm names with an
+    // alias, __state_type<Sender, Receiver, Subscribing...> (by default, a
+    // __basic_state). The facade makes the state from the sender and the
+    // receiver, as __state_type(sndr, rcvr).
+    //
+    // The walk needs only the type, and gets it from the alias, so it never
+    // asks whether making the state can throw: that would name the operations
+    // that the state holds. (So an alias must not ask either.) An algorithm
+    // reports a type error by naming an __mexception as its state type.
+#  if STDEXEC_NVCC()
+    // (nvcc's front end crashes on an alias template that names the algorithm's
+    // alias directly, so there it is named through a class.)
     template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-    concept __declares_state_type = requires {
-      typename _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
-    };
-
-    // (A class keyed only by whether the algorithm declares __state_type, so that the debug
-    // information, which names the class when it names the state's type by this alias, does
-    // not repeat the types of the sender and the receiver.)
-    template <bool _Declared>
     struct __state_type_of
     {
-      template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-      using __f = decltype(_Algo::__get_state(__declval<_Sender>(),
-                                              __declval<_Receiver>(),
-                                              _Subscribing()...));
+      using __t = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
     };
 
-    template <>
-    struct __state_type_of<true>
-    {
-      template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-      using __f = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
-    };
-
-    // The type of the algorithm's state: the one it declares with __state_type, or else the
-    // type that __get_state returns. Naming the type of a call needs the function's exception
-    // specification ([except.spec]), and its body if its return type is deduced. An algorithm
-    // whose state holds operations declares __state_type, so that the walk, which needs only
-    // the type, does not ask whether making the state can throw: that would name the
-    // operations below the state.
     template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-    using __state_type_t =
-      __state_type_of<__declares_state_type<_Algo, _Sender, _Receiver, _Subscribing...>>::
-        template __f<_Algo, _Sender, _Receiver, _Subscribing...>;
+    using __state_type_t = __state_type_of<_Algo, _Sender, _Receiver, _Subscribing...>::__t;
+#  else
+    template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
+    using __state_type_t = _Algo::template __state_type<_Sender, _Receiver, _Subscribing...>;
+#  endif
 
     // Is the child keyed by __child<_Idx> subscribed? It is if it is the item source of the
     // sender, of type _Sender, and the sender is subscribed.
     template <class _Algo, class _Sender, std::size_t _Idx, class... _Subscribing>
     concept __subscribes_child = (sizeof...(_Subscribing) != 0)
                               && __same_as<__child<_Idx>, __item_source_t<_Algo, _Sender>>;
-
-    // Is the child keyed by __child<_Idx> the item source, and a sequence sender? An algorithm
-    // that attaches its children itself (see __connects_children) attaches such a child with
-    // __attach_child_t, so that it is subscribed when the algorithm's sender is, and connects
-    // the others. (Attaching passes the algorithm's state, whose type would then be repeated
-    // in the debug information of each child's connection.)
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo, class _Sender, std::size_t _Idx>
-    concept __attaches_child = __same_as<__child<_Idx>, __item_source_t<_Algo, _Sender>>
-                            && __sequence_sender_tagged<__nth_child_of_t<_Sender, _Idx>>;
-
-    // Is the child keyed by __child<_Idx> a sequence sender that is the item source, attached
-    // in the walk (where its receiver, _Rcvr, is an archetype)? Then it is not attached: the
-    // archetype cannot subscribe it, and connecting a sequence sender can be ill-formed. The
-    // walk asks the child for its completions, not for its operation, so a placeholder stands
-    // in for the operation, and attaching it is assumed to be potentially throwing.
-    template <class _Algo, class _Sender, std::size_t _Idx, class _Rcvr>
-    concept __walks_item_source = __std::derived_from<_Rcvr, __receiver_archetype_base>
-                               && __attaches_child<_Algo, _Sender, _Idx>;
 
     struct __walk_op
     {
@@ -852,20 +823,15 @@ namespace STDEXEC
     using __lazy_state_ops_t =
       __lazy_state_ops<__walking_receiver<_Rcvr>>::template __f<_Lazy, _Walk>;
 
-    struct __walk_attach_t
-    {
-      template <class _State, class _Child, class _Rcvr>
-      STDEXEC_ATTRIBUTE(host, device)
-      constexpr auto operator()(_State &, _Child &&, _Rcvr &&) const noexcept(false) -> __walk_op
-      {
-        return {};
-      }
-    };
-
     // Connects the child keyed by __child<_Idx>, or, if _Subscribes, subscribes it. (A
     // specialization chooses, not constrained overloads: Clang 16 substitutes into a function
     // template's return type before it checks the constraints (see CWG 2369), so it would
     // compute the connecting overload's for an item source that can only be subscribed.)
+    //
+    // An algorithm that connects its children itself (see __connects_children)
+    // subscribes its item source with this when its sender is subscribed and
+    // the item source is a sequence sender, as __sequence does.
+    STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Algo, std::size_t _Idx, bool _Subscribes>
     struct __attach_child_fn
     {
@@ -889,71 +855,6 @@ namespace STDEXEC
                                                static_cast<_Child &&>(__child_sndr),
                                                static_cast<_Rcvr &&>(__rcvr)))
     };
-
-    // The function object that attaches the child keyed by __child<_Idx> of a sender of type
-    // _Sender to a receiver of type _Rcvr: it connects the child, or subscribes it (see
-    // __subscribes_child), or, in the walk, neither (see __walks_item_source). An algorithm
-    // that attaches its children itself uses it for its item source, so that the item source
-    // is subscribed when the algorithm's sender is (see __subscribing_t and
-    // __attaches_child).
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo, class _Sender, std::size_t _Idx, class _Rcvr, class... _Subscribing>
-    using __attach_child_t = __if_c<
-      __walks_item_source<_Algo, _Sender, _Idx, _Rcvr>,
-      __walk_attach_t,
-      __attach_child_fn<_Algo, _Idx, __subscribes_child<_Algo, _Sender, _Idx, _Subscribing...>>>;
-
-    template <class _Attach, class _State, class _Child, class _Rcvr>
-    using __attach_result_t =
-      decltype(_Attach()(__declval<_State &>(), __declval<_Child>(), __declval<_Rcvr>()));
-
-    template <class _Attach, class _State, class _Child, class _Rcvr>
-    using __connect_result_t = connect_result_t<_Child, _Rcvr>;
-
-    template <class _Attach, class _State, class _Child, class _Rcvr>
-    concept __nothrow_attachable = requires(_State &__state, _Child &&__child, _Rcvr &&__rcvr) {
-      {
-        _Attach()(__state, static_cast<_Child &&>(__child), static_cast<_Rcvr &&>(__rcvr))
-      } noexcept;
-    };
-
-    // The operation of the child keyed by __child<_Idx>, a sender of type _Child, that an
-    // algorithm with a state of type _State attaches itself to a receiver of type _Rcvr:
-    // attached with __attach_child_t or connected (see __attaches_child)
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo,
-              class _Sender,
-              std::size_t _Idx,
-              class _State,
-              class _Child,
-              class _Rcvr,
-              class... _Subscribing>
-    using __child_op_t =
-      __minvoke_if_c<__attaches_child<_Algo, _Sender, _Idx>,
-                     __q<__attach_result_t>,
-                     __q<__connect_result_t>,
-                     __attach_child_t<_Algo, _Sender, _Idx, _Rcvr, _Subscribing...>,
-                     _State,
-                     _Child,
-                     _Rcvr>;
-
-    // Can making that operation throw? (A disjunction, so that a sequence sender is not asked
-    // whether it can be connected.)
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo,
-              class _Sender,
-              std::size_t _Idx,
-              class _State,
-              class _Child,
-              class _Rcvr,
-              class... _Subscribing>
-    concept __nothrow_attachable_child =
-      (__attaches_child<_Algo, _Sender, _Idx>
-       && __nothrow_attachable<__attach_child_t<_Algo, _Sender, _Idx, _Rcvr, _Subscribing...>,
-                               _State,
-                               _Child,
-                               _Rcvr>)
-      || (!__attaches_child<_Algo, _Sender, _Idx> && __nothrow_connectable<_Child, _Rcvr>);
 
     template <class _Algo, class _Sender, class _Receiver, class _Indices, class... _Subscribing>
     struct __children_ops;
@@ -1026,27 +927,27 @@ namespace STDEXEC
                                             _Subscribing...>;
 
     // The operation state of a facade sender, which is connected or, if it is a sequence
-    // sender, subscribed (see __subscribing_t)
+    // sender, subscribed (see __subscribing_t). The algorithm's state is its
+    // base, so that a handler, which is given the state, can reach the
+    // children's operations (see __children_of).
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Algo, class _Sender, class _Receiver, class... _Subscribing>
-    struct __opstate
+    struct __opstate : __state_type_t<_Algo, _Sender, _Receiver, _Subscribing...>
     {
       using operation_state_concept = operation_state_tag;
       using __state_t               = __state_type_t<_Algo, _Sender, _Receiver, _Subscribing...>;
       using __children_t            = __children_ops_t<_Algo, _Sender, _Receiver, _Subscribing...>;
       using __ops_t                 = __children_t::__t;
 
-      static constexpr bool __nothrow_v = noexcept(_Algo::__get_state(__declval<_Sender>(),
-                                                                      __declval<_Receiver>(),
-                                                                      _Subscribing()...))
-                                       && __children_t::__nothrow_v;
+      static constexpr bool __nothrow_v =
+        __nothrow_constructible_from<__state_t, _Sender, _Receiver> && __children_t::__nothrow_v;
 
+      // The state is made from the sender and the receiver.
       STDEXEC_ATTRIBUTE(host, device)
       constexpr explicit __opstate(_Sender &&__sndr, _Receiver __rcvr) noexcept(__nothrow_v)
-        : __state_(_Algo::__get_state(static_cast<_Sender &&>(__sndr),
-                                      static_cast<_Receiver &&>(__rcvr),
-                                      _Subscribing()...))
-        , __ops_(__children_t::__connect(static_cast<_Sender &&>(__sndr), __state_))
+        : __state_t(static_cast<_Sender &&>(__sndr), static_cast<_Receiver &&>(__rcvr))
+        , __ops_(__children_t::__connect(static_cast<_Sender &&>(__sndr),
+                                         static_cast<__state_t &>(*this)))
       {}
 
       STDEXEC_IMMOVABLE(__opstate);
@@ -1055,12 +956,53 @@ namespace STDEXEC
       constexpr void start() & noexcept
       {
         __children_ref<__connected_children_v<_Algo, _Sender>, __ops_t> __children{&__ops_};
-        (void) _Algo::__start(__state_, __children);
+        (void) _Algo::__start(static_cast<__state_t &>(*this), __children);
       }
 
-      __state_t __state_;
-      __ops_t   __ops_;
+      __ops_t __ops_;
     };
+
+    // The handle of the children that the facade connected, for a handler other
+    // than __start that starts them: a nested operation's __complete, which is
+    // given only the state. The handler names the algorithm's tag, and the
+    // state's sender, receiver and subscription, as the facade named the state:
+    //
+    //   template <class _Sender, class _Receiver, class... _Subscribing>
+    //   static constexpr auto
+    //   __complete(__sched_op, __state<_Sender, _Receiver, _Subscribing...>& __state,
+    //              set_value_t) noexcept
+    //   {
+    //     return __facade::__children_of<starts_on_t, _Sender, _Receiver, _Subscribing...>(
+    //       __state).__start_all();
+    //   }
+    //
+    // (The tag, not the algorithm: the operation's algorithm is __algorithm<_Tag>,
+    // which a class it derives from is not. The sender does not say what the tag
+    // is, since a domain's algorithm is walked with the sender it customizes. In a
+    // walk there are no operations, and the handle is the walk's: see
+    // __walking_receiver.)
+    //
+    // (_State is deduced, and must be the state that the facade named: the
+    // cast checks that. Naming it in the signature would pass the pack to the
+    // algorithm's alias before the pack is complete.)
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Tag, class _Sender, class _Receiver, class... _Subscribing, class _State>
+    STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+    constexpr auto __children_of(_State &__state) noexcept
+    {
+      using __algo_t                = __algorithm<_Tag>;
+      constexpr std::size_t __count = __connected_children_v<__algo_t, _Sender>;
+      if constexpr (__walking_receiver<_Receiver>)
+      {
+        return __children_ref<__count, void>{nullptr};
+      }
+      else
+      {
+        using __opstate_t = __opstate<__algo_t, _Sender, _Receiver, _Subscribing...>;
+        return __children_ref<__count, typename __opstate_t::__ops_t>{
+          &static_cast<__opstate_t &>(__state).__ops_};
+      }
+    }
 
     ////////////////////////////////////////////////////////////////////////////////////////
     // The walk: a consteval traversal from start() through the effect tokens that finds
@@ -1329,7 +1271,7 @@ namespace STDEXEC
         return STDEXEC::__throw_dependent_sender_error_r<__mtype<__mlist<>>,
                                                          typename _Ctx::__sndr_t>();
       }
-      else if constexpr (__merror<__state_of_t<_Ctx>>)  // __get_state reported a type error
+      else if constexpr (__merror<__state_of_t<_Ctx>>)  // __state_type names a type error
       {
         return STDEXEC::__throw_compile_time_error_r<__mtype<__mlist<>>>(__state_of_t<_Ctx>());
       }
@@ -1372,7 +1314,7 @@ namespace STDEXEC
     template <class... _Sigs, class... _Srcs>
     struct __sigs_of<__mlist<__walk_event<_Sigs, _Srcs>...>>
     {
-      using __t = __mcall<__munique<__qq<completion_signatures>>, _Sigs...>;
+      using __t = __mcall<__munique<__q<completion_signatures>>, _Sigs...>;
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
@@ -1431,7 +1373,7 @@ namespace STDEXEC
     template <class... _Domains>
     consteval auto __domain_of_several() noexcept
     {
-      if constexpr (__minvocable_q<std::common_type_t, _Domains...>)
+      if constexpr (__mcallable_q<std::common_type_t, _Domains...>)
         return __mtype<std::common_type_t<_Domains...>>();
       else
         return __mtype<indeterminate_domain<_Domains...>>();
@@ -1971,6 +1913,28 @@ namespace STDEXEC
       void query() const noexcept = delete;
     };
 
+    // The sender whose attributes answer forwarding queries that are not
+    // completion queries, given the key of the algorithm's item source: the
+    // item source, if the algorithm names one (see __defaults::__item_source),
+    // and otherwise the child, if there is exactly one.
+    template <std::size_t _Idx, class _Sender>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __fwd_sender(__child<_Idx> const *, _Sender const &__sndr) noexcept
+      -> decltype(auto)
+    {
+      return __facade::__get_child<_Idx>(__sndr);
+    }
+
+    template <class _Sender>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __fwd_sender(void const *, _Sender const &__sndr) noexcept -> decltype(auto)
+    {
+      if constexpr (__nbr_children_v<_Sender> == 1)
+        return __facade::__get_child<0>(__sndr);
+      else
+        return __no_attrs();
+    }
+
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Algo, class _Sender>
     struct __attrs
@@ -1989,7 +1953,10 @@ namespace STDEXEC
                                                     typename _Algo::__dispatch_source,
                                                     _QEnv...>::__t;
 
-      using __fwd_attrs_t = env_of_t<decltype(_Algo::__fwd_sender(__declval<_Sender const &>()))>;
+      using __item_source_ptr_t = __item_source_t<_Algo, _Sender> const *;
+
+      using __fwd_attrs_t = env_of_t<
+        decltype(__facade::__fwd_sender(__item_source_ptr_t(), __declval<_Sender const &>()))>;
 
       // The domain in which to look for customizations of the algorithm: the dispatch domain,
       // if the algorithm names one, and otherwise the domain of its value completions. Since
@@ -2151,7 +2118,7 @@ namespace STDEXEC
       constexpr auto query(_Query, _Args &&...__args) const
         noexcept(__nothrow_queryable_with<_FwdAttrs, _Query, _Args...>) -> decltype(auto)
       {
-        return STDEXEC::get_env(_Algo::__fwd_sender(__sndr_))
+        return STDEXEC::get_env(__facade::__fwd_sender(__item_source_ptr_t(), __sndr_))
           .query(_Query(), static_cast<_Args &&>(__args)...);
       }
 
@@ -2226,17 +2193,139 @@ namespace STDEXEC
     };
 
     ////////////////////////////////////////////////////////////////////////////////////////
+    // The environment of an operation that is started when another completes
+    //
+    // Such an operation starts where its predecessor completed, and its
+    // environment says so: it is what is known about where the predecessor
+    // completed (the secondary environment), joined with the environment of the
+    // receiver. An algorithm makes the secondary environment with __mk_env2_t,
+    // and keeps it in its state, so that its two environment hooks build the
+    // same environment from the same parts:
+    //
+    //   __env_for(key, sndr, env):
+    //     __mk_env2_t<Tags...>()(pred, env).__join(static_cast<Env&&>(env))
+    //   __get_env(key, state):
+    //     state.__env2_.__join(get_env(state.__rcvr_))
+
+    // A secondary environment. _Where says where the predecessor completed: its
+    // completion scheduler, or only its completion domain, or nothing. _AtStart
+    // says whether that is where the predecessor started.
+    template <class _Where, bool _AtStart>
+    struct __env2
+    {
+      // The environment of the operation, given the environment of the
+      // receiver. Unless the predecessor completes where it starts, the
+      // receiver's start scheduler and domain are not the operation's, so they
+      // are hidden. (Otherwise, after a predecessor that does not say where it
+      // completes, a sender that completes where it starts would claim to
+      // complete where the whole operation started.)
+      template <class _Env>
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto __join(_Env &&__env) const noexcept
+      {
+        if constexpr (_AtStart)
+          return __env::__join(_Where(__where_), static_cast<_Env &&>(__env));
+        else
+          return __env::__join(_Where(__where_), __hide_scheduler{static_cast<_Env &&>(__env)});
+      }
+
+      _Where __where_;
+    };
+
+    // The first of the completion tags _Tags, if completions of those kinds all
+    // get their completion scheduler from one place (see __sched_place_of), and
+    // so all complete on the scheduler that any one of them reports. Otherwise,
+    // void.
+    template <class _Attrs, class _Env, class... _Tags>
+    struct __one_sched_tag
+    {
+      using __t = void;
+    };
+
+    template <class _Attrs, class _Env, class _Tag, class... _Tags>
+      requires __not_same_as<typename __sched_place_of<_Attrs, _Tag, _Env>::__t, void>
+            && (__same_as<typename __sched_place_of<_Attrs, _Tag, _Env>::__t,
+                          typename __sched_place_of<_Attrs, _Tags, _Env>::__t>
+                && ...)
+    struct __one_sched_tag<_Attrs, _Env, _Tag, _Tags...>
+    {
+      using __t = _Tag;
+    };
+
+    // That tag, for the kinds of completion among _Tags that the predecessor
+    // sends in the environment
+    template <class _Pred, class _Env, class... _Tags>
+    using __one_sched_tag_t =
+      __mcall<__mremove_if<__mbind_back<__qi<__never_sends_t>, _Pred, _Env>,
+                           __mbind_front_q<__one_sched_tag, __decay_t<env_of_t<_Pred>>, _Env>>,
+              _Tags...>::__t;
+
+    // Makes the secondary environment of an operation that is started when the
+    // predecessor completes in one of the ways _Tags: for let_value, with a
+    // value; for finally, in any way. Where the predecessor completes is:
+    //
+    //   * the scheduler on which it completes, if its _Tags completions all get
+    //     their scheduler from one place;
+    //   * or else what __mk_secondary_env_t says: its completion scheduler if
+    //     it completes in only one of the ways _Tags, or else the domain in
+    //     which it completes;
+    //   * or nothing, if the predecessor does not type-check in the
+    //     environment. (Such a sender cannot be connected, but the facade still
+    //     computes its attributes, and its state type when the walk has no
+    //     environment.)
+    //
+    // All of this is asked in one environment: the receiver's, forwarded, which
+    // is the one that __mk_secondary_env_t asks in.
+    template <class... _Tags>
+    struct __mk_env2_t
+    {
+      template <class _Pred, class _Env>
+      STDEXEC_ATTRIBUTE(nodiscard, host, device)
+      constexpr auto operator()(_Pred const &__pred, _Env const &__env) const noexcept
+      {
+        using __env_t = __fwd_env_t<_Env const &>;
+        // (__mk_secondary_env_t asks whether the predecessor type-checks with
+        // the decayed type.)
+        if constexpr (!sender_in<_Pred, __decay_t<__env_t>>)
+        {
+          return __env2<env<>, false>{};
+        }
+        else
+        {
+          constexpr bool __at_start = (__stays_put_for<_Tags, _Pred, __env_t> && ...);
+          if constexpr (__not_same_as<__one_sched_tag_t<_Pred, __env_t, _Tags...>, void>)
+          {
+            using __tag_t = __one_sched_tag_t<_Pred, __env_t, _Tags...>;
+            auto __where  = STDEXEC::__mk_sch_env(
+              get_completion_scheduler<__tag_t>(get_env(__pred), __fwd_env(__env)),
+              __fwd_env(__env));
+            return __env2<decltype(__where), __at_start>{
+              static_cast<decltype(__where) &&>(__where)};
+          }
+          else
+          {
+            auto __where = __mk_secondary_env_t<_Tags...>()(__pred, __fwd_env(__env));
+            return __env2<decltype(__where), __at_start>{
+              static_cast<decltype(__where) &&>(__where)};
+          }
+        }
+      }
+    };
+
+    ////////////////////////////////////////////////////////////////////////////////////////
     // The default operation state of an algorithm: its receiver and its data
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Receiver, class _Data>
     struct __basic_state
     {
-      template <class _CvData>
+      template <class _Sender>
       STDEXEC_ATTRIBUTE(host, device)
-      constexpr explicit __basic_state(_Receiver __rcvr, _CvData &&__data)
-        noexcept(__nothrow_decay_copyable<_CvData>)
+      constexpr explicit __basic_state(_Sender &&__sndr, _Receiver __rcvr)
+        noexcept(__nothrow_decay_copyable<__data_of_t<_Sender>>)
         : __rcvr_(static_cast<_Receiver &&>(__rcvr))
-        , __data_(STDEXEC::__allocator_aware_forward(static_cast<_CvData &&>(__data), __rcvr_))
+        , __data_(STDEXEC::__allocator_aware_forward(__facade::__get_data(
+                                                       static_cast<_Sender &&>(__sndr)),
+                                                     __rcvr_))
       {}
 
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
@@ -2244,12 +2333,6 @@ namespace STDEXEC
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       _Data     __data_;
     };
-
-    ////////////////////////////////////////////////////////////////////////////////////////
-    // What the default __subscribe_self hook returns, which says that the facade
-    // makes the operation of a subscribed sender (see __defaults)
-    struct __facade_operation
-    {};
 
     ////////////////////////////////////////////////////////////////////////////////////////
     // Default implementations of the algorithm hooks
@@ -2302,7 +2385,9 @@ namespace STDEXEC
       // _Sender is the __sender type. If that child is a sequence sender, so is the
       // algorithm's sender. Subscribing it subscribes the child (with __subscribe), whose
       // receiver forwards the child's items to the algorithm's receiver. (Connecting it
-      // connects the child, as any other.)
+      // connects the child, as any other.) That child's attributes also answer
+      // the forwarding queries that are not completion queries. (Without an
+      // item source, the child's do, if there is exactly one.)
       template <class _Sender>
       using __item_source = void;
 
@@ -2313,19 +2398,6 @@ namespace STDEXEC
       // or else they are the item source's. The sender can only be subscribed:
       // connecting it would not apply its operation to its items.
       static constexpr bool __always_sequence = false;
-
-      // Subscribes the algorithm's sender and returns the operation, for an
-      // algorithm whose operation does not fit the facade's handlers. The
-      // facade is then only the algorithm's sender: its attributes and
-      // signatures, which the algorithm gives with __get_attrs,
-      // __get_completion_signatures and __get_item_types, and its customization
-      // by domain. The algorithm is then always a sequence sender (see
-      // __always_sequence).
-      //
-      // The default is never called. Its return type says that the facade makes
-      // the operation, from the algorithm's handlers.
-      template <class _Sender, class _Receiver>
-      static auto __subscribe_self(_Sender &&, _Receiver) noexcept -> __facade_operation;
 
       // Sends an item of the item source (when the algorithm's sender is subscribed) to the
       // algorithm's receiver, _Rcvr (the state's). The default forwards the item unchanged. An algorithm that
@@ -2378,39 +2450,11 @@ namespace STDEXEC
         return STDEXEC::get_env(__state.__rcvr_);
       }
 
-      // The sender whose attributes answer forwarding queries that are not completion
-      // queries: the child, if there is exactly one.
-      template <class _Sender>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __fwd_sender(_Sender const &__sndr) noexcept -> decltype(auto)
-      {
-        if constexpr (__nbr_children_v<_Sender> == 1)
-          return __facade::__get_child<0>(__sndr);
-        else
-          return __no_attrs();
-      }
-
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr)
-        noexcept(__nothrow_decay_copyable<__data_of_t<_Sender>>)
-          -> __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>
-      {
-        return __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>{
-          static_cast<_Receiver &&>(__rcvr),
-          __facade::__get_data(static_cast<_Sender &&>(__sndr))};
-      }
-
-      // The state when the sender is subscribed (see __subscribing_t): the same
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr, __subscribing_t)
-        noexcept(__nothrow_decay_copyable<__data_of_t<_Sender>>)
-          -> __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>
-      {
-        return __defaults::__get_state(static_cast<_Sender &&>(__sndr),
-                                       static_cast<_Receiver &&>(__rcvr));
-      }
+      // The type of the state, which the facade makes from the sender and the
+      // receiver (see __state_type_t). The pack is __subscribing_t if the
+      // sender is subscribed, and otherwise empty.
+      template <class _Sender, class _Receiver, class... _Subscribing>
+      using __state_type = __basic_state<_Receiver, __decay_t<__data_of_t<_Sender>>>;
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
@@ -2427,6 +2471,35 @@ namespace STDEXEC
                                        _Args &&...__args) noexcept
       {
         return __facade::__send(__state.__rcvr_, __tag, static_cast<_Args &&>(__args)...);
+      }
+    };
+
+    // The defaults, except that the children see the receiver's environment
+    // forwarded (FWD-ENV), as the standard's default get-env gives it to them.
+    // An algorithm that gives other keys environments of their own declares
+    // these hooks with using-declarations, so that its own do not hide them.
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    struct __forwarding_defaults : __defaults
+    {
+      using __defaults::__env_for;
+      using __defaults::__get_env;
+
+      template <std::size_t _Idx, class _Sender, class _Env>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __env_for(__child<_Idx>, _Sender const &, _Env &&__env) noexcept
+        -> __fwd_env_t<_Env>
+      {
+        return __fwd_env(static_cast<_Env &&>(__env));
+      }
+
+      // (The receiver's environment may be a reference to a forwarding
+      // environment, which __fwd_env returns as it is.)
+      template <std::size_t _Idx, class _State>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __get_env(__child<_Idx>, _State const &__state) noexcept
+        -> decltype(auto)
+      {
+        return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
       }
     };
 
@@ -2487,6 +2560,9 @@ namespace STDEXEC
       using __data_t     = _Data;
       using __children_t = __mlist<_Child...>;
 
+      // Don't use __m_at_c here: when pack indexing is available it is evaluated
+      // eagerly, which is an error for a sender that has no children. The
+      // __type_pack_element builtin is lazy.
 #  if STDEXEC_HAS_BUILTIN(__type_pack_element)
       template <std::size_t _Idx>
       using __child_t = __type_pack_element<_Idx, _Child...>;
@@ -2555,34 +2631,6 @@ namespace STDEXEC
       }
       STDEXEC_EXPLICIT_THIS_END(connect)
 
-      // What the algorithm's __subscribe_self hook returns: the operation of a
-      // subscribed sender whose algorithm subscribes it itself, or else
-      // __facade_operation. (_Algo is a parameter, so that the algorithm is not
-      // looked into until the type is used.)
-      template <class _Self, class _Receiver, class _Algo = __algorithm<_Tag>>
-      using __own_subscribe_t =
-        decltype(_Algo::__subscribe_self(__declval<__copy_cvref_t<_Self, __sender>>(),
-                                         __declval<_Receiver>()));
-
-      template <class _Self, class _Receiver>
-      using __subscribe_result_t =
-        __minvoke_if_c<__same_as<__own_subscribe_t<_Self, _Receiver>, __facade_operation>,
-                       __q<__subscribe_opstate_t>,
-                       __q<__own_subscribe_t>,
-                       _Self,
-                       _Receiver>;
-
-      template <class _Self, class _Receiver>
-      static consteval auto __nothrow_subscribe() noexcept -> bool
-      {
-        if constexpr (__same_as<__own_subscribe_t<_Self, _Receiver>, __facade_operation>)
-          return __subscribe_opstate_t<_Self, _Receiver>::__nothrow_v;
-        else
-          return noexcept(
-            __algorithm<_Tag>::__subscribe_self(__declval<__copy_cvref_t<_Self, __sender>>(),
-                                                __declval<_Receiver>()));
-      }
-
       // NOT TO SPEC: A sequence sender is subscribed like this, by
       // exec::subscribe (via STDEXEC::__subscribe)
       template <class _Self, receiver _Receiver>
@@ -2590,20 +2638,12 @@ namespace STDEXEC
               && sender_in<__copy_cvref_t<_Self, __sender>, env_of_t<_Receiver>>
       STDEXEC_ATTRIBUTE(nodiscard, always_inline)
       constexpr auto STDEXEC_EXPLICIT_THIS_BEGIN(subscribe)(this _Self &&__self, _Receiver __rcvr)
-        noexcept(__nothrow_subscribe<_Self, _Receiver>()) -> __subscribe_result_t<_Self, _Receiver>
+        noexcept(__subscribe_opstate_t<_Self, _Receiver>::__nothrow_v)
+          -> __subscribe_opstate_t<_Self, _Receiver>
       {
-        if constexpr (__same_as<__own_subscribe_t<_Self, _Receiver>, __facade_operation>)
-        {
-          return __subscribe_opstate_t<_Self, _Receiver>(STDEXEC::__c_upcast<__sender>(
-                                                           static_cast<_Self &&>(__self)),
-                                                         static_cast<_Receiver &&>(__rcvr));
-        }
-        else
-        {
-          return __algorithm<_Tag>::__subscribe_self(STDEXEC::__c_upcast<__sender>(
-                                                       static_cast<_Self &&>(__self)),
-                                                     static_cast<_Receiver &&>(__rcvr));
-        }
+        return __subscribe_opstate_t<_Self, _Receiver>(STDEXEC::__c_upcast<__sender>(
+                                                         static_cast<_Self &&>(__self)),
+                                                       static_cast<_Receiver &&>(__rcvr));
       }
       STDEXEC_EXPLICIT_THIS_END(subscribe)
     };

@@ -51,12 +51,18 @@ namespace STDEXEC
 
     // The type of the child's value: the single value it sends, or a tuple of its values
     template <class _Completions>
-    using __value_of_t = __value_types_t<_Completions, __as_single_value, __qq<__msingle>>;
+    using __value_of_t = __value_types_t<_Completions, __as_single_value, __q<__msingle>>;
 
     template <class _Receiver, class _Value>
     struct __state
     {
       using __value_t = _Value;
+
+      STDEXEC_ATTRIBUTE(host, device)
+      constexpr explicit __state(__ignore, _Receiver &&__rcvr) noexcept
+        : __rcvr_(static_cast<_Receiver &&>(__rcvr))
+      {}
+
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       _Receiver __rcvr_;
     };
@@ -73,22 +79,14 @@ namespace STDEXEC
 
       // The child must complete with a value in exactly one way.
       template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&, _Receiver __rcvr) noexcept
-        -> __state_t<_Sender, _Receiver>
-      {
-        return __state_t<_Sender, _Receiver>{static_cast<_Receiver &&>(__rcvr)};
-      }
-
-      template <class _Sender>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&, __ignore) noexcept
-      {
-        return __mexception<
-          _WHAT_(_SENDER_MUST_HAVE_EXACTLY_ONE_VALUE_COMPLETION_WITH_AT_LEAST_ONE_ARGUMENT_),
-          _WHERE_(_IN_ALGORITHM_, stopped_as_optional_t),
-          _WITH_SENDER_(__facade::__nth_child_of_t<_Sender, 0>)>();
-      }
+      using __state_type = __mcall_or<
+        __qi<__state_t>,
+        __mexception<_WHAT_(
+                       _SENDER_MUST_HAVE_EXACTLY_ONE_VALUE_COMPLETION_WITH_AT_LEAST_ONE_ARGUMENT_),
+                     _WHERE_(_IN_ALGORITHM_, stopped_as_optional_t),
+                     _WITH_SENDER_(__facade::__nth_child_of_t<_Sender, 0>)>,
+        _Sender,
+        _Receiver>;
 
       template <class _State, class _Tag, class... _Args>
       STDEXEC_ATTRIBUTE(host, device)

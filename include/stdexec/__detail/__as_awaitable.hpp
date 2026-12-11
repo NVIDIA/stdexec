@@ -405,7 +405,7 @@ namespace STDEXEC
 
     template <class _Sender, class _Promise>
     concept __awaitable_adapted_sender = sender_in<_Sender, env_of_t<_Promise&>>
-                                      && __minvocable_q<__value_t, _Sender, _Promise>
+                                      && __mcallable_q<__value_t, _Sender, _Promise>
                                       && requires(_Promise& __promise) {
                                            {
                                              __promise.unhandled_stopped()

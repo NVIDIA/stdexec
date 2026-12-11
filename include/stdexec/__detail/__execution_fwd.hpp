@@ -64,14 +64,14 @@ namespace STDEXEC
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class... _Ts>
   using __std_variant =
-    __minvoke_if_c<sizeof...(_Ts) == 0,
-                   __mconst<__detail::__not_a_variant>,
-                   __mtransform<__q1<__decay_t>, __munique<__msort<__qq<std::variant>>>>,
-                   _Ts...>;
+    __mcall_if_c<sizeof...(_Ts) == 0,
+                 __mconst<__detail::__not_a_variant>,
+                 __mtransform<__q1<__decay_t>, __munique<__msort<__q<std::variant>>>>,
+                 _Ts...>;
 
   template <class... _Ts>
   using __nullable_std_variant =
-    __mcall<__munique<__msort<__mbind_front<__qq<std::variant>, std::monostate>>>,
+    __mcall<__munique<__msort<__mbind_front<__q<std::variant>, std::monostate>>>,
             __decay_t<_Ts>...>;
 
   STDEXEC_MODULE_EXPORT_AUTHORING
@@ -568,12 +568,16 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
   STDEXEC_MODULE_EXPORT
   struct get_allocator_t;
   STDEXEC_MODULE_EXPORT
+  struct get_scheduler_allocator_t;
+  STDEXEC_MODULE_EXPORT
   struct get_stop_token_t;
 
   STDEXEC_MODULE_EXPORT
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT forwarding_query_t const forwarding_query;
   STDEXEC_MODULE_EXPORT
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_allocator_t const get_allocator;
+  STDEXEC_MODULE_EXPORT
+  extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_scheduler_allocator_t const get_scheduler_allocator;
   STDEXEC_MODULE_EXPORT
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_stop_token_t const get_stop_token;
 
@@ -612,11 +616,13 @@ namespace STDEXEC
 {
   STDEXEC_P2300_DEPRECATED_SYMBOL(std::forwarding_query_t)
   STDEXEC_P2300_DEPRECATED_SYMBOL(std::get_allocator_t)
+  STDEXEC_P2300_DEPRECATED_SYMBOL(std::get_scheduler_allocator_t)
   STDEXEC_P2300_DEPRECATED_SYMBOL(std::get_stop_token_t)
 
   STDEXEC_P2300_DEPRECATED_SYMBOL(std::forwarding_query)
   STDEXEC_P2300_DEPRECATED_SYMBOL(std::get_stop_token)
   STDEXEC_P2300_DEPRECATED_SYMBOL(std::get_allocator)
+  STDEXEC_P2300_DEPRECATED_SYMBOL(std::get_scheduler_allocator)
 
   STDEXEC_P2300_DEPRECATED_SYMBOL(std::stop_token_of_t)
 

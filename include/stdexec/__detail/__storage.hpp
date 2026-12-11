@@ -25,11 +25,17 @@ import stdexec;
 
 #  include "__execution_fwd.hpp"
 
+#  include "__concepts.hpp"
 #  include "__get_completion_signatures.hpp"
 #  include "__meta.hpp"
+#  include "__receivers.hpp"
 #  include "__sender_concepts.hpp"
 #  include "__tuple.hpp"
 #  include "__variant.hpp"
+
+#  if !STDEXEC_USE_MODULES()
+#    include <exception>
+#  endif
 
 #  include "__prologue.hpp"
 
@@ -70,12 +76,35 @@ namespace STDEXEC
   STDEXEC_MODULE_EXPORT_AUTHORING
   template <class... _Signatures>
   struct __results_storage
-    : __mcall<__mconcat<__qq<__uniqued_variant>>,
-              __mapply_q<__detail::__tuples_for_t, _Signatures>...>
+    : __mcall<__mconcat<__q<__uniqued_variant>>,
+              __mapply<__qi<__detail::__tuples_for_t>, _Signatures>...>
   {
     constexpr __results_storage() noexcept
       : __results_storage::__variant(__no_init)
     {}
+
+    // Saves a completion, decay-copying its arguments. If that throws, saves
+    // the exception as an error instead, for which there is room.
+    template <class _Tag, class... _Args>
+    STDEXEC_ATTRIBUTE(host, device)
+    constexpr void __save(_Tag __tag, _Args&&... __args) noexcept
+    {
+      if constexpr (__nothrow_decay_copyable<_Args...>)
+      {
+        this->__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
+      }
+      else
+      {
+        STDEXEC_TRY
+        {
+          this->__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
+        }
+        STDEXEC_CATCH_ALL
+        {
+          this->__emplace_from(__mktuple, set_error, std::current_exception());
+        }
+      }
+    }
 
     template <class _Self, class _Receiver>
     STDEXEC_ATTRIBUTE(host, device)

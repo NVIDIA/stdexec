@@ -88,8 +88,7 @@ namespace STDEXEC
   {
     //! The type large enough to store the data produced by a sender.
     template <class _Sender, class _Env>
-    using __sender_data_t =
-      __value_types_of_t<_Sender, _Env, __qq<__decayed_tuple>, __qq<__variant>>;
+    using __sender_data_t = __value_types_of_t<_Sender, _Env, __q<__decayed_tuple>, __q<__variant>>;
   }  // namespace __detail
 
   STDEXEC_MODULE_EXPORT

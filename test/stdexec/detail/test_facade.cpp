@@ -367,12 +367,7 @@ namespace
     }
 
     template <class Sender, class Receiver>
-    static constexpr auto
-    __get_state(Sender &&sndr, Receiver rcvr) -> t_schedule_state<Sender, Receiver>
-    {
-      return t_schedule_state<Sender, Receiver>(static_cast<Sender &&>(sndr),
-                                                static_cast<Receiver &&>(rcvr));
-    }
+    using __state_type = t_schedule_state<Sender, Receiver>;
 
     template <class State, class Children>
     static constexpr auto __start(State &state, Children &) noexcept
@@ -622,7 +617,7 @@ namespace
   // The algorithm's own type error, directly and one level down:
   using own_error_t  = decltype(ex::then(needs_env{}, bad_fn_t()));
   using deep_error_t = decltype(ex::when_all(ex::just(1), ex::then(needs_env{}, bad_fn_t())));
-  // A type error reported by __get_state (a child with two value completions):
+  // A type error reported by __state_type (a child with two value completions):
   using state_error_t = decltype(ex::when_all(needs_env{},
                                               ex::upon_error(domain_probe{}, no_throw)));
 

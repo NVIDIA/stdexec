@@ -28,21 +28,13 @@ import stdexec;
 
 // include these after execution_fwd.hpp
 #  include "__continues_on.hpp"
-#  include "__domain.hpp"
 #  include "__env.hpp"
 #  include "__optional.hpp"
-#  include "__schedulers.hpp"
 #  include "__sender_adaptor_closure.hpp"
 #  include "__sender_facade.hpp"
 #  include "__senders.hpp"
 #  include "__storage.hpp"
-#  include "__tuple.hpp"
 #  include "__utility.hpp"
-
-#  if !STDEXEC_USE_MODULES()
-#    include <exception>
-#    include <utility>
-#  endif
 
 #  include "__prologue.hpp"
 
@@ -91,10 +83,9 @@ namespace STDEXEC
   {
     struct __algo;
 
-    // Does the initial sender complete where it starts, however it completes? Then the final
-    // sender starts where the operation started, which the receiver's environment says.
-    template <class _Initial, class _Env>
-    inline constexpr bool __initial_stays_put_v = __stays_put<__decay_t<_Initial>, _Env>;
+    // Makes the secondary environment of the final sender, which starts when
+    // the initial sender completes, however it completes
+    using __mk_env2_t = __facade::__mk_env2_t<set_value_t, set_error_t, set_stopped_t>;
 
     // If the final sender never completes with a value, the results of the initial sender are
     // never sent, so they are not saved.
@@ -118,8 +109,7 @@ namespace STDEXEC
       using __env_t     = env_of_t<_Receiver>;
       using __initial_t = __facade::__nth_child_of_t<_Sender, 0>;
       using __final_t   = __facade::__nth_child_of_t<_Sender, 1>;
-      using __env2_t    = decltype(__trnsfr::__mk_env2(__declval<__cref_t<__initial_t>>(),
-                                                    __declval<__cref_t<__env_t>>()));
+      using __env2_t    = __call_result_t<__mk_env2_t, __cref_t<__initial_t>, __cref_t<__env_t>>;
       using __initial_rcvr_t =
         __facade::__receiver_t<__algo, __facade::__child<0>, __state, _Sender, _Receiver>;
       using __final_rcvr_t =
@@ -136,7 +126,6 @@ namespace STDEXEC
         != 0;
       using __storage_t = __storage_fn<__saves_results>::template __f<
         __facade::__completions_of_t<__algo, __facade::__child<0>, _Sender, _Receiver>>;
-      static constexpr bool __initial_stays_put = __initial_stays_put_v<__initial_t, __env_t>;
 
       // The final sender's operation is connected first. The initial sender's is destroyed
       // before the final sender starts.
@@ -144,7 +133,7 @@ namespace STDEXEC
         noexcept(__nothrow_connectable<__final_t, __final_rcvr_t>
                  && __nothrow_connectable<__initial_t, __initial_rcvr_t>)
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
-        , __env2_(__trnsfr::__mk_env2(__facade::__get_child<0>(__sndr), STDEXEC::get_env(__rcvr_)))
+        , __env2_(__mk_env2_t()(__facade::__get_child<0>(__sndr), STDEXEC::get_env(__rcvr_)))
         , __final_op_(__facade::__make_state_op<_Receiver>(STDEXEC::connect,
                                                            __facade::__get_child<1>(
                                                              static_cast<_Sender&&>(__sndr)),
@@ -169,55 +158,37 @@ namespace STDEXEC
     // __finally_(initial, final): when the initial sender completes, its results are saved,
     // its operation is destroyed, and the final sender is started. When that completes with a
     // value, the saved results are sent. Its errors and stopped completions are sent instead.
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       static constexpr bool __connects_children = false;
 
-      using __facade::__defaults::__env_for;
-      using __facade::__defaults::__get_env;
+      // The initial sender sees the forwarded environment of the receiver.
+      // (__mk_env2_t asks where it completes in that environment.)
+      using __facade::__forwarding_defaults::__env_for;
+      using __facade::__forwarding_defaults::__get_env;
 
-      // The final sender sees where the initial sender completed (see __trnsfr::__mk_env2),
-      // joined with the receiver's environment. Unless the initial sender completes where it
-      // starts, that is not where the operation started, so the receiver's start scheduler and
-      // domain are hidden from it. (The initial sender sees the receiver's environment.)
+      // The final sender starts where the initial sender completed, which its
+      // environment says (see __facade::__mk_env2_t).
       template <class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(__facade::__child<1>,
                                       _Sender const & __sndr,
                                       _Env&&          __env) noexcept
       {
-        auto __env2 = __trnsfr::__mk_env2(__facade::__get_child<0>(__sndr), __env);
-        if constexpr (__initial_stays_put_v<__facade::__nth_child_of_t<_Sender, 0>, _Env>)
-          return __env::__join(std::move(__env2), static_cast<_Env&&>(__env));
-        else
-          return __env::__join(std::move(__env2), __hide_scheduler{static_cast<_Env&&>(__env)});
+        return __mk_env2_t()(__facade::__get_child<0>(__sndr), __env)
+          .__join(static_cast<_Env&&>(__env));
       }
 
       template <class _State>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __get_env(__facade::__child<1>, _State const & __state) noexcept
       {
-        using __env2_t = __decay_t<decltype(__state.__env2_)>;
-        if constexpr (_State::__initial_stays_put)
-          return __env::__join(__env2_t(__state.__env2_), STDEXEC::get_env(__state.__rcvr_));
-        else
-          return __env::__join(__env2_t(__state.__env2_),
-                               __hide_scheduler{STDEXEC::get_env(__state.__rcvr_)});
+        return __state.__env2_.__join(STDEXEC::get_env(__state.__rcvr_));
       }
 
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver>
       using __state_type = __state<_Sender, _Receiver>;
-
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__nothrow_constructible_from<__state<_Sender, _Receiver>, _Sender, _Receiver>)
-          -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(host, device)
@@ -248,21 +219,7 @@ namespace STDEXEC
         }
         else
         {
-          if constexpr (__nothrow_decay_copyable<_Args...>)
-          {
-            __state.__storage_.__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
-          }
-          else
-          {
-            STDEXEC_TRY
-            {
-              __state.__storage_.__emplace_from(__mktuple, __tag, static_cast<_Args&&>(__args)...);
-            }
-            STDEXEC_CATCH_ALL
-            {
-              __state.__storage_.__emplace_from(__mktuple, set_error, std::current_exception());
-            }
-          }
+          __state.__storage_.__save(__tag, static_cast<_Args&&>(__args)...);
           return __algo::__start_final(__state);
         }
       }

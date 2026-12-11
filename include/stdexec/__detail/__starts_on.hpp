@@ -46,66 +46,30 @@ namespace STDEXEC
 
     struct __algo;
 
-    // The type of the child's operation: the one that the state attaches, or, if the state is
-    // for a walk (its receiver is an archetype), a placeholder, since the walk needs only the
-    // state's type. Naming the operation there would instantiate the operations below it,
-    // connected to archetypes. (A class keyed by a bool only, so that the debug information,
-    // which names the class when it names the operation's type, does not repeat the sender's
-    // and the receiver's types.)
-    template <bool _Walking>
-    struct __child_op_of
-    {
-      template <class _Sender, class _State, class _Child, class _Rcvr, class... _Subscribing>
-      using __f =
-        __facade::__child_op_t<__algo, _Sender, 0, _State, _Child, _Rcvr, _Subscribing...>;
-    };
-
-    template <>
-    struct __child_op_of<true>
-    {
-      template <class _Sender, class _State, class _Child, class _Rcvr, class... _Subscribing>
-      using __f = __facade::__walk_op;
-    };
-
-    // The state of a starts_on. If the starts_on is subscribed (_Subscribing is
-    // __facade::__subscribing_t), so is its child, when that is a sequence sender (see
-    // __facade::__attaches_child).
+    // The state of a starts_on: its schedule operation. (The facade connects the
+    // child, or subscribes it if the starts_on is subscribed. _Subscribing says
+    // which, for __facade::__children_of.)
     template <class _Sender, class _Receiver, class... _Subscribing>
     struct __state
     {
       using __env_t        = env_of_t<_Receiver>;
       using __scheduler_t  = __decay_t<__data_of<_Sender>>;
-      using __child_t      = __facade::__nth_child_of_t<_Sender, 0>;
       using __env2_t       = decltype(STDEXEC::__mk_sch_env(__declval<__scheduler_t>(),
                                                       __declval<__cref_t<__env_t>>()));
       using __sched_sndr_t = schedule_result_t<__scheduler_t const &>;
       using __sched_rcvr_t =
         __facade::__receiver_t<__algo, __sched_op, __state, _Sender, _Receiver>;
-      using __child_rcvr_t =
-        __facade::__receiver_t<__algo, __facade::__child<0>, __state, _Sender, _Receiver>;
-      using __child_op_of_t = __child_op_of<__facade::__walking_receiver<_Receiver>>;
-      using __child_op_t =
-        __child_op_of_t::template __f<_Sender, __state, __child_t, __child_rcvr_t, _Subscribing...>;
-
-      static constexpr bool __nothrow_v = __nothrow_callable<schedule_t, __scheduler_t const &>
-                                       && __nothrow_connectable<__sched_sndr_t, __sched_rcvr_t>
-                                       && __facade::__nothrow_attachable_child<__algo,
-                                                                               _Sender,
-                                                                               0,
-                                                                               __state,
-                                                                               __child_t,
-                                                                               __child_rcvr_t,
-                                                                               _Subscribing...>;
 
       // The scheduler is not moved from. (The child's environment holds a copy of it.)
-      constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr) noexcept(__nothrow_v)
+      constexpr explicit __state(_Sender&& __sndr, _Receiver&& __rcvr)
+        noexcept(__nothrow_callable<schedule_t, __scheduler_t const &>
+                 && __nothrow_connectable<__sched_sndr_t, __sched_rcvr_t>)
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
         , __env2_(STDEXEC::__mk_sch_env(__facade::__get_data(__sndr), STDEXEC::get_env(__rcvr_)))
         , __sched_op_(__facade::__make_state_op<_Receiver>(
             STDEXEC::connect,
             STDEXEC::schedule(static_cast<__scheduler_t const &>(__facade::__get_data(__sndr))),
             __sched_rcvr_t{this}))
-        , __child_op_(__attach_child(__facade::__get_child<0>(static_cast<_Sender&&>(__sndr))))
       {}
 
       STDEXEC_IMMOVABLE(__state);
@@ -113,30 +77,7 @@ namespace STDEXEC
       _Receiver      __rcvr_;
       __env2_t const __env2_;
       __facade::__state_op_t<_Receiver, connect_result_t, __sched_sndr_t, __sched_rcvr_t>
-                   __sched_op_;
-      __child_op_t __child_op_;
-
-     private:
-      // Connects the child, or attaches it (see __facade::__attaches_child)
-      STDEXEC_ATTRIBUTE(always_inline)
-      constexpr auto __attach_child(__child_t&& __child) noexcept(__nothrow_v) -> __child_op_t
-      {
-        if constexpr (__facade::__attaches_child<__algo, _Sender, 0>)
-        {
-          using __attach_t =
-            __facade::__attach_child_t<__algo, _Sender, 0, __child_rcvr_t, _Subscribing...>;
-          return __facade::__make_state_op<_Receiver>(__attach_t(),
-                                                      *this,
-                                                      static_cast<__child_t&&>(__child),
-                                                      __child_rcvr_t{this});
-        }
-        else
-        {
-          return __facade::__make_state_op<_Receiver>(STDEXEC::connect,
-                                                      static_cast<__child_t&&>(__child),
-                                                      __child_rcvr_t{this});
-        }
-      }
+        __sched_op_;
     };
 
     // starts_on(sch, sndr): starts a schedule operation on sch. When that completes with a
@@ -151,9 +92,6 @@ namespace STDEXEC
     // Here the child is connected, or subscribed, up front.
     struct __algo : __facade::__defaults
     {
-      // The child is attached with the state, and started by the schedule operation.
-      static constexpr bool __connects_children = false;
-
       template <class _Sender>
       using __item_source = __facade::__child<0>;
 
@@ -204,17 +142,7 @@ namespace STDEXEC
       template <class _Sender, class _Receiver, class... _Subscribing>
       using __state_type = __state<_Sender, _Receiver, _Subscribing...>;
 
-      // (The state of a subscribed starts_on takes __facade::__subscribing_t.)
-      template <class _Sender, class _Receiver, class... _Subscribing>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr, _Subscribing...)
-        noexcept(__state<_Sender, _Receiver, _Subscribing...>::__nothrow_v)
-          -> __state<_Sender, _Receiver, _Subscribing...>
-      {
-        return __state<_Sender, _Receiver, _Subscribing...>(static_cast<_Sender&&>(__sndr),
-                                                            static_cast<_Receiver&&>(__rcvr));
-      }
-
+      // The child is not started yet.
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __start(_State& __state, _Children&) noexcept
@@ -223,11 +151,14 @@ namespace STDEXEC
       }
 
       // On the scheduler: start the child.
-      template <class _State>
+      template <class _Sender, class _Receiver, class... _Subscribing>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __complete(__sched_op, _State& __state, set_value_t) noexcept
+      static constexpr auto __complete(__sched_op,
+                                       __state<_Sender, _Receiver, _Subscribing...>& __state,
+                                       set_value_t) noexcept
       {
-        return __facade::__start_nested<__facade::__child<0>>(__state.__child_op_);
+        return __facade::__children_of<starts_on_t, _Sender, _Receiver, _Subscribing...>(__state)
+          .__start_all();
       }
 
       // The child completed, or the schedule operation failed or was stopped.
@@ -242,16 +173,6 @@ namespace STDEXEC
       }
     };
   }  // namespace __starts_on
-
-  // A starts_on's state is incomplete while the starts_on subscribes its child, since that
-  // operation is part of the state. So the type of its receiver, to which the child's receiver
-  // forwards items, is read from the state's type.
-  template <class _Item, class _Sender, class _Receiver, class... _Subscribing>
-  struct __facade::__state_receiver<__starts_on::__state<_Sender, _Receiver, _Subscribing...>,
-                                    _Item>
-  {
-    using __t = _Receiver;
-  };
 
   //////////////////////////////////////////////////////////////////////////////
   // [exec.starts.on]

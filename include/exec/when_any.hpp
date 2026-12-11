@@ -21,7 +21,7 @@
 #include "../stdexec/stop_token.hpp"
 #include "stoppable_base.hpp"
 
-#include <exception>
+#include <cstddef>
 
 #include "../stdexec/__detail/__prologue.hpp"
 
@@ -65,8 +65,9 @@ namespace experimental::execution
       : stoppable_base_for_t<stop_token_of_t<env_of_t<_Receiver>&>,
                              __state<_Receiver, _ResultVariant>>
     {
-      explicit __state(_Receiver&& __rcvr, std::size_t __n_senders) noexcept
-        : __count_{__n_senders}
+      template <class _Sender>
+      explicit __state(_Sender&&, _Receiver&& __rcvr) noexcept
+        : __count_{__nbr_children_of<_Sender>}
         , __rcvr_{static_cast<_Receiver&&>(__rcvr)}
       {}
 
@@ -125,13 +126,7 @@ namespace experimental::execution
       }
 
       template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender&&, _Receiver __rcvr) noexcept
-        -> __state<_Receiver, __storage_t<_Sender, _Receiver>>
-      {
-        return __state<_Receiver, __storage_t<_Sender, _Receiver>>(static_cast<_Receiver&&>(__rcvr),
-                                                                   __nbr_children_of<_Sender>);
-      }
+      using __state_type = __state<_Receiver, __storage_t<_Sender, _Receiver>>;
 
       // Only forward the request to the children. The callback can still be running on
       // another thread after the last child has arrived, so it must not arrive itself.
@@ -169,29 +164,16 @@ namespace experimental::execution
      private:
       template <class _State, class _Tag, class... _Args>
       STDEXEC_ATTRIBUTE(host, device)
-      static constexpr void __save(_State& __state, _Tag, _Args&&... __args) noexcept
+      static constexpr void __save(_State& __state, _Tag __tag, _Args&&... __args) noexcept
       {
-        using __error_t  = __tuple<set_error_t, std::exception_ptr>;
-        using __result_t = __decayed_tuple<_Tag, _Args...>;
-        bool __expect    = false;
+        bool __expect = false;
         if (__state.__emplaced_.compare_exchange_strong(__expect,
                                                         true,
                                                         __std::memory_order_relaxed,
                                                         __std::memory_order_relaxed))
         {
-          STDEXEC_TRY
-          {
-            // This emplacement can happen only once
-            __state.__result_.template emplace<__result_t>(_Tag{}, static_cast<_Args&&>(__args)...);
-          }
-          STDEXEC_CATCH_ALL
-          {
-            if constexpr (__nothrow_decay_copyable<_Args...>)
-              __std::unreachable();
-            else
-              __state.__result_.template emplace<__error_t>(set_error_t{},
-                                                            std::current_exception());
-          }
+          // This emplacement can happen only once
+          __state.__result_.__save(__tag, static_cast<_Args&&>(__args)...);
 
           // stop pending operations
           __state.__stop_source_.request_stop();

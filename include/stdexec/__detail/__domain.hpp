@@ -165,23 +165,23 @@ namespace STDEXEC
     using __domain_from_set_t =
       __mcall<__if<__mcall<__mcontains<indeterminate_domain<>>, _DomainSet...>,
                    __mconst<indeterminate_domain<>>,
-                   __qq<__indeterminate_domain_t>>,
+                   __q<__indeterminate_domain_t>>,
               _DomainSet...>;
 
     template <class... _Domains>
-    using __make_domain_t = __mcall<__munique<__qq<__domain_from_set_t>>, _Domains...>;
+    using __make_domain_t = __mcall<__munique<__q<__domain_from_set_t>>, _Domains...>;
 
     // Common domain for a set of domains
     template <class... _Domains>
     constexpr auto __common_domain_fn() noexcept
     {
-      if constexpr (__minvocable_q<std::common_type_t, _Domains...>)
+      if constexpr (__mcallable_q<std::common_type_t, _Domains...>)
       {
         return std::common_type_t<_Domains...>{};
       }
       // NOT TO SPEC: If each domain in Domains... is convertible to
       // default_domain, then the common domain is default_domain.
-      else if constexpr (__minvocable_q<std::common_type_t, default_domain, _Domains...>)
+      else if constexpr (__mcallable_q<std::common_type_t, default_domain, _Domains...>)
       {
         return std::common_type_t<default_domain, _Domains...>{};
       }

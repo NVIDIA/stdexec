@@ -738,4 +738,126 @@ namespace
                                                               ex::env<>{});
     CHECK(csch.id_ == 42);
   }
+
+  template <char ID>
+  struct identifiable_domain : public STDEXEC::default_domain
+  {};
+
+  TEST_CASE("let_value tells the secondary sender that it starts on the predecessor's value "
+            "completion scheduler, even when the predecessor can also complete with an error",
+            "[adaptors][let_value]")
+  {
+    using scheduler_t = basic_inline_scheduler<identifiable_domain<'A'>>;
+
+    scheduler_t sched;
+
+    auto sndr = STDEXEC::schedule(sched)
+              | STDEXEC::bulk(STDEXEC::par, 1, [](int) noexcept(false) -> void {})
+              | STDEXEC::let_value(
+                  []()
+                  {
+                    return STDEXEC::read_env(STDEXEC::get_start_scheduler)
+                         | STDEXEC::then([]<typename T>(T)
+                                         { STATIC_CHECK(std::same_as<T, scheduler_t>); });
+                  });
+
+    auto opstate = STDEXEC::connect(std::move(sndr), expect_void_receiver{});
+    STDEXEC::start(opstate);
+  }
+
+  // A sender that says nothing about where it completes
+  struct opaque_sender
+  {
+    using sender_concept        = ex::sender_tag;
+    using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
+
+    template <class Rcvr>
+    struct op
+    {
+      using operation_state_concept = ex::operation_state_tag;
+
+      void start() & noexcept
+      {
+        ex::set_value(static_cast<Rcvr&&>(rcvr_));
+      }
+
+      Rcvr rcvr_;
+    };
+
+    template <class Rcvr>
+    auto connect(Rcvr rcvr) const -> op<Rcvr>
+    {
+      return op<Rcvr>{static_cast<Rcvr&&>(rcvr)};
+    }
+  };
+
+  // A sender that completes with whether its receiver's environment says where
+  // it starts
+  struct start_scheduler_probe
+  {
+    using sender_concept        = ex::sender_tag;
+    using completion_signatures = ex::completion_signatures<ex::set_value_t(bool)>;
+
+    template <class Rcvr>
+    struct op
+    {
+      using operation_state_concept = ex::operation_state_tag;
+
+      void start() & noexcept
+      {
+        constexpr bool sees_start_scheduler = requires(ex::env_of_t<Rcvr> const & env) {
+          ex::get_start_scheduler(env);
+        };
+        ex::set_value(static_cast<Rcvr&&>(rcvr_), bool{sees_start_scheduler});
+      }
+
+      Rcvr rcvr_;
+    };
+
+    template <class Rcvr>
+    auto connect(Rcvr rcvr) const -> op<Rcvr>
+    {
+      return op<Rcvr>{static_cast<Rcvr&&>(rcvr)};
+    }
+  };
+
+  template <class Sndr, class Env>
+  concept has_value_completion_scheduler_in = requires(Sndr const & sndr, Env const & env) {
+    ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(sndr), env);
+  };
+
+  // The secondary sender starts where the predecessor completed with a value,
+  // which is where the let_value started only if the predecessor completes with
+  // a value where it starts.
+  TEST_CASE("let_value hides the receiver's start scheduler from a secondary sender that may "
+            "not start there",
+            "[adaptors][let_value]")
+  {
+    ex::run_loop loop;
+    auto         env = ex::prop{ex::get_start_scheduler, loop.get_scheduler()};
+    using env_t      = decltype(env);
+
+    // just() completes where it starts, which is not known after
+    // opaque_sender{}.
+    auto after_opaque = ex::let_value(opaque_sender{}, []() noexcept { return ex::just(); });
+    static_assert(!has_value_completion_scheduler_in<decltype(after_opaque), env_t>);
+    (void) after_opaque;
+
+    // After a predecessor that completes where it starts, it is where the
+    // let_value started.
+    auto after_just = ex::let_value(ex::just(), []() noexcept { return ex::just(); });
+    CHECK(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(after_just), env)
+          == loop.get_scheduler());
+
+    // At run time, the receiver's start scheduler is hidden from such a sender.
+    auto [hidden] = ex::sync_wait(ex::let_value(opaque_sender{},
+                                                []() noexcept { return start_scheduler_probe{}; }))
+                      .value();
+    CHECK_FALSE(hidden);
+
+    auto [visible] = ex::sync_wait(
+                       ex::let_value(ex::just(), []() noexcept { return start_scheduler_probe{}; }))
+                       .value();
+    CHECK(visible);
+  }
 }  // namespace

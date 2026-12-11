@@ -26,6 +26,7 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
+#  include "__env.hpp"
 #  include "__schedulers.hpp"
 #  include "__sender_facade.hpp"
 #  include "__sender_introspection.hpp"
@@ -46,7 +47,9 @@ namespace STDEXEC
 
   namespace __seq
   {
-    using __mk_env2_t = __mk_secondary_env_t<set_value_t>;
+    // Says where a sender completes with a value, which is where the sender
+    // after it starts
+    using __mk_where_t = __mk_secondary_env_t<set_value_t>;
 
     // The first sender is connected from the sequence, with the sequence's value category.
     // The later ones are stored decayed, and connected as rvalues.
@@ -79,9 +82,11 @@ namespace STDEXEC
     template <std::size_t _Idx, class _Sender, class _Env>
     consteval auto __starts_at_start() noexcept -> bool;
 
-    // The secondary environment of the _Idx-th sender (_Idx >= 1): where the sender before it
-    // completed, in that sender's environment. The receiver's environment is passed by
-    // reference, so that this has the same type at run time as in the walk.
+    // The secondary environment of the _Idx-th sender (_Idx >= 1): where the
+    // sender before it completed, in that sender's environment, and whether
+    // the _Idx-th sender starts where the sequence started (see
+    // __starts_at_start). The receiver's environment is passed by reference,
+    // so that this has the same type at run time as in the walk.
     template <std::size_t _Idx, class _Sender, class _Env>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto __env2_for(_Sender const &__sndr, _Env const &__env) noexcept;
@@ -89,20 +94,15 @@ namespace STDEXEC
     // The environment of the _Idx-th sender. The first sees the receiver's, forwarded. Each
     // one after it sees where the one before it completed, and the receiver's environment,
     // whose start scheduler and domain are hidden unless the sender starts where the sequence
-    // started (see __starts_at_start). (Otherwise, after a sender that does not say where it
-    // completes, a sender that completes where it starts would claim to complete where the
-    // sequence started.)
+    // started (see __facade::__env2).
     template <std::size_t _Idx, class _Sender, class _Env>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto __env_of(_Sender const &__sndr, _Env &&__env) noexcept
     {
       if constexpr (_Idx == 0)
         return __fwd_env(static_cast<_Env &&>(__env));
-      else if constexpr (__seq::__starts_at_start<_Idx, _Sender, __decay_t<_Env>>())
-        return __env::__join(__seq::__env2_for<_Idx>(__sndr, __env), static_cast<_Env &&>(__env));
       else
-        return __env::__join(__seq::__env2_for<_Idx>(__sndr, __env),
-                             __hide_scheduler{static_cast<_Env &&>(__env)});
+        return __seq::__env2_for<_Idx>(__sndr, __env).__join(static_cast<_Env &&>(__env));
     }
 
     template <std::size_t _Idx, class _Sender, class _Env>
@@ -112,14 +112,20 @@ namespace STDEXEC
       static_assert(_Idx != 0);
       // A sender that does not type-check in its environment cannot be connected, but the
       // facade still computes its attributes.
-      using __env_t = decltype(__seq::__env_of<_Idx - 1>(__sndr, __env));
-      if constexpr (__callable<__mk_env2_t,
-                               __facade::__nth_child_of_t<_Sender, _Idx - 1> const &,
-                               __env_t const &>)
-        return __mk_env2_t()(__facade::__get_child<_Idx - 1>(__sndr),
-                             __seq::__env_of<_Idx - 1>(__sndr, __env));
+      using __env_t             = decltype(__seq::__env_of<_Idx - 1>(__sndr, __env));
+      using __child_t           = __facade::__nth_child_of_t<_Sender, _Idx - 1>;
+      constexpr bool __at_start = __seq::__starts_at_start<_Idx, _Sender, _Env>();
+      if constexpr (__callable<__mk_where_t, __child_t const &, __env_t const &>)
+      {
+        using __where_t = __call_result_t<__mk_where_t, __child_t const &, __env_t const &>;
+        return __facade::__env2<__where_t, __at_start>{
+          __mk_where_t()(__facade::__get_child<_Idx - 1>(__sndr),
+                         __seq::__env_of<_Idx - 1>(__sndr, __env))};
+      }
       else
-        return env{};
+      {
+        return __facade::__env2<env<>, __at_start>{};
+      }
     }
 
     // Does the _Idx-th sender start where the sequence started? It does if the senders
@@ -142,9 +148,17 @@ namespace STDEXEC
 
     struct __algo;
 
+    // The operation of a sender of a sequence, which is connected, or subscribed
+    // with _Subscribe (see __seq_state::__subscribes)
+    template <class _Subscribe, class _State, class _Child, class _Rcvr>
+    using __subscribed_op_t = __call_result_t<_Subscribe, _State &, _Child, _Rcvr>;
+
+    template <class _Subscribe, class _State, class _Child, class _Rcvr>
+    using __connected_op_t = connect_result_t<_Child, _Rcvr>;
+
     // The state of a sequence. If the sequence is subscribed (_Subscribing is
-    // __facade::__subscribing_t), so is its item source, the last sender, when that is a
-    // sequence sender (see __facade::__attaches_child).
+    // __facade::__subscribing_t), so is its item source, the last sender, when
+    // that is a sequence sender (see __subscribes).
     template <class _Sender, class _Receiver, class _Indices, class... _Subscribing>
     struct __seq_state;
 
@@ -162,55 +176,66 @@ namespace STDEXEC
       using __receiver_t =
         __facade::__receiver_t<__algo, __facade::__child<_Idx>, __seq_state, _Sender, _Receiver>;
 
-      // Is the _Idx-th sender the item source, attached with __attach_t? (See
-      // __facade::__attaches_child.)
+      // Is the _Idx-th sender the sequence's item source, the last sender, and
+      // a sequence sender?
       template <std::size_t _Idx>
-      static consteval auto __attaches() noexcept -> bool
+      static consteval auto __is_item_sequence() noexcept -> bool
       {
-        return __facade::__attaches_child<__algo, _Sender, _Idx>;
+        return _Idx + 1 == __nbr
+            && __sequence_sender_tagged<__facade::__nth_child_of_t<_Sender, _Idx>>;
       }
 
+      // Is the _Idx-th sender subscribed? Such an item source is, when the
+      // sequence is. The other senders are connected, and so is it otherwise.
       template <std::size_t _Idx>
-      using __attach_t =
-        __facade::__attach_child_t<__algo, _Sender, _Idx, __receiver_t<_Idx>, _Subscribing...>;
+      static consteval auto __subscribes() noexcept -> bool
+      {
+        return sizeof...(_Subscribing) != 0 && __is_item_sequence<_Idx>();
+      }
+
+      // Subscribes the _Idx-th sender as the facade does by default (__algo,
+      // which is incomplete here, does not override __subscribe). It is given
+      // the state, the sender and its receiver.
+      template <std::size_t _Idx>
+      using __subscribe_t = __facade::__attach_child_fn<__facade::__defaults, _Idx, true>;
 
       // The operation of the _Idx-th sender. (A class template rather than an alias: MSVC
       // 14.52 substitutes an alias template used in the pattern of a pack expansion over
       // _Is, __op_t<_Is>..., before expanding it, and then fails to forward the resulting
-      // arguments through __minvoke_if_c with error C3546.)
+      // arguments through __mcall_if_c with error C3546.)
       template <std::size_t _Idx>
       struct __op
       {
-        using __t = __facade::__child_op_t<__algo,
-                                           _Sender,
-                                           _Idx,
-                                           __seq_state,
-                                           __sender_t<_Idx>,
-                                           __receiver_t<_Idx>,
-                                           _Subscribing...>;
+        using __t = __mcall_if_c<__subscribes<_Idx>(),
+                                 __qi<__subscribed_op_t>,
+                                 __qi<__connected_op_t>,
+                                 __subscribe_t<_Idx>,
+                                 __seq_state,
+                                 __sender_t<_Idx>,
+                                 __receiver_t<_Idx>>;
       };
 
-      // Can making the operation of the _Idx-th sender throw?
+      // Can making the operation of the _Idx-th sender throw? In a walk, where
+      // the receiver is an archetype, an item source that is a sequence sender
+      // is not asked: the archetype cannot subscribe it, and connecting a
+      // sequence sender can be ill-formed. It is assumed that it can throw.
       template <std::size_t _Idx>
       static consteval auto __nothrow_attach() noexcept -> bool
       {
-        return __facade::__nothrow_attachable_child<__algo,
-                                                    _Sender,
-                                                    _Idx,
-                                                    __seq_state,
-                                                    __sender_t<_Idx>,
-                                                    __receiver_t<_Idx>,
-                                                    _Subscribing...>;
+        if constexpr (__facade::__walking_receiver<_Receiver> && __is_item_sequence<_Idx>())
+          return false;
+        else if constexpr (__subscribes<_Idx>())
+          return __nothrow_callable<__subscribe_t<_Idx>,
+                                    __seq_state &,
+                                    __sender_t<_Idx>,
+                                    __receiver_t<_Idx>>;
+        else
+          return __nothrow_connectable<__sender_t<_Idx>, __receiver_t<_Idx>>;
       }
 
       template <std::size_t _Idx>
       using __env2_t = decltype(__seq::__env2_for<_Idx>(__declval<__cref_t<_Sender>>(),
                                                         __declval<__env_t const &>()));
-
-      // Does the _Idx-th sender start where the sequence started? (See __env_of.)
-      template <std::size_t _Idx>
-      static constexpr bool __at_start_v =
-        __seq::__starts_at_start<_Idx, __decay_t<_Sender>, __decay_t<__env_t>>();
 
       template <class _Indices>
       struct __later;
@@ -256,10 +281,10 @@ namespace STDEXEC
       {
         if constexpr (__nbr != 0)
         {
-          if constexpr (__attaches<0>())
+          if constexpr (__subscribes<0>())
           {
             __facade::__emplace_state_op<_Receiver>(__ops_,
-                                                    __attach_t<0>(),
+                                                    __subscribe_t<0>(),
                                                     *this,
                                                     __facade::__get_child<0>(
                                                       static_cast<_Sender &&>(__sndr)),
@@ -302,7 +327,8 @@ namespace STDEXEC
     // complete with set_value_t(), which starts the next. Other completions of any of them,
     // and every completion of the last, are the operation's. If the last is a sequence
     // sender, so is the sequence. Its items are the last sender's, which it subscribes when
-    // the sequence is subscribed.
+    // the sequence is subscribed. (As the item source, the last sender also
+    // answers the forwarding queries that are not completion queries.)
     struct __algo : __facade::__defaults
     {
       static constexpr bool __connects_children = false;
@@ -336,25 +362,9 @@ namespace STDEXEC
         }
         else
         {
-          using __env2_t = __decay_t<decltype(STDEXEC::__get<_Idx - 1>(__state.__env2s_))>;
-          if constexpr (_State::template __at_start_v<_Idx>)
-            return __env::__join(__env2_t(STDEXEC::__get<_Idx - 1>(__state.__env2s_)),
-                                 STDEXEC::get_env(__state.__rcvr_));
-          else
-            return __env::__join(__env2_t(STDEXEC::__get<_Idx - 1>(__state.__env2s_)),
-                                 __hide_scheduler{STDEXEC::get_env(__state.__rcvr_)});
+          return STDEXEC::__get<_Idx - 1>(__state.__env2s_)
+            .__join(STDEXEC::get_env(__state.__rcvr_));
         }
-      }
-
-      // Forwarding queries are answered by the last sender.
-      template <class _Sender>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __fwd_sender(_Sender const &__sndr) noexcept -> decltype(auto)
-      {
-        if constexpr (__facade::__nbr_children_v<_Sender> != 0)
-          return __facade::__get_child<__facade::__nbr_children_v<_Sender> - 1>(__sndr);
-        else
-          return __facade::__no_attrs();
       }
 
       template <class _Sender, class _Receiver, class... _Subscribing>
@@ -364,29 +374,6 @@ namespace STDEXEC
       // (See __facade::__state_type_t.)
       template <class _Sender, class _Receiver, class... _Subscribing>
       using __state_type = __state_t<_Sender, _Receiver, _Subscribing...>;
-
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&__sndr, _Receiver __rcvr)
-        noexcept(__state_t<_Sender, _Receiver>::__nothrow_v) -> __state_t<_Sender, _Receiver>
-      {
-        return __state_t<_Sender, _Receiver>(static_cast<_Sender &&>(__sndr),
-                                             static_cast<_Receiver &&>(__rcvr));
-      }
-
-      // The state of a subscribed sequence, which subscribes its last sender
-      template <class _Sender, class _Receiver>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(_Sender &&__sndr,
-                                        _Receiver __rcvr,
-                                        __facade::__subscribing_t)
-        noexcept(__state_t<_Sender, _Receiver, __facade::__subscribing_t>::__nothrow_v)
-          -> __state_t<_Sender, _Receiver, __facade::__subscribing_t>
-      {
-        return __state_t<_Sender, _Receiver, __facade::__subscribing_t>(
-          static_cast<_Sender &&>(__sndr),
-          static_cast<_Receiver &&>(__rcvr));
-      }
 
       template <class _State, class _Children>
       STDEXEC_ATTRIBUTE(host, device)
@@ -455,15 +442,15 @@ namespace STDEXEC
         }
         else
         {
-          // Connecting (or attaching) the next sender destroys the operation of the one that
+          // Connecting (or subscribing) the next sender destroys the operation of the one that
           // just completed.
           auto __start = [&]()
           {
-            if constexpr (_State::template __attaches<_Idx>())
+            if constexpr (_State::template __subscribes<_Idx>())
             {
-              using __attach_t = _State::template __attach_t<_Idx>;
-              auto &__op       = __state.__ops_.__emplace_from(
-                __attach_t(),
+              using __subscribe_t = _State::template __subscribe_t<_Idx>;
+              auto &__op          = __state.__ops_.__emplace_from(
+                __subscribe_t(),
                 __state,
                 static_cast<__sender_t &&>(STDEXEC::__get<_Idx - 1>(__state.__sndrs_)),
                 __receiver_t{&__state});

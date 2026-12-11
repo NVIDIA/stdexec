@@ -18,7 +18,7 @@
 #include "../stdexec/__detail/__storage.hpp"
 #include "../stdexec/execution.hpp"
 
-#include <exception>
+#include <utility>
 
 #include "../stdexec/__detail/__prologue.hpp"
 
@@ -95,8 +95,8 @@ namespace experimental::execution
     // compute the corresponding completion signatures, where each signature is
     // of the form `Tag(const Args&...)`.
     template <class... AsyncResults>
-    using _cache_sndr_completions_t =
-      STDEXEC::completion_signatures<STDEXEC::__mapply<STDEXEC::__q<_cref_sig_t>, AsyncResults>...>;
+    using _cache_sndr_completions_t = STDEXEC::completion_signatures<
+      STDEXEC::__mapply<STDEXEC::__qi<_cref_sig_t>, AsyncResults>...>;
 
     template <class Rcvr, class Variant>
     struct _cache_opstate
@@ -121,7 +121,7 @@ namespace experimental::execution
       STDEXEC_ATTRIBUTE(host, device)
       static consteval auto get_completion_signatures()
       {
-        return STDEXEC::__mapply<STDEXEC::__qq<_cache_sndr_completions_t>, Variant>{};
+        return STDEXEC::__mapply<STDEXEC::__q<_cache_sndr_completions_t>, Variant>{};
       }
 
       template <class Rcvr>
@@ -151,6 +151,12 @@ namespace experimental::execution
     {};
 
     struct _algo;
+
+    // Makes the secondary environment of the forked operations, which start
+    // when the child completes, however it completes
+    using _mk_env2_t = STDEXEC::__facade::__mk_env2_t<STDEXEC::set_value_t,
+                                                      STDEXEC::set_error_t,
+                                                      STDEXEC::set_stopped_t>;
 
     template <class Sndr, class... Env>
     using _child_domain_t =
@@ -229,11 +235,9 @@ namespace experimental::execution
       using _child_rcvr_t =
         STDEXEC::__facade::__receiver_t<_algo, STDEXEC::__facade::__child<0>, _state, Sndr, Rcvr>;
       using _fork_rcvr_t = STDEXEC::__facade::__receiver_t<_algo, _fork_op, _state, Sndr, Rcvr>;
-      using _env2_t      = decltype(STDEXEC::__trnsfr::__mk_env2(
-        STDEXEC::__declval<STDEXEC::__cref_t<_child_t>>(),
-        STDEXEC::__declval<STDEXEC::__decay_t<STDEXEC::env_of_t<Rcvr>> const &>()));
-      static constexpr bool _child_stays_put =
-        STDEXEC::__trnsfr::__child_stays_put_v<_child_t, STDEXEC::env_of_t<Rcvr>>;
+      using _env2_t      = STDEXEC::__call_result_t<_mk_env2_t,
+                                                    STDEXEC::__cref_t<_child_t>,
+                                                    STDEXEC::__cref_t<STDEXEC::env_of_t<Rcvr>>>;
 
       // (A walk's state holds placeholders: see _op_of.)
       using _connectable_of_t = _connectable_of<STDEXEC::__facade::__walking_receiver<Rcvr>>;
@@ -253,8 +257,7 @@ namespace experimental::execution
       STDEXEC_ATTRIBUTE(host, device)
       constexpr explicit _state(Sndr&& sndr, Rcvr&& rcvr) noexcept(_nothrow_v)
         : __rcvr_(static_cast<Rcvr&&>(rcvr))
-        , __env2_(STDEXEC::__trnsfr::__mk_env2(STDEXEC::__facade::__get_child<0>(sndr),
-                                               STDEXEC::get_env(__rcvr_)))
+        , __env2_(_mk_env2_t()(STDEXEC::__facade::__get_child<0>(sndr), STDEXEC::get_env(__rcvr_)))
         , _fork_op_(_state::_connect_fork(static_cast<Sndr&&>(sndr), this))
       {
         if constexpr (_connectable && !STDEXEC::__facade::__walking_receiver<Rcvr>)
@@ -296,7 +299,15 @@ namespace experimental::execution
     // fork_join(sndr, closures...): when the child completes, its results are cached, its
     // operation is destroyed, and when_all(closures(cache)...) is started, where cache is a
     // sender of the cached results (by const reference). Its completions are the operation's.
-    struct _algo : STDEXEC::__facade::__defaults
+    // Can the predecessor be forked, for a receiver of type Rcvr? Its domain
+    // must be known, and its results must be decay-copyable. (The second is
+    // asked only if the first holds.)
+    template <class Sndr, class Rcvr>
+    concept _has_state =
+      STDEXEC::__mcallable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>
+      && STDEXEC::__decay_copyable_results_t<__child_completions_of_t<Sndr, Rcvr>>::value;
+
+    struct _algo : STDEXEC::__facade::__forwarding_defaults
     {
       static constexpr bool __connects_children = false;
 
@@ -304,57 +315,28 @@ namespace experimental::execution
       // customizations, cannot always be known without an environment.
       template <class Sndr>
       static constexpr bool __depends_on_env =
-        !STDEXEC::__minvocable_q<_child_domain_t, STDEXEC::__decay_t<Sndr>>;
-
-      using STDEXEC::__facade::__defaults::__env_for;
-      using STDEXEC::__facade::__defaults::__get_env;
+        !STDEXEC::__mcallable_q<_child_domain_t, STDEXEC::__decay_t<Sndr>>;
 
       // The child sees the forwarded environment of the receiver.
-      template <class Sndr, class Env>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __env_for(STDEXEC::__facade::__child<0>,
-                                      Sndr const &,
-                                      Env&& env) noexcept -> STDEXEC::__fwd_env_t<Env>
-      {
-        return STDEXEC::__fwd_env(static_cast<Env&&>(env));
-      }
+      using STDEXEC::__facade::__forwarding_defaults::__env_for;
+      using STDEXEC::__facade::__forwarding_defaults::__get_env;
 
-      template <class State>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      static constexpr auto __get_env(STDEXEC::__facade::__child<0>, State const & state) noexcept
-        -> decltype(auto)
-      {
-        return STDEXEC::__fwd_env(STDEXEC::get_env(state.__rcvr_));
-      }
-
-      // The forked operations start where the child completed, which they see (see
-      // __trnsfr::__mk_env2). Unless the child completes where it starts, that is not where the
-      // operation started, so the receiver's start scheduler and domain are hidden from them.
-      // (The cache sender completes inline, where it starts.)
+      // The forked operations start where the child completed, which their
+      // environment says (see __facade::__mk_env2_t). (The cache sender
+      // completes inline, where it starts.)
       template <class Sndr, class Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(_fork_op, Sndr const & sndr, Env&& env) noexcept
       {
-        auto env2 = STDEXEC::__trnsfr::__mk_env2(STDEXEC::__facade::__get_child<0>(sndr), env);
-        if constexpr (STDEXEC::__trnsfr::__child_stays_put_v<
-                        STDEXEC::__facade::__nth_child_of_t<Sndr, 0>,
-                        Env>)
-          return STDEXEC::__env::__join(std::move(env2), static_cast<Env&&>(env));
-        else
-          return STDEXEC::__env::__join(std::move(env2),
-                                        STDEXEC::__hide_scheduler{static_cast<Env&&>(env)});
+        return _mk_env2_t()(STDEXEC::__facade::__get_child<0>(sndr), env)
+          .__join(static_cast<Env&&>(env));
       }
 
       template <class State>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __get_env(_fork_op, State const & state) noexcept
       {
-        using env2_t = STDEXEC::__decay_t<decltype(state.__env2_)>;
-        if constexpr (State::_child_stays_put)
-          return STDEXEC::__env::__join(env2_t(state.__env2_), STDEXEC::get_env(state.__rcvr_));
-        else
-          return STDEXEC::__env::__join(env2_t(state.__env2_),
-                                        STDEXEC::__hide_scheduler{STDEXEC::get_env(state.__rcvr_)});
+        return state.__env2_.__join(STDEXEC::get_env(state.__rcvr_));
       }
 
       // Customizations are found in the domain where the child completes with a value, in
@@ -397,44 +379,24 @@ namespace experimental::execution
         }
       }
 
-      // The _StateT template-template parameter exists so that the __state_type
-      // alias below can compute the return type of __get_state without needing
-      // to know if it throws.
-      template <template <class...> class _StateT = _state, class Sndr, class Rcvr>
-        requires STDEXEC::__minvocable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>
-              && STDEXEC::__decay_copyable_results_t<__child_completions_of_t<Sndr, Rcvr>>::value
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(Sndr&& sndr, Rcvr rcvr)
-        noexcept(STDEXEC::__nothrow_constructible_from<_StateT<Sndr, Rcvr>, Sndr, Rcvr>)
-          -> _state<Sndr, Rcvr>
-      {
-        return _state<Sndr, Rcvr>(static_cast<Sndr&&>(sndr), static_cast<Rcvr&&>(rcvr));
-      }
-
-      template <template <class...> class _StateT = _state, class Sndr, class Rcvr>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __get_state(Sndr&&, Rcvr) noexcept
-      {
-        using namespace STDEXEC;
-        if constexpr (__minvocable_q<_child_domain_t, Sndr, env_of_t<Rcvr>>)
-        {
-          return __mexception<_WHAT_(_PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_),
-                              _IN_ALGORITHM_(fork_join_t)>();
-        }
-        else
-        {
-          return __mexception<INVALID_ARGUMENTS_TO_FORK_JOIN,
-                              _WITH_SENDERS_(__facade::__nth_child_of_t<Sndr, 0>),
-                              _WITH_ENVIRONMENT_(env_of_t<Rcvr>)>();
-        }
-      }
-
-      // The type that __get_state returns, named without asking whether it can
-      // throw (see __facade::__state_type_t).
+      // Why there is no state
       template <class Sndr, class Rcvr>
-      using __state_type = decltype(_algo::__get_state<STDEXEC::__mconst<STDEXEC::__ignore>::__f>(
-        STDEXEC::__declval<Sndr>(),
-        STDEXEC::__declval<Rcvr>()));
+      using _state_error_t = STDEXEC::__if_c<
+        STDEXEC::__mcallable_q<_child_domain_t, Sndr, STDEXEC::env_of_t<Rcvr>>,
+        STDEXEC::__mexception<STDEXEC::_WHAT_(STDEXEC::_PREDECESSOR_RESULTS_ARE_NOT_DECAY_COPYABLE_),
+                              STDEXEC::_IN_ALGORITHM_(fork_join_t)>,
+        STDEXEC::__mexception<INVALID_ARGUMENTS_TO_FORK_JOIN,
+                              STDEXEC::_WITH_SENDERS_(STDEXEC::__facade::__nth_child_of_t<Sndr, 0>),
+                              STDEXEC::_WITH_ENVIRONMENT_(STDEXEC::env_of_t<Rcvr>)>>;
+
+      // The state, or the reason there is none. (Named without asking whether
+      // making the state can throw: see __facade::__state_type_t.)
+      template <class Sndr, class Rcvr>
+      using __state_type = STDEXEC::__mcall2<STDEXEC::__if_c<_has_state<Sndr, Rcvr>,
+                                                             STDEXEC::__q2<_state>,
+                                                             STDEXEC::__q2<_state_error_t>>,
+                                             Sndr,
+                                             Rcvr>;
 
       template <class State, class Children>
       STDEXEC_ATTRIBUTE(host, device)
@@ -448,7 +410,7 @@ namespace experimental::execution
             STDEXEC::__facade::__starts<STDEXEC::__facade::__child<0>>>();
       }
 
-      using STDEXEC::__facade::__defaults::__complete;
+      using STDEXEC::__facade::__forwarding_defaults::__complete;
 
       // The child completed: cache its results (or, if decay-copying them throws, the
       // exception, as an error), destroy its operation, and start the forked operations.
@@ -459,23 +421,7 @@ namespace experimental::execution
                                        Tag    tag,
                                        Args&&... args) noexcept
       {
-        if constexpr (STDEXEC::__nothrow_decay_copyable<Args...>)
-        {
-          state._cache_.__emplace_from(STDEXEC::__mktuple, tag, static_cast<Args&&>(args)...);
-        }
-        else
-        {
-          STDEXEC_TRY
-          {
-            state._cache_.__emplace_from(STDEXEC::__mktuple, tag, static_cast<Args&&>(args)...);
-          }
-          STDEXEC_CATCH_ALL
-          {
-            state._cache_.__emplace_from(STDEXEC::__mktuple,
-                                         STDEXEC::set_error,
-                                         ::std::current_exception());
-          }
-        }
+        state._cache_.__save(tag, static_cast<Args&&>(args)...);
         state._child_op_.reset();
         if constexpr (State::_connectable)
           return STDEXEC::__facade::__start_nested<_fork_op>(state._fork_op_);

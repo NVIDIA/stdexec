@@ -96,7 +96,7 @@ namespace experimental::execution
       }
 
       // (The walk does not call the function, so it does not ask what the function returns.)
-      using __result_t = __minvoke_or_q<__call_result_t, void, __fun_t, __context_t&>;
+      using __result_t = __mcall_or<__qi<__call_result_t>, void, __fun_t, __context_t&>;
       using __result_storage_t =
         __if_c<__facade::__walking_receiver<_Receiver> || __same_as<__result_t, void>,
                __void,
@@ -168,12 +168,7 @@ namespace experimental::execution
       }
 
       template <class _Sender, class _Receiver>
-      static constexpr auto __get_state(_Sender&& __sndr, _Receiver __rcvr)
-        noexcept(__state<_Sender, _Receiver>::__nothrow_v) -> __state<_Sender, _Receiver>
-      {
-        return __state<_Sender, _Receiver>(static_cast<_Sender&&>(__sndr),
-                                           static_cast<_Receiver&&>(__rcvr));
-      }
+      using __state_type = __state<_Sender, _Receiver>;
 
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept
