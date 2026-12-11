@@ -965,33 +965,6 @@ namespace STDEXEC
     _Sch __sch_;
   };
 
-  namespace __detail
-  {
-    // Implementation of the get_start_scheduler_t query for
-    // __receiver_proxy_base and __proxy_env from
-    // __parallel_scheduler_backend.hpp.
-    template <class _Rcvr, class _Proxy, bool _Infallible, bool _Unstoppable>
-    constexpr void __receiver_proxy_base<_Rcvr, _Proxy, _Infallible, _Unstoppable>::__query(
-      get_start_scheduler_t,
-      __type_index __value_type,
-      void*        __dest) const noexcept
-    {
-      // dependent on _Rcvr so that task_scheduler is not instantiated until used
-      using __task_sched_t = typename __task::__defer<task_scheduler, _Rcvr>::__t;
-      if (__value_type == __mtypeid<__task_sched_t>)
-      {
-        if constexpr (__callable<get_start_scheduler_t, env_of_t<_Rcvr>>)
-        {
-          using __sched_t = __call_result_t<get_start_scheduler_t, env_of_t<_Rcvr>>;
-          if constexpr (__std::constructible_from<__task_sched_t, __sched_t>)
-          {
-            auto& __val = *static_cast<std::optional<__task_sched_t>*>(__dest);
-            __val.emplace(get_start_scheduler(get_env(__rcvr_)));
-          }
-        }
-      }
-    }
-  }  // namespace __detail
 }  // namespace STDEXEC
 
 // NOLINTEND(bugprone-derived-method-shadowing-base-method)
