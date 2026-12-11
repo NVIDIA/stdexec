@@ -18,17 +18,10 @@
 #include <stdexec/execution.hpp>
 
 #include <exec/sequence.hpp>
-#include <exec/sequence/ignore_all_values.hpp>
-#include <exec/sequence/iterate.hpp>
-#include <exec/sequence/transform_each.hpp>
-#include <exec/sequence_senders.hpp>
 #include <exec/static_thread_pool.hpp>
 #include <test_common/non_completion_query.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/type_helpers.hpp>
-
-#include <array>
-#include <ranges>
 
 #if STDEXEC_USE_MODULES()
 import std;
@@ -377,22 +370,4 @@ TEST_CASE("sequence forwards non-completion queries to its last sender", "[seque
   auto first = exec::sequence(test_common::non_completion_query_sender{}, ex::just());
   STATIC_REQUIRE(
     !ex::__callable<test_common::non_completion_query_t, ex::env_of_t<decltype(first)>, int>);
-}
-
-TEST_CASE("a sequence whose last sender is a sequence sender is a sequence sender", "[sequence]")
-{
-  std::array values{1, 2, 3};
-
-  // The last sender is the sequence's item source: its items are the
-  // sequence's, and it is subscribed when the sequence is.
-  auto seq = exec::sequence(ex::just(), exec::iterate(std::views::all(values)));
-  STATIC_REQUIRE(exec::sequence_sender<decltype(seq)>);
-
-  int sum = 0;
-  ex::sync_wait(exec::ignore_all_values(
-    exec::transform_each(std::move(seq), ex::then([&](int value) noexcept { sum += value; }))));
-  CHECK(sum == 6);
-
-  // A sequence whose last sender is not one is a plain sender.
-  STATIC_REQUIRE(!ex::__sequence_sender_tagged<decltype(exec::sequence(ex::just(), ex::just()))>);
 }

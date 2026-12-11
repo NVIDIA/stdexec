@@ -222,7 +222,7 @@ namespace STDEXEC
       template <std::size_t _Idx>
       static consteval auto __nothrow_attach() noexcept -> bool
       {
-        if constexpr (__walking() && __is_item_sequence<_Idx>())
+        if constexpr (__facade::__walking_receiver<_Receiver> && __is_item_sequence<_Idx>())
           return false;
         else if constexpr (__subscribes<_Idx>())
           return __nothrow_callable<__subscribe_t<_Idx>,
