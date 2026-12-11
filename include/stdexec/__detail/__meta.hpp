@@ -772,20 +772,18 @@ namespace STDEXEC
   // unimplemented: mangling type pack index"), and when cudafe++ regenerates
   // host code it expands alias templates, which exposes them to the host
   // compiler in the same way. Hide them behind a class template.
-  template <bool>
+  template <std::size_t _Np, class... _Ts>
   struct __m_at_
   {
 #    if !STDEXEC_NO_STDCPP_PACK_INDEXING()
-    template <std::size_t _Np, class... _Ts>
-    using __f = _Ts...[_Np];
+    using __t = _Ts...[_Np];
 #    else
-    template <std::size_t _Np, class... _Ts>
-    using __f = __type_pack_element<_Np, _Ts...>;
+    using __t = __type_pack_element<_Np, _Ts...>;
 #    endif
   };
 
   template <std::size_t _Np, class... _Ts>
-  using __m_at_c = __m_at_<_Np == ~0ul>::template __f<_Np, _Ts...>;
+  using __m_at_c = __m_at_<_Np, _Ts...>::__t;
 
   template <class _Np, class... _Ts>
   using __m_at = __m_at_c<_Np::value, _Ts...>;
