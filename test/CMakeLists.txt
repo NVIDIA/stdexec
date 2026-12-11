@@ -103,7 +103,10 @@ if(NOT STDEXEC_BUILD_MODULES)
     stdexec/cpos/test_cpo_upon_error.cpp
     stdexec/detail/test_any_allocator.cpp
     stdexec/detail/test_facade.cpp
-    stdexec/schedulers/test_parallel_scheduler.cpp)
+    stdexec/detail/test_facade_completion_storage.cpp
+    stdexec/schedulers/test_parallel_scheduler.cpp
+    stdexec/types/test_matching_completion_signature.cpp
+    stdexec/types/test_storage_for_completion_signatures.cpp)
 endif()
 
 add_library(common_test_settings INTERFACE)
