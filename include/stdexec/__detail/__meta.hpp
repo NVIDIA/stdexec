@@ -609,7 +609,7 @@ namespace STDEXEC
   using __mapply = __mcall1<__mfor<_List>, _Fn>;
 
   template <template <class...> class _Fn, class _List>
-  using __mapply_q = __mcall1<__mfor<_List>, __qi<_Fn>>;
+  using __mapply_q = __mcall1<__mfor<_List>, __q<_Fn>>;
 
   template <class _Fn>
   struct __muncurry
