@@ -16,10 +16,14 @@
 #pragma once
 
 #include "../stdexec/__detail/__concepts.hpp"
+#include "../stdexec/__detail/__config.hpp"
 #include "../stdexec/__detail/__query.hpp"
 #include "../stdexec/__detail/__read_env.hpp"
 #include "../stdexec/__detail/__type_traits.hpp"
 #include "../stdexec/__detail/__utility.hpp"
+
+#include <cstddef>
+#include <memory_resource>
 
 #include "../stdexec/__detail/__prologue.hpp"
 
