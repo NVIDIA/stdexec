@@ -27,13 +27,9 @@ import stdexec;
 
 // include these after __execution_fwd.hpp
 #  include "__concepts.hpp"
-#  include "__connect.hpp"
-#  include "__domain.hpp"
-#  include "__facade_effects.hpp"
 #  include "__meta.hpp"
 #  include "__tuple.hpp"
 #  include "__type_traits.hpp"
-#  include "__variant.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>

@@ -27,7 +27,6 @@ import stdexec;
 
 // include these after __execution_fwd.hpp
 #  include "__concepts.hpp"
-#  include "__domain.hpp"
 #  include "__facade_effects.hpp"
 #  include "__facade_fwd.hpp"
 #  include "__facade_receiver.hpp"
@@ -35,7 +34,6 @@ import stdexec;
 #  include "__receivers.hpp"
 #  include "__tuple.hpp"
 #  include "__utility.hpp"
-#  include "__variant.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>

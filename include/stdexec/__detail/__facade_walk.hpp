@@ -29,7 +29,6 @@ import stdexec;
 #  include "__completion_behavior.hpp"
 #  include "__concepts.hpp"
 #  include "__diagnostics.hpp"
-#  include "__domain.hpp"
 #  include "__facade_effects.hpp"
 #  include "__facade_fwd.hpp"
 #  include "__facade_opstate.hpp"
@@ -37,11 +36,9 @@ import stdexec;
 #  include "__get_completion_signatures.hpp"
 #  include "__meta.hpp"
 #  include "__receivers.hpp"
-#  include "__schedulers.hpp"
 #  include "__sender_concepts.hpp"
-#  include "__transform_sender.hpp"
-#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
+#  include "__typeinfo.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>

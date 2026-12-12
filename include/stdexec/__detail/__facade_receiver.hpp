@@ -27,15 +27,12 @@ import stdexec;
 
 // include these after __execution_fwd.hpp
 #  include "__concepts.hpp"
-#  include "__domain.hpp"
 #  include "__env.hpp"
 #  include "__facade_effects.hpp"
 #  include "__facade_fwd.hpp"
-#  include "__get_completion_signatures.hpp"
 #  include "__meta.hpp"
 #  include "__receivers.hpp"
 #  include "__subscribe.hpp"
-#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
 
 #  if !STDEXEC_USE_MODULES()

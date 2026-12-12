@@ -27,7 +27,7 @@ import stdexec;
 
 // include these after __execution_fwd.hpp
 #  include "__completion_signatures_of.hpp"
-#  include "__env.hpp"
+#  include "__diagnostics.hpp"
 #  include "__facade_attrs.hpp"     // IWYU pragma: export
 #  include "__facade_defaults.hpp"  // IWYU pragma: export
 #  include "__facade_effects.hpp"   // IWYU pragma: export
@@ -38,8 +38,8 @@ import stdexec;
 #  include "__facade_receiver.hpp"  // IWYU pragma: export
 #  include "__facade_resolve.hpp"   // IWYU pragma: export
 #  include "__facade_walk.hpp"      // IWYU pragma: export
-#  include "__get_completion_signatures.hpp"
 #  include "__meta.hpp"
+#  include "__receivers.hpp"
 #  include "__sender_concepts.hpp"
 #  include "__subscribe.hpp"
 #  include "__tuple.hpp"

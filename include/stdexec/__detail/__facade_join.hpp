@@ -29,9 +29,11 @@ import stdexec;
 #  include "__completion_behavior.hpp"
 #  include "__concepts.hpp"
 #  include "__meta.hpp"
+#  include "__typeinfo.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstdint>
+#    include <type_traits>
 #  endif
 
 #  include "__prologue.hpp"

@@ -28,21 +28,11 @@ import stdexec;
 // include these after __execution_fwd.hpp
 #  include "__concepts.hpp"
 #  include "__connect.hpp"
-#  include "__domain.hpp"
 #  include "__env.hpp"
 #  include "__facade_effects.hpp"
 #  include "__facade_fwd.hpp"
-#  include "__facade_helpers.hpp"
-#  include "__facade_opstate.hpp"
-#  include "__facade_receiver.hpp"
-#  include "__facade_walk.hpp"
-#  include "__get_completion_signatures.hpp"
 #  include "__memory.hpp"
-#  include "__meta.hpp"
-#  include "__partition_completion_signatures.hpp"
-#  include "__receivers.hpp"
 #  include "__subscribe.hpp"
-#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
 
 #  if !STDEXEC_USE_MODULES()

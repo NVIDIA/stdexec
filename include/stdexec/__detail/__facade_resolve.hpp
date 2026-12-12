@@ -32,17 +32,13 @@ import stdexec;
 #  include "__facade_effects.hpp"
 #  include "__facade_fwd.hpp"
 #  include "__facade_join.hpp"
-#  include "__facade_opstate.hpp"
-#  include "__facade_receiver.hpp"
 #  include "__facade_walk.hpp"
-#  include "__get_completion_signatures.hpp"
 #  include "__meta.hpp"
-#  include "__query.hpp"
 #  include "__receivers.hpp"
 #  include "__schedulers.hpp"
 #  include "__transform_sender.hpp"
-#  include "__tuple.hpp"
 #  include "__type_traits.hpp"
+#  include "__typeinfo.hpp"
 #  include "__utility.hpp"
 
 #  if !STDEXEC_USE_MODULES()
