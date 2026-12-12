@@ -227,18 +227,6 @@ namespace STDEXEC
 
     STDEXEC_ATTRIBUTE(no_unique_address) _Query __query;
     STDEXEC_ATTRIBUTE(no_unique_address) _Value __value;
-
-   private:
-    struct __prop_like
-    {
-      STDEXEC_ATTRIBUTE(noreturn, nodiscard, host, device)
-      constexpr auto query(_Query) const noexcept -> _Value const &
-      {
-        STDEXEC_TERMINATE();
-      }
-    };
-
-    static_assert(__callable<_Query, __prop_like>);
   };
 
   template <class _Query, class _Value>
