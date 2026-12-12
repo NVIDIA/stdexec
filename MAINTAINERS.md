@@ -84,6 +84,22 @@ drift apart. The sender facade in `include/stdexec/__detail/__sender_facade.hpp`
 derives the signatures and the attributes from the code that performs the
 completions, so there is only one thing to get right.
 
+Include `__sender_facade.hpp`; it holds the design overview and the
+`__facade::__sender` class, and re-exports the parts, which live next to it in
+`__detail/`:
+
+| Header | Holds |
+|---|---|
+| `__facade_effects.hpp` | effect tokens, `__send`, `__start_nested`, the combinators, provenance types |
+| `__facade_fwd.hpp` | forward declarations of `__algorithm` and `__sender`, accessors for a sender's data and children |
+| `__facade_defaults.hpp` | `__defaults`, `__forwarding_defaults`, `__basic_state`: the hooks an algorithm overrides |
+| `__facade_helpers.hpp` | `__schedule_op`, `__mk_env2_t`: attributes and environments for scheduling algorithms |
+| `__facade_receiver.hpp`, `__facade_opstate.hpp` | the run-time receivers and operation state |
+| `__facade_walk.hpp` | the consteval walk that finds every (signature, provenance) event |
+| `__facade_join.hpp`, `__facade_resolve.hpp`, `__facade_attrs.hpp` | deriving behavior, domain and scheduler from the events |
+
+An algorithm needs only the first four. The rest are the facade's machinery.
+
 These algorithms use the facade, and are good examples:
 
 | Algorithm | File | Shows |

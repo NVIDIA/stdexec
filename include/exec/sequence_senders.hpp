@@ -32,6 +32,7 @@ import stdexec;
 #  include "../stdexec/__detail/__just.hpp"
 #  include "../stdexec/__detail/__meta.hpp"
 #  include "../stdexec/__detail/__normalize_completion_signature.hpp"
+#  include "../stdexec/__detail/__operation_states.hpp"
 #  include "../stdexec/__detail/__receivers.hpp"
 #  include "../stdexec/__detail/__senders.hpp"
 #  include "../stdexec/__detail/__stop_token.hpp"
