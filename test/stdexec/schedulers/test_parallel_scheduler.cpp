@@ -999,3 +999,38 @@ TEST_CASE("environment with an allocator can expose its allocator",
   auto [alloc] = ex::sync_wait(std::move(work)).value();
   STATIC_REQUIRE(std::is_same_v<decltype(alloc), std::allocator<int>>);
 }
+
+// An inline backend that records whether the receiver proxy answers a query for
+// an allocator.
+struct allocator_query_backend_impl : my_inline_scheduler_backend_impl
+{
+  void schedule(scr::receiver_proxy& r, std::span<std::byte>) noexcept override
+  {
+    any_alloc_  = r.try_query<ex::__any_allocator<std::byte>>(ex::get_allocator).has_value();
+    byte_alloc_ = r.try_query<std::allocator<std::byte>>(ex::get_allocator).has_value();
+    r.set_value();
+  }
+
+  bool any_alloc_  = false;
+  bool byte_alloc_ = false;
+};
+
+TEST_CASE("the receiver proxy answers get_allocator only if the receiver has an allocator",
+          "[scheduler][parallel_scheduler]")
+{
+  static auto backend     = std::make_shared<allocator_query_backend_impl>();
+  auto        old_factory = scr::set_parallel_scheduler_backend(
+    []() -> std::shared_ptr<scr::parallel_scheduler_backend> { return backend; });
+  auto sched = ex::get_parallel_scheduler();
+
+  ex::sync_wait(ex::schedule(sched));
+  REQUIRE_FALSE(backend->any_alloc_);
+  REQUIRE_FALSE(backend->byte_alloc_);
+
+  ex::sync_wait(ex::schedule(sched)
+                | ex::write_env(ex::prop{ex::get_allocator, std::allocator<int>{}}));
+  REQUIRE(backend->any_alloc_);
+  REQUIRE(backend->byte_alloc_);
+
+  (void) scr::set_parallel_scheduler_backend(old_factory);
+}
