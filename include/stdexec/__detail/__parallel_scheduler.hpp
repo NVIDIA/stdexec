@@ -26,22 +26,37 @@ import stdexec;
 
 #  include "__execution_fwd.hpp"
 
-#  include "../functional.hpp"
 #  include "__atomic.hpp"
 #  include "__bulk.hpp"
+#  include "__concat_completion_signatures.hpp"
+#  include "__concepts.hpp"
+#  include "__diagnostics.hpp"
 #  include "__domain.hpp"
+#  include "__get_completion_signatures.hpp"
 #  include "__manual_lifetime.hpp"
+#  include "__meta.hpp"
+#  include "__parallel_scheduler_backend.hpp"
 #  include "__parallel_scheduler_replacement_api.hpp"
+#  include "__receivers.hpp"
 #  include "__schedulers.hpp"
 #  include "__sender_introspection.hpp"
 #  include "__senders.hpp"
 #  include "__transform_sender.hpp"
 #  include "__tuple.hpp"
+#  include "__type_traits.hpp"
+#  include "__typeinfo.hpp"
+#  include "__utility.hpp"
 #  include "__variant.hpp"
 
 #  if !STDEXEC_USE_MODULES()
+#    include <concepts>
+#    include <cstddef>
 #    include <exception>
+#    include <memory>
 #    include <optional>
+#    include <span>
+#    include <stdexcept>
+#    include <type_traits>
 #    include <utility>
 #  endif
 
@@ -408,8 +423,14 @@ namespace STDEXEC
             return;
           }
         }
-        auto const __fun = STDEXEC::__flip(std::bind_front(__apply, STDEXEC::set_value));
-        __visit(__fun, std::move(__base_t::__arguments_.__get()), std::move(__state->__rcvr_));
+        // __visit passes the receiver, then the tuple of values.
+        auto const __send = [](auto&& __rcvr, auto&& __values) noexcept
+        {
+          STDEXEC::__apply(STDEXEC::set_value,
+                           static_cast<decltype(__values)&&>(__values),
+                           static_cast<decltype(__rcvr)&&>(__rcvr));
+        };
+        __visit(__send, std::move(__base_t::__arguments_.__get()), std::move(__state->__rcvr_));
       }
 
       //! Calls `set_error()` on the final receiver of the bulk operation,
@@ -470,8 +491,8 @@ namespace STDEXEC
           }
           for (size_t __i = __begin; __i < __begin + __increments; __i++)
           {
-            auto const __fun = std::bind_front(std::ref(__state->__fun_), __i);
-            __visit(std::bind_front(__apply, __fun), __base_t::__arguments_.__get());
+            __visit([&](auto& __values) { STDEXEC::__apply(__state->__fun_, __values, __i); },
+                    __base_t::__arguments_.__get());
           }
         }
         else
@@ -483,8 +504,9 @@ namespace STDEXEC
             __begin = 0;
             __end   = static_cast<size_t>(__state->__size_);
           }
-          auto const __fun = std::bind_front(std::ref(__state->__fun_), __begin, __end);
-          __visit(std::bind_front(__apply, __fun), __base_t::__arguments_.__get());
+          __visit([&](auto& __values)
+                  { STDEXEC::__apply(__state->__fun_, __values, __begin, __end); },
+                  __base_t::__arguments_.__get());
         }
       }
 

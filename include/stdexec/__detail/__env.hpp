@@ -27,13 +27,15 @@ import stdexec;
 
 #  include "__concepts.hpp"
 #  include "__meta.hpp"
+#  include "__preprocessor.hpp"
 #  include "__query.hpp"
 #  include "__tuple.hpp"
+#  include "__type_traits.hpp"
+#  include "__utility.hpp"
 
 #  if !STDEXEC_USE_MODULES()
-#    include <exception>   // IWYU pragma: keep for std::terminate
-#    include <functional>  // IWYU pragma: keep for unwrap_reference_t
-#    include <type_traits>
+#    include <exception>    // IWYU pragma: keep for std::terminate
+#    include <type_traits>  // for std::unwrap_reference_t
 #  endif
 
 #  include "__prologue.hpp"

@@ -33,6 +33,7 @@
 import std;
 #  else
 #    include <atomic>
+#    include <functional>
 #    include <optional>
 #    include <string>
 #    include <system_error>

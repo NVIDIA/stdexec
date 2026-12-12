@@ -26,6 +26,7 @@ import std;
 #else
 #  include <concepts>
 #  include <exception>
+#  include <functional>
 #  include <memory>
 #  include <stdexcept>
 #endif

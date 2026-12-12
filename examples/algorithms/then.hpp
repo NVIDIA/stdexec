@@ -20,6 +20,9 @@
 #include <exec/receiver_adaptor.hpp>
 #include <stdexec/execution.hpp>
 
+#include <functional>
+#include <type_traits>
+
 ////////////////////////////////////////////////////////////////////////////////
 // then algorithm:
 template <class R, class F>
