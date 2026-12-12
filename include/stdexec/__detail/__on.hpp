@@ -26,21 +26,30 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
+#  include "../functional.hpp"
 #  include "__completion_signatures_of.hpp"
+#  include "__concepts.hpp"
 #  include "__continues_on.hpp"
 #  include "__diagnostics.hpp"
+#  include "__domain.hpp"
 #  include "__env.hpp"
 #  include "__inline_scheduler.hpp"
 #  include "__meta.hpp"
+#  include "__query.hpp"
+#  include "__schedule_from.hpp"
 #  include "__schedulers.hpp"
 #  include "__sender_adaptor_closure.hpp"
 #  include "__sender_facade.hpp"
 #  include "__sender_introspection.hpp"
+#  include "__senders.hpp"
 #  include "__starts_on.hpp"
+#  include "__tuple.hpp"
+#  include "__type_traits.hpp"
 #  include "__utility.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <cstddef>
+#    include <type_traits>
 #    include <utility>  // for std::tuple_size and std::tuple_element
 #  endif
 
@@ -148,6 +157,21 @@ namespace STDEXEC
       _WITH_SENDER_(__decay_t<__user_child_t<_Sender>>),
       _WITH_ENVIRONMENT_(_Env)>;
 
+    // continues_on(sndr, sch), without the check that continues_on makes of the
+    // sender that it returns (see __well_formed_sender). That check analyzes
+    // the sender with no environment. `on` is lowered for a given environment,
+    // and the lowered sender is analyzed in that environment anyway, which
+    // reports any error in it, so the check would be an extra analysis that
+    // finds nothing.
+    template <class _Sender, class _Scheduler>
+    STDEXEC_ATTRIBUTE(host, device, always_inline)
+    constexpr auto __continues_on(_Sender&& __sndr, _Scheduler __sch)
+    {
+      return __continues_on_sender{continues_on_t(),
+                                   static_cast<_Scheduler&&>(__sch),
+                                   schedule_from(static_cast<_Sender&&>(__sndr))};
+    }
+
     // `on` is lowered (see on_t::transform_sender) to the senders it is made of:
     //   on(sch, sndr) to continues_on(starts_on(sch, sndr), orig_sch), and
     //   on(sndr, sch, clsur) to continues_on(clsur(continues_on(sndr, sch)), orig_sch),
@@ -156,8 +180,8 @@ namespace STDEXEC
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto __lower(_StartsOn&& __starts_on, _Scheduler __orig_sch)
     {
-      return continues_on(static_cast<_StartsOn&&>(__starts_on),
-                          static_cast<_Scheduler&&>(__orig_sch));
+      return __on::__continues_on(static_cast<_StartsOn&&>(__starts_on),
+                                  static_cast<_Scheduler&&>(__orig_sch));
     }
 
     template <class _Data, class _Child, class _Scheduler>
@@ -165,10 +189,10 @@ namespace STDEXEC
     constexpr auto __lower(_Data&& __data, _Child&& __child, _Scheduler __orig_sch)
     {
       auto& [__sch, __clsur] = __data;
-      return continues_on(STDEXEC::__forward_like<_Data>(__clsur)(
-                            continues_on(static_cast<_Child&&>(__child),
-                                         STDEXEC::__forward_like<_Data>(__sch))),
-                          static_cast<_Scheduler&&>(__orig_sch));
+      return __on::__continues_on(STDEXEC::__forward_like<_Data>(__clsur)(
+                                    __on::__continues_on(static_cast<_Child&&>(__child),
+                                                         STDEXEC::__forward_like<_Data>(__sch))),
+                                  static_cast<_Scheduler&&>(__orig_sch));
     }
 
     // A stand-in for the sender that an `on` sender keeps, with that sender's completions
