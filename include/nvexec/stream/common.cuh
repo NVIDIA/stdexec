@@ -23,10 +23,12 @@
 #include <cuda/std/tuple>
 #include <cuda/std/type_traits>
 
+#include <functional>
 #include <memory_resource>
 #include <optional>
 #include <stack>
 #include <type_traits>
+#include <vector>
 
 #include "../../exec/sender_for.hpp"  // IWYU pragma: keep for sender_for
 #include "../detail/config.cuh"

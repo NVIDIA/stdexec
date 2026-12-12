@@ -30,6 +30,7 @@ import std;
 #else
 #  include <cstdlib>
 #  include <exception>
+#  include <functional>
 #endif
 
 #ifdef REQUIRE_TERMINATE

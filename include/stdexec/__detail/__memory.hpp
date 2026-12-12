@@ -24,8 +24,12 @@ import stdexec;
 #else
 
 #  include "__execution_fwd.hpp"
+
+// include these after __execution_fwd.hpp
+#  include "__concepts.hpp"
 #  include "__scope.hpp"
 #  include "__tuple.hpp"
+#  include "__type_traits.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <memory>  // IWYU pragma: export
@@ -65,10 +69,8 @@ namespace STDEXEC
 
     _Alloc        __alloc2(__alloc);
     auto          __ptr = std::allocator_traits<_Alloc>::allocate(__alloc2, 1);
-    __scope_guard __guard{&std::allocator_traits<_Alloc>::deallocate,
-                          std::ref(__alloc2),
-                          __ptr,
-                          1ul};
+    __scope_guard __guard{[&]() noexcept
+                          { std::allocator_traits<_Alloc>::deallocate(__alloc2, __ptr, 1); }};
     std::allocator_traits<_Alloc>::construct(__alloc2,
                                              std::addressof(*__ptr),
                                              static_cast<_Args &&>(__args)...);

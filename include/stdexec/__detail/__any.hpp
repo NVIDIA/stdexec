@@ -27,6 +27,7 @@ import stdexec;
 
 #  include "__concepts.hpp"
 #  include "__memory.hpp"
+#  include "__meta.hpp"
 #  include "__scope.hpp"
 #  include "__type_traits.hpp"
 #  include "__typeinfo.hpp"
@@ -38,8 +39,8 @@ import stdexec;
 #    include <cstring>
 
 #    include <bit>
+#    include <concepts>
 #    include <exception>
-#    include <functional>
 #    include <memory>
 #    include <span>
 #    include <type_traits>
@@ -701,7 +702,8 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
         using __traits_t    = std::allocator_traits<decltype(__alloc2)>;
         auto *const __model = __traits_t::allocate(__alloc2, 1);
 
-        auto __guard = __scope_guard{&__traits_t::deallocate, std::ref(__alloc2), __model, 1};
+        auto __guard = __scope_guard{[&]() noexcept
+                                     { __traits_t::deallocate(__alloc2, __model, 1); }};
         __traits_t::construct(__alloc2, __model, static_cast<_Args &&>(__args)...);
         __guard.__dismiss();
 

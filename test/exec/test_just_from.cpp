@@ -21,6 +21,8 @@
 
 #include <test_common/catch2.hpp>
 
+#include <functional>
+
 namespace
 {
   constinit int global_int = 0;

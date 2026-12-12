@@ -29,19 +29,22 @@ import stdexec;
 #  include "../functional.hpp"
 #  include "__atomic.hpp"
 #  include "__awaitable.hpp"
+#  include "__completion_behavior.hpp"
 #  include "__completion_signatures_of.hpp"
 #  include "__concepts.hpp"
 #  include "__connect.hpp"
+#  include "__connect_awaitable.hpp"
+#  include "__get_completion_signatures.hpp"
 #  include "__meta.hpp"
 #  include "__queries.hpp"
 #  include "__spin_loop_pause.hpp"
 #  include "__this_thread.hpp"
 #  include "__type_traits.hpp"
+#  include "__utility.hpp"
 #  include "__variant.hpp"
 
 #  if !STDEXEC_USE_MODULES()
 #    include <exception>
-#    include <functional>  // for std::identity
 #    include <system_error>
 #  endif
 
@@ -69,8 +72,20 @@ namespace STDEXEC
     using __value_t = __decay_t<
       __value_types_of_t<_Sender, env_of_t<_Promise&>, __q<__single_value_t>, __msingle_or<void>>>;
 
+    // The await-completion adaptor of a sender whose attributes have none: it
+    // leaves the sender as it is. (Like std::identity, without <functional>.)
+    struct __no_adaptor
+    {
+      template <class _Sender>
+      STDEXEC_ATTRIBUTE(always_inline)
+      constexpr auto operator()(_Sender&& __sndr) const noexcept -> _Sender&&
+      {
+        return static_cast<_Sender&&>(__sndr);
+      }
+    };
+
     inline constexpr auto __get_await_completion_adaptor =
-      __with_default{get_await_completion_adaptor, std::identity{}};
+      __with_default{get_await_completion_adaptor, __no_adaptor{}};
 
     template <class _Sender>
     using __adapt_completion_t = __result_of<__get_await_completion_adaptor, env_of_t<_Sender>>;

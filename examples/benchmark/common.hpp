@@ -23,6 +23,7 @@
 #include <barrier>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <memory>

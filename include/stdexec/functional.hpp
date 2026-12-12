@@ -23,13 +23,15 @@ import stdexec;
 
 #else
 
+#  include "__detail/__meta.hpp"
 #  include "__detail/__tuple.hpp"
+#  include "__detail/__type_traits.hpp"
 #  include "__detail/__utility.hpp"
 
 #  include "concepts.hpp"  // IWYU pragma: keep
 
 #  if !STDEXEC_USE_MODULES()
-#    include <functional>
+#    include <type_traits>
 #  endif
 
 #  if STDEXEC_CLANG() && STDEXEC_CLANG_VERSION < 1900
@@ -79,12 +81,12 @@ namespace STDEXEC
 
   namespace __invoke_
   {
-    template <class>
-    inline constexpr bool __is_refwrap = false;
-    template <class _Up>
-    inline constexpr bool __is_refwrap<std::reference_wrapper<_Up>> = true;
-    template <class _Up>
-    inline constexpr bool __is_refwrap<std::reference_wrapper<_Up> const> = true;
+    // Whether _Ty is a (cv-qualified) specialization of std::reference_wrapper.
+    // (Asked of std::unwrap_reference, which <type_traits> declares, so that
+    // this header need not include <functional>.)
+    template <class _Ty>
+    inline constexpr bool __is_refwrap =
+      !__same_as<std::unwrap_reference_t<std::remove_cv_t<_Ty>>, std::remove_cv_t<_Ty>>;
 
     template <bool, bool, bool>
     struct __invoke_fn;
