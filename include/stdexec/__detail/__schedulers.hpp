@@ -407,6 +407,15 @@ namespace STDEXEC
             return _Self{}(__read_query_t{}(__sch, __env...), __env...);
           }
         }
+        else if constexpr (__completes_where_it_starts<set_value_t,
+                                                       env_of_t<schedule_result_t<_Sch>>,
+                                                       _Env const &...>
+                           && (__callable<get_start_scheduler_t, _Env const &> || ...))
+        {
+          // The scheduler's operations complete wherever they are started (e.g.,
+          // inline_scheduler), so ask the environment for the start scheduler.
+          return _Self{}(get_start_scheduler(__env...), __hide_scheduler{__env}...);
+        }
         else
         {
           if constexpr (__callable<__read_query_t,
