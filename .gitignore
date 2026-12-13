@@ -6,9 +6,10 @@ build*/
 .gitattributes
 compile_commands.json
 CMakeUserPresets.json
-/*.cpp
+/*.?pp
 /*.patch
 /*.diff
+/*.sh
 /include/execpools/asio/asio_config.hpp
 callgrind.*
 *.pbf
@@ -16,3 +17,5 @@ callgrind.*
 a.out
 *.code-workspace
 .venv-codex
+.*
+__pycache__
