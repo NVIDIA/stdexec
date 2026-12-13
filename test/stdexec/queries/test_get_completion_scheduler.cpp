@@ -93,11 +93,9 @@ namespace
   {
     auto sndr  = ex::just(42);
     auto attrs = ex::get_env(sndr);
+    STATIC_CHECK(!std::invocable<ex::get_completion_scheduler_t<ex::set_value_t>, decltype(attrs)>);
     STATIC_CHECK(
-      !std::invocable<ex::get_completion_scheduler_t<ex::set_value_t>, decltype(attrs)>);
-    STATIC_CHECK(!std::invocable<ex::get_completion_scheduler_t<ex::set_value_t>,
-                                 decltype(attrs),
-                                 ex::env<>>);
+      !std::invocable<ex::get_completion_scheduler_t<ex::set_value_t>, decltype(attrs), ex::env<>>);
   }
 
   //! @test A completion scheduler that is an inline_scheduler is resolved to
@@ -106,10 +104,9 @@ namespace
             "[sched_queries][get_completion_scheduler]")
   {
     ex::run_loop loop;
-    auto         sch   = loop.get_scheduler();
-    auto         env   = ex::prop{ex::get_start_scheduler, sch};
-    auto         attrs = ex::prop{ex::get_completion_scheduler<ex::set_value_t>,
-                          ex::inline_scheduler{}};
+    auto         sch = loop.get_scheduler();
+    auto         env = ex::prop{ex::get_start_scheduler, sch};
+    auto attrs = ex::prop{ex::get_completion_scheduler<ex::set_value_t>, ex::inline_scheduler{}};
 
     auto sch2 = ex::get_completion_scheduler<ex::set_value_t>(attrs, env);
     STATIC_CHECK(std::same_as<decltype(sch2), rl_sched_t>);
@@ -123,10 +120,9 @@ namespace
             "[sched_queries][get_completion_scheduler]")
   {
     ex::run_loop loop;
-    auto         sch   = loop.get_scheduler();
-    auto         env   = ex::prop{ex::get_start_scheduler, sch};
-    auto         attrs = ex::prop{ex::get_completion_scheduler<ex::set_error_t>,
-                          ex::inline_scheduler{}};
+    auto         sch = loop.get_scheduler();
+    auto         env = ex::prop{ex::get_start_scheduler, sch};
+    auto attrs = ex::prop{ex::get_completion_scheduler<ex::set_error_t>, ex::inline_scheduler{}};
 
     auto sch2 = ex::get_completion_scheduler<ex::set_error_t>(attrs, env);
     STATIC_CHECK(std::same_as<decltype(sch2), rl_sched_t>);
