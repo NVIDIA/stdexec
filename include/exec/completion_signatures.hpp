@@ -91,6 +91,24 @@ namespace experimental::execution
 
   //////////////////////////////////////////////////////////////////////////////
   // get_child_completion_signatures
+
+  //! @brief Computes the completion signatures of a child sender, as seen from
+  //!        its parent sender.
+  //!
+  //! Use this in the @c get_completion_signatures customization of a sender
+  //! adaptor. It returns the completion signatures of @c _Child, connected to
+  //! a receiver whose environment is the forwarding part of @c _Env, with the
+  //! value category and cv-qualification that @c _Parent has applied to
+  //! @c _Child.
+  //!
+  //! @tparam _Parent The (possibly cv- and reference-qualified) parent sender
+  //!                 type, usually the @c Self parameter of
+  //!                 @c get_completion_signatures.
+  //! @tparam _Child  The (unqualified) child sender type.
+  //! @tparam _Env    The environment of the receiver the parent is connected
+  //!                 to, if any.
+  //!
+  //! @see exec::transform_completion_signatures for an example.
   template <STDEXEC::sender _Parent, STDEXEC::sender _Child, class... _Env>
   [[nodiscard]]
   consteval auto get_child_completion_signatures()
@@ -101,11 +119,44 @@ namespace experimental::execution
 
   //////////////////////////////////////////////////////////////////////////////
   // concat_completion_signatures
+  //! @brief Concatenates several @c completion_signatures specializations into
+  //!        one.
+  //!
+  //! <tt>concat_completion_signatures(sigs1, sigs2, ...)</tt> returns a
+  //! @c completion_signatures containing every signature of every argument,
+  //! with duplicates removed. If any argument is a compile-time error, as
+  //! produced by @c throw_compile_time_error, the call instead reports that
+  //! error.
+  //!
+  //! @code{.cpp}
+  //! constexpr auto sigs = exec::concat_completion_signatures(
+  //!   stdexec::completion_signatures<stdexec::set_value_t(int)>{},
+  //!   stdexec::completion_signatures<stdexec::set_value_t(int),
+  //!                                  stdexec::set_stopped_t()>{});
+  //! static_assert(sigs
+  //!               == stdexec::completion_signatures<stdexec::set_value_t(int),
+  //!                                                 stdexec::set_stopped_t()>{});
+  //! @endcode
+  //! @hideinitializer
   inline constexpr STDEXEC::__detail::__concat_completion_signatures_fn
     concat_completion_signatures{};
 
   //////////////////////////////////////////////////////////////////////////////
   // throw_compile_time_error
+
+  //! @brief Reports a compile-time error from a @c consteval computation of
+  //!        completion signatures.
+  //!
+  //! Returns a type that, when it reaches the sender machinery in place of a
+  //! @c completion_signatures, causes the sender to be rejected with a
+  //! diagnostic that names the @c What... tags (see the @c WHAT, @c WHERE and
+  //! @c WITH_* helpers) and the values passed as arguments.
+  //!
+  //! @tparam What... Tag types that describe the error.
+  //! @param vals     Values (typically empty tag types) added to the
+  //!                 diagnostic.
+  //!
+  //! @see exec::transform_completion_signatures for an example.
   template <class... What, class... Values>
   [[nodiscard]]
   consteval auto throw_compile_time_error(Values... vals)
@@ -116,15 +167,28 @@ namespace experimental::execution
   //////////////////////////////////////////////////////////////////////////////
   // transform_completion_signatures
 
+  //! @brief A transform for @ref exec::transform_completion_signatures that
+  //!        keeps the completions of one kind unchanged.
+  //! @tparam _SetTag @c set_value_t, @c set_error_t or @c set_stopped_t.
   template <class _SetTag>
   using keep_completion = STDEXEC::__keep_completion<_SetTag>;
 
+  //! @brief A transform for @ref exec::transform_completion_signatures that
+  //!        discards the completions of one kind.
   using ignore_completion = STDEXEC::__ignore_completion;
 
+  //! @brief A transform for @ref exec::transform_completion_signatures that
+  //!        replaces each argument type @c T of the completions of one kind
+  //!        with <tt>_Fn<T></tt>.
+  //! @tparam _SetTag @c set_value_t, @c set_error_t or @c set_stopped_t.
+  //! @tparam _Fn     A metafunction applied to each argument type.
   template <class _SetTag, template <class> class _Fn, class... _AlgoTag>
   using transform_arguments =
     STDEXEC::__transform_arguments<_SetTag, STDEXEC::__q1<_Fn>, _AlgoTag...>;
 
+  //! @brief A transform for @ref exec::transform_completion_signatures that
+  //!        decay-copies the arguments of the completions of one kind.
+  //! @tparam _SetTag @c set_value_t, @c set_error_t or @c set_stopped_t.
   template <class _SetTag, class... _AlgoTag>
   using decay_arguments = STDEXEC::__decay_arguments<_SetTag, _AlgoTag...>;
 

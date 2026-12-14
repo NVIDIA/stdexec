@@ -15,6 +15,21 @@
 # =============================================================================
 
 find_package(Doxygen REQUIRED)
+
+# Install the Python packages that Sphinx needs (see requirements.txt) into a
+# virtual environment in the build tree, and use its sphinx-build. This is
+# skipped if the user has chosen a sphinx-build of their own.
+option(STDEXEC_INSTALL_DOCS_REQUIREMENTS
+       "Install the documentation's Python requirements into the build tree" ON)
+set(STDEXEC_DOCS_VENV "${CMAKE_BINARY_DIR}/docs-venv")
+if(STDEXEC_INSTALL_DOCS_REQUIREMENTS
+   AND (NOT SPHINX_EXECUTABLE OR SPHINX_EXECUTABLE MATCHES
+                                 "^${STDEXEC_DOCS_VENV}/"))
+  include(${CMAKE_CURRENT_SOURCE_DIR}/InstallDocsRequirements.cmake)
+  stdexec_install_docs_requirements(
+    "${STDEXEC_DOCS_VENV}" "${CMAKE_CURRENT_SOURCE_DIR}/requirements.txt")
+endif()
+
 find_package(Sphinx REQUIRED)
 
 # Find all the public headers
@@ -62,7 +77,11 @@ file(MAKE_DIRECTORY ${DOXYGEN_OUTPUT_DIR})
 add_custom_command(
   OUTPUT ${DOXYGEN_INDEX_FILE}
   DEPENDS ${STDEXEC_PUBLIC_HEADERS}
+          ${CMAKE_CURRENT_SOURCE_DIR}/strip_uglified_bases.pl
   COMMAND ${DOXYGEN_EXECUTABLE} ${DOXYFILE_OUT}
+  # Hide uglified base classes (e.g. env : __tuple<...>) from the reference
+  COMMAND perl ${CMAKE_CURRENT_SOURCE_DIR}/strip_uglified_bases.pl
+          ${DOXYGEN_OUTPUT_DIR}/xml
   MAIN_DEPENDENCY ${DOXYFILE_OUT}
   ${DOXYFILE_IN}
   COMMENT "Generating docs"

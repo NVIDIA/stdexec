@@ -273,8 +273,8 @@ namespace STDEXEC
   //!   @c Env.
   //!
   //! For convenience, the related concept `sender_in<Sndr, Env>`
-  //! captures "@c Sndr is a sender whose signatures can be computed in
-  //! @c Env" — that's the constraint sender adaptors actually use.
+  //! captures “@c Sndr is a sender whose signatures can be computed in
+  //! @c Env” — that's the constraint sender adaptors actually use.
   //!
   //! **Customization.**
   //!

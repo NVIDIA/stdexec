@@ -17,10 +17,8 @@
 User's Guide
 ============
 
-This section will eventually contain a user's guide for ``stdexec`` that describes what the library
-is, the high-level concepts on which it is based, and how to use it.
-
-TODO
+This section contains a user's guide for ``stdexec`` that describes what the
+library is, the high-level concepts on which it is based, and how to use it.
 
 .. _CoreConceptsForUsers:
 
@@ -309,6 +307,69 @@ or :cpp:member:`stdexec::let_value` to produce the actual work.
   transfers execution to ``sched`` for whatever follows. Use this to
   *change contexts* mid-pipeline.
 
+.. _UserGuide_just_from:
+
+``just_from`` *(experimental)* — produce values from a function
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. warning::
+
+   ``just_from`` lives in the ``exec`` (``experimental::execution``) namespace.
+   It is **experimental, not part of the C++26 working draft, and subject
+   to change** without notice.
+
+``exec::just_from`` is like ``just``, except that the values (or the
+error, or the stopped signal) are produced by *calling a function* when
+the sender is started, rather than being captured up front. The function
+receives a *sink*; calling the sink with arguments completes the sender
+with those arguments as values. It must be called exactly once.
+
+.. code-block:: cpp
+
+    // Equivalent to just(42, 3.14), but computed at start time:
+    auto sndr = exec::just_from([](auto sink) { return sink(42, 3.14); });
+
+``exec::just_error_from`` and ``exec::just_stopped_from`` are the same
+idea for the error and stopped channels. If the function may call the
+sink in more than one way, it must say so by returning an explicit
+``stdexec::completion_signatures<...>`` (see
+:ref:`DeveloperGuide_completion_signatures`).
+
+.. _UserGuide_started_by:
+
+``started_by`` *(experimental)* — wrap a callback-style operation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. warning::
+
+   ``started_by`` lives in the ``exec`` (``experimental::execution``) namespace.
+   It is **experimental, not part of the C++26 working draft, and subject
+   to change** without notice.
+
+``exec::started_by`` turns an asynchronous operation that is *not yet a
+sender* — typically a C-style API that takes a callback and an opaque
+closure pointer — into a sender, without writing a sender type, a
+``connect`` and an operation state by hand. You supply the
+completion signatures the operation can have and an *initiation*
+function that starts it. The initiation is given a reference to the
+operation state; the operation finishes when something calls the state's
+``complete(tag, args...)`` member, once, from any thread.
+
+.. code-block:: cpp
+
+    using sigs_t = stdexec::completion_signatures<stdexec::set_value_t(int)>;
+
+    auto sndr = exec::started_by<sigs_t>(
+      [&](auto& op) noexcept
+      {
+        // The operation state does not move, so its address is a valid
+        // closure pointer for as long as the operation runs.
+        pending.push_back([&op] { op.complete(stdexec::set_value, 42); });
+      });
+
+To add cancellation to such an operation, see
+:ref:`stopped_by <UserGuide_stopped_by>`.
+
 Sender adaptors
 ~~~~~~~~~~~~~~~
 
@@ -526,19 +587,16 @@ fallback can itself be asynchronous.
     auto [v] = stdexec::sync_wait(std::move(sndr)).value();
     // v == 42
 
-Scheduling adaptors
-~~~~~~~~~~~~~~~~~~~
+.. _UserGuide_scheduling_adaptors:
+
+``starts_on`` vs. ``continues_on`` vs. ``on``: which one?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Once you have a scheduler, you need to *move work onto it* — either to
 begin a pipeline on a particular execution context, transfer between
 contexts mid-pipeline, or take a brief detour. stdexec offers three
 adaptors for this: ``starts_on``, ``continues_on``, and ``on``. They
 look superficially similar; the table below disambiguates them.
-
-.. _UserGuide_scheduling_adaptors:
-
-``starts_on`` vs. ``continues_on`` vs. ``on``: which one?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. list-table::
   :header-rows: 1
@@ -696,17 +754,14 @@ use :cpp:member:`stdexec::starts_on`. If you want to hand off
 permanently to a new scheduler, use :cpp:member:`stdexec::continues_on`.
 If you want a side trip and then back, use ``on``.
 
-Composition adaptors
-~~~~~~~~~~~~~~~~~~~~
-
-So far every adaptor we've seen takes one sender and produces another.
-Composition adaptors take *many* senders and combine them into one —
-they're how you express parallel and fan-out patterns.
-
 .. _UserGuide_when_all:
 
 ``when_all`` — run senders concurrently and gather their values
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Most adaptors take one sender and produce another. ``when_all`` and its
+relatives take *many* senders and combine them into one — they're how you
+express parallel and fan-out patterns.
 
 :cpp:member:`stdexec::when_all` is the parallel-composition primitive
 of the sender model. You give it one or more senders; you get back a
@@ -826,9 +881,6 @@ takes no arguments besides the sender, it is itself a sender adaptor
 closure, so no parentheses are needed. The older spelling
 ``sndr | into_variant()`` still works.
 
-Parallel-loop adaptors
-~~~~~~~~~~~~~~~~~~~~~~
-
 .. _UserGuide_bulk:
 
 ``bulk`` — apply a function over an index space
@@ -885,16 +937,14 @@ A custom scheduler can take over ``bulk`` via the
 mechanism, lowering it to a parallel-kernel launch on its own
 execution context. nvexec does exactly this for CUDA.
 
-Stopped-channel translators
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-These adaptors *re-route* a stopped completion onto a different
-channel. They don't change the underlying behavior; they translate.
-
 .. _UserGuide_stopped_as_error:
 
 ``stopped_as_error`` — turn cancellation into an error
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``stopped_as_error`` and ``stopped_as_optional`` *re-route* a stopped
+completion onto a different channel. They don't change the underlying
+behavior; they translate.
 
 :cpp:member:`stdexec::stopped_as_error` converts a ``set_stopped``
 completion into a ``set_error`` completion carrying a caller-supplied
@@ -946,9 +996,6 @@ Use ``stopped_as_optional`` when you want that optional-shape *inside
 the pipeline* rather than at the consumer — for example, to feed it
 into a :cpp:member:`stdexec::then` that branches on the optional.
 
-Environment adaptors
-~~~~~~~~~~~~~~~~~~~~
-
 .. _UserGuide_write_env:
 
 ``write_env`` — inject values into a sub-pipeline's environment
@@ -984,6 +1031,71 @@ Common uses:
 
 The supplied environment shadows the receiver's environment for any
 query it can answer; queries it can't answer fall through.
+
+.. _UserGuide_associate:
+
+``associate`` — track a sender with an async scope
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:cpp:member:`stdexec::associate` takes a sender and a *scope token* and
+returns a sender that, when started, first tries to *associate* with the
+scope. If that succeeds, the wrapped sender runs and the scope keeps
+track of it until it completes, so that joining the scope waits for it.
+If the scope refuses (for example, it is already closing), the wrapped
+sender is not started and the result completes with ``set_stopped``.
+
+.. code-block:: cpp
+
+    exec::async_scope scope;
+
+    auto sndr = stdexec::associate(
+      stdexec::just(42) | stdexec::then([](int x) { return x * 2; }),
+      scope.get_token());
+
+``associate`` is the building block behind :cpp:member:`stdexec::spawn`
+and :cpp:member:`stdexec::spawn_future`. Reach for it directly when you
+want scope tracking but not the eager, fire-and-forget behavior of
+``spawn``: the sender stays lazy and you decide when and how to start it.
+
+.. _UserGuide_stopped_by:
+
+``stopped_by`` *(experimental)* — add stop support to an operation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. warning::
+
+   ``stopped_by`` lives in the ``exec`` (``experimental::execution``) namespace.
+   It is **experimental, not part of the C++26 working draft, and subject
+   to change** without notice.
+
+``exec::stopped_by`` adds stop-request handling to a sender that has none
+of its own — most often an operation wrapped with
+:ref:`started_by <UserGuide_started_by>`. It takes the operation, a *stop
+factory*, and optionally a *classifier*:
+
+- When the receiver's stop token reports a stop request, the stop factory
+  is called with a reference to the operation state and returns a sender
+  — the *stop operation* — whose job is to make the main operation end
+  soon (for example, by calling the C API's cancel function).
+- The classifier is a ``noexcept`` predicate that is shown each
+  completion of the main operation and returns ``true`` if it means "I was
+  stopped" (say, an ``ECANCELED`` error). Such a completion is reported as
+  ``set_stopped``.
+
+.. code-block:: cpp
+
+    auto sndr = exec::stopped_by(
+      std::move(op),
+      [](auto& state) noexcept
+      {
+        return stdexec::just()
+             | stdexec::then([&state]() noexcept { cancel_io(&state); });
+      },
+      classifier{});
+
+A stop request is not cancellation: if the main operation completes with
+a value anyway, that value is delivered. The stop operation must not
+fail.
 
 Sender consumers
 ~~~~~~~~~~~~~~~~
@@ -1196,6 +1308,217 @@ and the resulting sender only runs the children when *it* is started.
 ``spawn_future`` is the right choice when work needs to start
 *immediately* (perhaps to overlap with synchronous code) and you'll
 collect results later.
+
+.. _UserGuide_sequence_algorithms:
+
+Sequence sender algorithms
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A *sequence sender* produces zero or more items instead of a single
+completion. The algorithms for them are experimental.
+
+``schedule_all`` *(experimental)* — items sent from a pool
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. warning::
+
+   ``schedule_all`` lives in the ``exec`` (``experimental::execution``) namespace.
+   It is **experimental, not part of the C++26 working draft, and subject
+   to change** without notice.
+
+``exec::schedule_all(pool, range)`` returns a sequence sender whose items
+send the elements of ``range``, each from one of ``pool``'s threads. It is
+the sequence-sender counterpart of running one task per element.
+
+.. _UserGuide_queries_and_environments:
+
+Queries and environments
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+An *environment* is a bag of key/value pairs — a set of *queries* with
+answers. Receivers have one (``get_env(rcvr)``), and so do senders (their
+*attributes*). That gives two kinds of query:
+
+- **Receiver environment queries** are asked of ``get_env(rcvr)``.
+  Algorithms use them to learn about the context they run in: the stop
+  token, the allocator, the schedulers. ``get_stop_token``,
+  ``get_allocator``, ``get_scheduler``, ``get_start_scheduler``,
+  ``get_delegation_scheduler`` and ``get_frame_allocator`` are of this kind.
+- **Sender attribute queries** are asked of ``get_env(sndr)``. Senders use
+  them to advertise facts about themselves, such as where they complete.
+  ``get_completion_scheduler``, ``get_completion_domain`` and
+  ``get_completion_behavior`` are of this kind.
+
+Each entry below says which kind it is.
+
+.. _UserGuide_prop_env:
+
+``prop`` and ``env`` — build an environment
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+:ref:`prop <ref-prop>` is an environment with exactly one query and
+its answer. :ref:`env <ref-env>` composes several environments into
+one; a query is answered by the *first* of them that supports it, so
+earlier arguments win.
+
+.. code-block:: cpp
+
+    auto e = stdexec::env{stdexec::prop{stdexec::get_allocator, alloc},
+                          stdexec::prop{stdexec::get_stop_token, token}};
+
+    // Override the allocator but keep everything else from `e`:
+    auto e2 = stdexec::env{stdexec::prop{stdexec::get_allocator, other}, e};
+
+Wrap an argument in ``std::ref`` to hold it by reference instead of by
+value. These are the usual arguments to
+:ref:`write_env <UserGuide_write_env>`.
+
+.. _UserGuide_get_stop_token:
+
+``get_stop_token`` — am I being asked to stop?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+:ref:`stdexec::get_stop_token <ref-get_stop_token>` returns the stop token of an
+environment. An environment that does not answer the query is
+unstoppable: you get ``stdexec::never_stop_token``. Called with no
+arguments, ``get_stop_token()`` is a sender that completes with the
+receiver's stop token (shorthand for
+:ref:`read_env <UserGuide_read_env>`).
+
+.. code-block:: cpp
+
+    auto token = stdexec::get_stop_token(stdexec::get_env(rcvr));
+    if (token.stop_requested())
+      stdexec::set_stopped(std::move(rcvr));
+
+.. _UserGuide_get_allocator:
+
+``get_allocator`` — which allocator should I use?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+:ref:`stdexec::get_allocator <ref-get_allocator>` returns the allocator that an
+operation should use for memory it needs to allocate. There is no default:
+the call is ill-formed if the environment does not provide one. As with
+the other queries, ``get_allocator()`` with no arguments is the sender form.
+
+.. _UserGuide_get_scheduler:
+
+``get_scheduler`` and ``get_start_scheduler`` — where am I running?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment queries.*
+
+:ref:`stdexec::get_start_scheduler <ref-get_start_scheduler>` returns the scheduler on whose
+execution resource an operation was *started*; adaptors such as
+:ref:`starts_on <UserGuide_starts_on>` and :ref:`on <UserGuide_on>` put it
+into the environment of the sender they run. Algorithms that need to hop
+back to where they began, or to schedule cleanup there, read it.
+
+:ref:`stdexec::get_scheduler <ref-get_scheduler>` returns *a* scheduler that
+operations may use to run work. In stdexec, if an environment has no
+``get_scheduler`` but has a start scheduler, ``get_scheduler`` returns
+that.
+
+.. code-block:: cpp
+
+    auto sndr = stdexec::get_scheduler()
+              | stdexec::let_value([](auto sch) { return stdexec::schedule(sch); });
+
+.. _UserGuide_get_completion_scheduler:
+
+``get_completion_scheduler`` and ``get_completion_domain`` — where does a sender complete?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Sender attribute queries.*
+
+These are *sender attribute queries*: they are asked of the sender's
+attributes (``get_env(sndr)``), not of a receiver's environment. They are parameterized by a completion tag
+(``set_value_t``, ``set_error_t`` or ``set_stopped_t``):
+
+- :ref:`get_completion_scheduler <ref-get_completion_scheduler>` asks for the scheduler
+  on which the sender completes with that signal, if it is known.
+  ``schedule(sch)`` and ``continues_on(sndr, sch)`` both answer ``sch``.
+- :ref:`get_completion_domain <ref-get_completion_domain>` asks for the *domain* of
+  that completion. A domain is what algorithms are customized on: the
+  framework uses it to find a custom implementation of an algorithm, such
+  as a GPU version of ``bulk``. See
+  :ref:`domain customization <customizing-stdexec-s-algorithms-via-domains>`.
+
+.. code-block:: cpp
+
+    auto sch = stdexec::get_completion_scheduler<stdexec::set_value_t>(
+      stdexec::get_env(stdexec::schedule(my_scheduler)));
+
+.. _UserGuide_get_completion_behavior:
+
+``get_completion_behavior`` *(experimental)* — does it complete inline?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Sender attribute query.*
+
+.. warning::
+
+   ``get_completion_behavior`` lives in the ``exec``
+   (``experimental::execution``) namespace. It is **experimental, not part
+   of the C++26 working draft, and subject to change** without notice.
+
+``exec::get_completion_behavior<Tag, Sndr, Env...>()`` reports how a
+sender completes with a given kind of completion (``set_value_t``,
+``set_error_t`` or ``set_stopped_t``), as one of the constants of
+``exec::completion_behavior``:
+
+- ``inline_completion`` — completes before ``start`` returns, on the
+  starting thread.
+- ``asynchronous_affine`` — completes later, but on the context that
+  started it.
+- ``asynchronous`` — completes later, possibly on a different context.
+- ``unknown`` — nothing is known (the default for a sender that does not
+  say).
+
+Algorithms use it to skip work when they can prove it is unnecessary — for
+instance, a sender that completes where it starts needs no hop back to the
+starting scheduler. A sender advertises its behavior by answering
+``get_completion_behavior_t<Tag>`` in its attributes with one of those
+constants.
+
+.. code-block:: cpp
+
+    constexpr auto cb = exec::get_completion_behavior<stdexec::set_value_t,
+                                                      decltype(stdexec::just(42))>();
+    static_assert(exec::completion_behavior::is_affine(cb));
+
+.. _UserGuide_get_delegation_scheduler:
+
+``get_delegation_scheduler`` — where can I delegate work?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+:ref:`get_delegation_scheduler <ref-get_delegation_scheduler>` returns a scheduler that an
+operation can hand work to in order to guarantee forward progress, for
+example when the current execution resource might be blocked. It is
+read like the other queries, including the argument-less sender form.
+
+.. _UserGuide_get_frame_allocator:
+
+``get_frame_allocator`` *(experimental)* — allocator for operation frames
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+.. warning::
+
+   ``get_frame_allocator`` lives in the ``exec`` (``experimental::execution``) namespace.
+   It is **experimental, not part of the C++26 working draft, and subject
+   to change** without notice.
+
+``exec::get_frame_allocator`` is a forwarding query for the allocator that
+should be used to dynamically allocate the operation states of senders that
+have been type-erased with ``exec::function``.
 
 🔄 Coroutine Integration
 ------------------------

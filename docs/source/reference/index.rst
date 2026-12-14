@@ -176,8 +176,7 @@ is a *function template* (not a CPO instance), so it has no underlying
 struct. The two forms — environment-free and environment-dependent —
 share documentation:
 
-.. doxygenfile:: __get_completion_signatures.hpp
-   :sections: briefdescription detaileddescription
+.. doxygenfunction:: stdexec::get_completion_signatures
 
 Operation-state-side
 ^^^^^^^^^^^^^^^^^^^^
@@ -317,11 +316,45 @@ for an approachable introduction.
 ``just_from`` (experimental) — like ``just`` but value-producing via a function
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. admonition:: Experimental
+   :class: warning
+
+   This algorithm lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenstruct:: experimental::execution::just_from_t
+
+.. doxygenstruct:: experimental::execution::just_error_from_t
+
+.. doxygenstruct:: experimental::execution::just_stopped_from_t
+
 .. doxygenvariable:: experimental::execution::just_from
 
 .. doxygenvariable:: experimental::execution::just_error_from
 
 .. doxygenvariable:: experimental::execution::just_stopped_from
+
+.. _ref-started_by:
+
+``started_by`` (experimental) — describe an operation by its signatures
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A sender factory that describes an asynchronous operation with nothing
+but its completion signatures and a function that initiates it. Pair it
+with :ref:`stopped_by <ref-stopped_by>` to add stop-request handling.
+
+.. admonition:: Experimental
+   :class: warning
+
+   This algorithm lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenstruct:: experimental::execution::started_by_t
+   :members:
+
+.. doxygenvariable:: experimental::execution::started_by
 
 Sender Adaptors
 ---------------
@@ -417,19 +450,29 @@ from cancellation.
 
 .. doxygenvariable:: stdexec::let_stopped
 
-Scheduling adaptors
-~~~~~~~~~~~~~~~~~~~
+.. _ref-write_env:
+
+``write_env`` — inject values into the environment
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Augments the environment seen by a predecessor sender with
+additional queries. The inverse of :ref:`read_env <ref-read_env>`:
+``read_env`` exposes environment values into the value channel,
+``write_env`` injects environment values into a child sender's
+environment.
+
+.. doxygenvariable:: stdexec::write_env
+
+.. _ref-starts_on:
+
+``starts_on`` — run a sender on a scheduler
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 These adaptors move work between execution contexts. ``starts_on`` begins a
 sender on a new scheduler; ``continues_on`` transfers execution to a new
 scheduler after a sender completes; ``on`` runs work on a different
 scheduler and then returns to where it started. See
 :ref:`UserGuide_scheduling_adaptors` for a side-by-side comparison.
-
-.. _ref-starts_on:
-
-``starts_on`` — run a sender on a scheduler
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Produces a sender that runs an input sender starting on a given
 scheduler's execution resource. The completion is delivered on that
@@ -472,16 +515,13 @@ reach for which form.
 
 .. doxygenvariable:: stdexec::on
 
-Composition adaptors
-~~~~~~~~~~~~~~~~~~~~
-
-These adaptors combine multiple senders into one. They are the building
-blocks for parallel and fan-out patterns.
-
 .. _ref-when_all:
 
 ``when_all`` — run senders concurrently and concatenate values
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+These adaptors combine multiple senders into one. They are the building
+blocks for parallel and fan-out patterns.
 
 Takes one or more senders and produces a sender that, when started, runs
 all of them concurrently and completes when every input has completed.
@@ -561,18 +601,15 @@ requires the single-value-completion form.
 
 .. doxygenvariable:: stdexec::transfer_when_all_with_variant
 
-Parallel-loop adaptors
-~~~~~~~~~~~~~~~~~~~~~~
+.. _ref-bulk:
+
+``bulk`` — apply a function to each index
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The ``bulk`` family invokes a callable over an integer index space,
 under a given execution policy. They are the parallel-loop primitives
 of the sender model — the entry point for GPU/parallel-scheduler
 customizations to take over.
-
-.. _ref-bulk:
-
-``bulk`` — apply a function to each index
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Invokes ``f(i, vs...)`` for every ``i`` in ``[0, shape)`` under the
 given execution policy. Lowers to ``bulk_chunked`` internally so that
@@ -609,17 +646,14 @@ accumulators, per-index hardware resources) prevents batching.
 
 .. doxygenvariable:: stdexec::bulk_unchunked
 
-Stopped-channel translator adaptors
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-These adaptors don't change the *behavior* of a pipeline; they
-translate one completion channel into another, exposing a friendlier
-shape to downstream code.
-
 .. _ref-stopped_as_error:
 
 ``stopped_as_error`` — translate stopped into an error
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+These adaptors don't change the *behavior* of a pipeline; they
+translate one completion channel into another, exposing a friendlier
+shape to downstream code.
 
 Converts a ``set_stopped`` completion into a ``set_error`` completion
 carrying a caller-supplied error datum. The resulting sender no longer
@@ -645,22 +679,65 @@ value completion with one argument.
 
 .. doxygenvariable:: stdexec::stopped_as_optional
 
-Environment adaptors
-~~~~~~~~~~~~~~~~~~~~
+.. _ref-associate:
 
-.. _ref-write_env:
+``associate`` — associate a sender with an async scope
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-``write_env`` — inject values into the environment
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Associates a sender with the async scope referred to by a given
+:ref:`scope_token <ref-concept-scope_token>`, so that the scope tracks the
+sender's operation. It is the building block behind
+:ref:`spawn <ref-spawn>` and :ref:`spawn_future <ref-spawn_future>`.
 
-Augments the environment seen by a predecessor sender with
-additional queries. The inverse of :ref:`read_env <ref-read_env>`:
-``read_env`` exposes environment values into the value channel,
-``write_env`` injects environment values into a child sender's
-environment.
+.. doxygenstruct:: stdexec::associate_t
 
-.. doxygenvariable:: stdexec::write_env
+.. doxygenvariable:: stdexec::associate
 
+.. _ref-stopped_by:
+
+``stopped_by`` (experimental) — add stop-request handling to a sender
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Adds stop support to a sender that has none of its own, given a factory
+that makes a sender to cancel the operation and an optional classifier
+that recognizes completions caused by a stop request. See also
+:ref:`started_by <ref-started_by>`.
+
+.. admonition:: Experimental
+   :class: warning
+
+   This algorithm lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenstruct:: experimental::execution::stopped_by_t
+   :members:
+
+.. doxygenvariable:: experimental::execution::stopped_by
+
+Sequence Sender Algorithms
+--------------------------
+
+A *sequence sender* produces zero or more items rather than a single
+completion. The algorithms here create or consume sequence senders. All of
+them are currently experimental.
+
+.. _ref-schedule_all:
+
+``schedule_all`` (experimental) — sequence of elements sent from a pool
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``schedule_all(pool, range)`` is a *sequence sender* whose items send the
+elements of ``range``, each from one of the pool's threads.
+
+.. admonition:: Experimental
+   :class: warning
+
+   This algorithm lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenstruct:: experimental::execution::schedule_all_t
 
 Sender Consumers
 ----------------
@@ -716,6 +793,13 @@ value-completion shape. Returns an engaged
 ``start_detached`` *(extension)* — fire and forget
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. admonition:: Experimental
+   :class: warning
+
+   This algorithm lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
 Eagerly starts a sender and discards its result. The operation state is
 heap-allocated and cleans itself up on completion. **stdexec extension**
 — not part of the C++26 working draft. For the standardized
@@ -754,6 +838,247 @@ observer* of work that is already running, not a re-runnable handle.
    :members:
 
 .. doxygenvariable:: stdexec::spawn_future
+
+Completion Signatures
+---------------------
+
+A sender advertises how it can complete with a
+``completion_signatures`` list, which it returns from its
+:ref:`get_completion_signatures <ref-cpo-get_completion_signatures>`
+customization. The utilities here query those lists and are the tools for
+computing the completion signatures of a new sender adaptor from those of
+its children.
+
+.. _ref-completion_signatures:
+
+``completion_signatures`` — a list of completion signatures
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. doxygenstruct:: stdexec::completion_signatures
+
+.. _ref-completion_signatures_of_t:
+
+``completion_signatures_of_t`` — the completion signatures of a sender
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. doxygentypedef:: stdexec::completion_signatures_of_t
+
+.. _ref-make_completion_signatures:
+
+``make_completion_signatures`` (experimental)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. admonition:: Experimental
+   :class: warning
+
+   This utility lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenfunction:: experimental::execution::make_completion_signatures
+
+.. _ref-concat_completion_signatures:
+
+``concat_completion_signatures`` (experimental)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. admonition:: Experimental
+   :class: warning
+
+   This utility lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenvariable:: experimental::execution::concat_completion_signatures
+
+.. _ref-transform_completion_signatures:
+
+``transform_completion_signatures`` (experimental)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. admonition:: Experimental
+   :class: warning
+
+   This utility lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenfunction:: experimental::execution::transform_completion_signatures
+
+.. doxygentypedef:: experimental::execution::keep_completion
+
+.. doxygentypedef:: experimental::execution::ignore_completion
+
+.. doxygentypedef:: experimental::execution::transform_arguments
+
+.. doxygentypedef:: experimental::execution::decay_arguments
+
+.. _ref-get_child_completion_signatures:
+
+``get_child_completion_signatures`` (experimental)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. admonition:: Experimental
+   :class: warning
+
+   This utility lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenfunction:: experimental::execution::get_child_completion_signatures
+
+.. _ref-throw_compile_time_error:
+
+``throw_compile_time_error`` (experimental)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. admonition:: Experimental
+   :class: warning
+
+   This utility lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenfunction:: experimental::execution::throw_compile_time_error
+
+Queries and Environment Utilities
+---------------------------------
+
+Queries are customization points that ask an environment for a piece of
+information. They come in two kinds, depending on *what* is asked:
+
+- **Receiver environment queries** are asked of a receiver's environment
+  (``get_env(rcvr)``). They tell an operation about the context it runs in:
+  its stop token, allocator, and schedulers.
+- **Sender attribute queries** are asked of a sender's attributes
+  (``get_env(sndr)``). They tell the framework about the sender itself: for
+  instance, where it will complete and whether it completes inline.
+
+Each entry below says which kind it is.
+
+.. _ref-prop:
+
+``prop`` — an environment with a single query
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. doxygenstruct:: stdexec::prop
+   :members:
+
+.. _ref-env:
+
+``env`` — compose environments
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. doxygenstruct:: stdexec::env
+   :members:
+
+.. _ref-get_stop_token:
+
+``get_stop_token`` — the stop token of an environment
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+.. doxygenstruct:: stdexec::get_stop_token_t
+
+.. doxygenvariable:: stdexec::get_stop_token
+
+.. _ref-get_allocator:
+
+``get_allocator`` — the allocator of an environment
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+.. doxygenstruct:: stdexec::get_allocator_t
+
+.. doxygenvariable:: stdexec::get_allocator
+
+.. _ref-get_scheduler:
+
+``get_scheduler`` — a scheduler from an environment
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+.. doxygenstruct:: stdexec::get_scheduler_t
+
+.. doxygenvariable:: stdexec::get_scheduler
+
+.. _ref-get_start_scheduler:
+
+``get_start_scheduler`` — where an operation was started
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+.. doxygenstruct:: stdexec::get_start_scheduler_t
+
+.. doxygenvariable:: stdexec::get_start_scheduler
+
+.. _ref-get_completion_scheduler:
+
+``get_completion_scheduler`` — where a sender completes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Sender attribute query.*
+
+.. doxygenstruct:: stdexec::get_completion_scheduler_t
+
+.. _ref-get_completion_domain:
+
+``get_completion_domain`` — the domain a sender completes in
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Sender attribute query.*
+
+.. doxygenstruct:: stdexec::get_completion_domain_t
+
+.. _ref-get_completion_behavior:
+
+``get_completion_behavior`` (experimental) — how does a sender complete?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Sender attribute query.*
+
+.. admonition:: Experimental
+   :class: warning
+
+   This utility lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygentypedef:: experimental::execution::get_completion_behavior_t
+
+.. doxygenfunction:: experimental::execution::get_completion_behavior
+
+.. doxygenstruct:: experimental::execution::completion_behavior
+   :members:
+
+.. _ref-get_delegation_scheduler:
+
+``get_delegation_scheduler`` — a scheduler for delegating work
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+.. doxygenstruct:: stdexec::get_delegation_scheduler_t
+
+.. _ref-get_frame_allocator:
+
+``get_frame_allocator`` (experimental) — allocator for coroutine frames
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Receiver environment query.*
+
+.. admonition:: Experimental
+   :class: warning
+
+   This algorithm lives in the ``exec`` (``experimental::execution``)
+   namespace. It is **experimental and not part of the C++26 working
+   draft**, and it is subject to change or removal without notice.
+
+.. doxygenstruct:: experimental::execution::get_frame_allocator_t
 
 Utilities
 ---------

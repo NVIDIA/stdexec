@@ -580,6 +580,34 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   }
 
+  //! @brief The type of the @c get_stop_token query object [exec.get.stop.token].
+  //!
+  //! @c get_stop_token(env) asks the queryable object @c env for its stop
+  //! token, the means by which an operation learns that it has been asked to
+  //! stop.
+  //!
+  //! - <tt>get_stop_token(env)</tt> returns <tt>env.query(get_stop_token)</tt>
+  //!   if that expression is well-formed. The result must be a
+  //!   @c stoppable_token and the call must be @c noexcept.
+  //! - Otherwise it returns @c never_stop_token{}, so an environment that
+  //!   says nothing about stopping is unstoppable.
+  //! - <tt>get_stop_token()</tt>, with no argument, returns a sender that
+  //!   completes with the stop token of the receiver's environment. It is
+  //!   equivalent to <tt>read_env(get_stop_token)</tt>.
+  //!
+  //! The query is forwarding: environments that wrap another environment
+  //! forward it to the wrapped one.
+  //!
+  //! @code{.cpp}
+  //! // Inside a sender's operation state, given its receiver rcvr:
+  //! auto token = stdexec::get_stop_token(stdexec::get_env(rcvr));
+  //! if (token.stop_requested())
+  //! {
+  //!   stdexec::set_stopped(std::move(rcvr));
+  //! }
+  //! @endcode
+  //!
+  //! @see stdexec::read_env
   struct get_stop_token_t : STDEXEC::__stok::__get_stop_token_t
   {
     using STDEXEC::__stok::__get_stop_token_t::operator();
@@ -603,6 +631,8 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   };
 
+  //! @brief The @c get_stop_token query object. See @ref get_stop_token_t.
+  //! @hideinitializer
   STDEXEC_GLOBAL_CONSTANT get_stop_token_t get_stop_token{};
 
 STDEXEC_P2300_NAMESPACE_END()

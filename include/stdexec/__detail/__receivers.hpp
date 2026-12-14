@@ -433,10 +433,10 @@ namespace STDEXEC
   //! @brief A @c receiver that accepts a specific set of completion
   //!        signatures.
   //!
-  //! `receiver_of<R, Sigs>` says: "R is a receiver, and for every
+  //! `receiver_of<R, Sigs>` says: “@c R is a receiver, and for every
   //! @c set_xxx_t(Args...) signature in @c Sigs (a
-  //! @c stdexec::completion_signatures pack), R has a matching member that
-  //! is callable with @c Args... ". This is the constraint that ensures a
+  //! @c stdexec::completion_signatures pack), @c R has a matching member that
+  //! is callable with @c Args...”. This is the constraint that ensures a
   //! sender's completion signals can actually be delivered to the
   //! receiver — sender adaptors typically express their compatibility
   //! requirements in terms of @c receiver_of, not bare @c receiver.

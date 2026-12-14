@@ -48,6 +48,24 @@ namespace STDEXEC
     return __completions_t{};
   }
 
+  //! @brief The completion signatures of a sender in a given environment
+  //! [exec.getcomplsigs].
+  //!
+  //! <tt>completion_signatures_of_t<Sndr, Env...></tt> is the type
+  //! of <tt>get_completion_signatures<Sndr, Env...>()</tt>: the
+  //! @ref stdexec::completion_signatures specialization that lists every way
+  //! @c Sndr can complete when connected to a receiver whose environment is
+  //! @c Env. It is ill-formed unless <tt>sender_in<Sndr, Env...></tt> is
+  //! satisfied.
+  //!
+  //! @code{.cpp}
+  //! using sigs_t = stdexec::completion_signatures_of_t<decltype(stdexec::just(42))>;
+  //! static_assert(sigs_t{}
+  //!               == stdexec::completion_signatures<stdexec::set_value_t(int)>{});
+  //! @endcode
+  //!
+  //! @see stdexec::get_completion_signatures
+  //! @see stdexec::sender_in
   STDEXEC_MODULE_EXPORT
   template <class _CvSender, class... _Env>
     requires sender_in<_CvSender, _Env...>
@@ -55,6 +73,24 @@ namespace STDEXEC
     decltype(STDEXEC::__checked_completion_signatures(__declval<_CvSender>(),
                                                       __declval<_Env>()...));
 #  else
+  //! @brief The completion signatures of a sender in a given environment
+  //! [exec.getcomplsigs].
+  //!
+  //! <tt>completion_signatures_of_t<Sndr, Env...></tt> is the type
+  //! of <tt>get_completion_signatures<Sndr, Env...>()</tt>: the
+  //! @ref stdexec::completion_signatures specialization that lists every way
+  //! @c Sndr can complete when connected to a receiver whose environment is
+  //! @c Env. It is ill-formed unless <tt>sender_in<Sndr, Env...></tt> is
+  //! satisfied.
+  //!
+  //! @code{.cpp}
+  //! using sigs_t = stdexec::completion_signatures_of_t<decltype(stdexec::just(42))>;
+  //! static_assert(sigs_t{}
+  //!               == stdexec::completion_signatures<stdexec::set_value_t(int)>{});
+  //! @endcode
+  //!
+  //! @see stdexec::get_completion_signatures
+  //! @see stdexec::sender_in
   STDEXEC_MODULE_EXPORT
   template <class _CvSender, class... _Env>
     requires sender_in<_CvSender, _Env...>

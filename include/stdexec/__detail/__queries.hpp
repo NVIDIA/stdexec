@@ -89,7 +89,29 @@ namespace STDEXEC
 
 STDEXEC_P2300_NAMESPACE_BEGIN()
   //////////////////////////////////////////////////////////////////////////////
-  // [exec.get.allocator]
+  //! @brief The type of the @c get_allocator query object [exec.get.allocator].
+  //!
+  //! @c get_allocator(env) asks the queryable object @c env for the allocator
+  //! that operations connected to it should use for any memory they need to
+  //! allocate.
+  //!
+  //! - <tt>get_allocator(env)</tt> returns <tt>env.query(get_allocator)</tt>.
+  //!   The call must be @c noexcept and the result must model a simple
+  //!   allocator. There is no default: the call is ill-formed if @c env does
+  //!   not answer the query.
+  //! - <tt>get_allocator()</tt>, with no argument, returns a sender that
+  //!   completes with the allocator of the receiver's environment. It is
+  //!   equivalent to <tt>read_env(get_allocator)</tt>.
+  //!
+  //! The query is forwarding: environments that wrap another environment
+  //! forward it to the wrapped one.
+  //!
+  //! @code{.cpp}
+  //! auto env = stdexec::prop{stdexec::get_allocator, std::allocator<int>{}};
+  //! auto alloc = stdexec::get_allocator(env);
+  //! @endcode
+  //!
+  //! @see stdexec::read_env
   struct get_allocator_t : STDEXEC::__query<get_allocator_t>
   {
     using STDEXEC::__query<get_allocator_t>::operator();
@@ -114,6 +136,8 @@ STDEXEC_P2300_NAMESPACE_BEGIN()
     }
   };
 
+  //! @brief The @c get_allocator query object. See @ref get_allocator_t.
+  //! @hideinitializer
   STDEXEC_GLOBAL_CONSTANT get_allocator_t get_allocator{};
 
   // [exec.get.scheduler.allocator]

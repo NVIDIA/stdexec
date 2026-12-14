@@ -38,7 +38,7 @@ jobs:
         sudo apt-get install -y --fix-missing doxygen python3-sphinx \
           python3-sphinx-rtd-theme graphviz libtbb-dev libtaskflow-cpp-dev
         pip3 install breathe sphinxcontrib-bibtex sphinx_copybutton IPython myst_parser \
-          nbsphinx
+          nbsphinx sphinxcontrib-mermaid
 
     - name: Configure CMake
       run: |

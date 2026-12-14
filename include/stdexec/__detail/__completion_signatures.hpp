@@ -73,26 +73,45 @@ namespace STDEXEC
 
   struct _IN_COMPLETION_SIGNATURES_APPLY_;
 
-  //! @brief Represents a set of completion signatures for senders in the CUDA
-  //! C++ execution model.
+  //! @brief A compile-time list of the ways a sender can complete.
   //!
-  //! The `completion_signatures` class template is used to describe the
-  //! possible ways a sender may complete. Each signature is a function type of
-  //! the form `set_value_t(Ts...)`, `set_error_t(E)`, or `set_stopped_t()`.
-  //! This type provides compile-time utilities for querying, combining, and
-  //! transforming sets of completion signatures.
+  //! @c completion_signatures is an empty type whose template arguments are
+  //! the completion signatures of a sender. Each one is a function type of the
+  //! form <tt>set_value_t(Ts...)</tt>, <tt>set_error_t(E)</tt>, or
+  //! <tt>set_stopped_t()</tt>. A sender's
+  //! @ref stdexec::get_completion_signatures "get_completion_signatures"
+  //! customization returns one of these, and algorithms compute their own
+  //! completion signatures by combining and transforming those of their
+  //! child senders; see @ref stdexec::completion_signatures_of_t and the
+  //! <tt>exec::transform_completion_signatures</tt>,
+  //! <tt>exec::concat_completion_signatures</tt> and
+  //! <tt>exec::make_completion_signatures</tt> utilities.
   //!
-  //! @tparam _Sigs... The completion signature types to include in this set.
+  //! Two specializations compare equal with @c == if they contain the same
+  //! set of signatures, regardless of order or repetition. (This comparison
+  //! is not part of the C++26 working draft.)
+  //!
+  //! @tparam _Sigs... The completion signatures in this set.
   //!
   //! @headerfile <stdexec/execution.hpp>
   //!
-  //! Example usage:
-  //! @code
-  //! constexpr auto sigs = completion_signatures<set_value_t(int),
-  //!                                             set_error_t(float),
-  //!                                             set_stopped_t()>{};
-  //! static_assert(sigs.size() == 3);
-  //! static_assert(sigs.contains<set_value_t(int)>());
+  //! @code{.cpp}
+  //! using sigs_t = stdexec::completion_signatures<stdexec::set_value_t(int),
+  //!                                               stdexec::set_error_t(float),
+  //!                                               stdexec::set_stopped_t()>;
+  //!
+  //! // A sender that completes with an int, a float error, or is stopped:
+  //! struct my_sender
+  //! {
+  //!   using sender_concept = stdexec::sender_tag;
+  //!
+  //!   template <class Self, class... Env>
+  //!   static consteval auto get_completion_signatures() -> sigs_t
+  //!   {
+  //!     return {};
+  //!   }
+  //!   // ...
+  //! };
   //! @endcode
   template <class... _Sigs>
   struct completion_signatures

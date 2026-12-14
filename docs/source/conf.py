@@ -44,6 +44,7 @@ extensions = [
     "myst_parser",
     "nbsphinx",
     "breathe",
+    "sphinxcontrib.mermaid",
 ]
 
 templates_path = ['_templates']

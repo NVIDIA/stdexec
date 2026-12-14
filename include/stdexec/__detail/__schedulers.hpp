@@ -250,6 +250,31 @@ namespace STDEXEC
     { get_start_scheduler(__sp) } -> scheduler;
   };
 
+  //! @brief The type of the @c get_start_scheduler query object.
+  //!
+  //! @c get_start_scheduler(env) asks the queryable object @c env for the
+  //! scheduler on whose execution resource the operation connected to it is
+  //! started. Adaptors such as @ref stdexec::starts_on and @ref stdexec::on
+  //! put it in the environment they give to the sender they run, and
+  //! algorithms that need to know where they were started — to return to
+  //! that resource, to schedule cleanup work, or to pick an execution domain
+  //! — read it back.
+  //!
+  //! - <tt>get_start_scheduler(env)</tt> returns
+  //!   <tt>env.query(get_start_scheduler)</tt>. The call must be @c noexcept
+  //!   and the result must model @c scheduler. There is no default: the call
+  //!   is ill-formed if @c env does not answer the query.
+  //! - <tt>get_start_scheduler()</tt>, with no argument, returns a sender that
+  //!   completes with the start scheduler of the receiver's environment. It
+  //!   is equivalent to <tt>read_env(get_start_scheduler)</tt>.
+  //!
+  //! The query is forwarding: environments that wrap another environment
+  //! forward it to the wrapped one.
+  //!
+  //! @see stdexec::get_scheduler
+  //! @see stdexec::starts_on
+  //! @see stdexec::on
+  //! @see stdexec::read_env
   struct get_start_scheduler_t : __query<get_start_scheduler_t>
   {
     using __query<get_start_scheduler_t>::operator();
@@ -273,6 +298,32 @@ namespace STDEXEC
     }
   };
 
+  //! @brief The type of the @c get_scheduler query object [exec.get.scheduler].
+  //!
+  //! @c get_scheduler(env) asks the queryable object @c env for a scheduler
+  //! that operations connected to it may use to run work.
+  //!
+  //! - <tt>get_scheduler(env)</tt> returns <tt>env.query(get_scheduler)</tt>.
+  //!   The call must be @c noexcept and the result must model @c scheduler.
+  //! - **Not to spec:** if @c env has no @c get_scheduler query but does
+  //!   answer @ref stdexec::get_start_scheduler, the start scheduler is
+  //!   returned instead.
+  //! - <tt>get_scheduler()</tt>, with no argument, returns a sender that
+  //!   completes with the scheduler of the receiver's environment. It is
+  //!   equivalent to <tt>read_env(get_scheduler)</tt>.
+  //!
+  //! The query is forwarding: environments that wrap another environment
+  //! forward it to the wrapped one.
+  //!
+  //! @code{.cpp}
+  //! // Run a continuation on whatever scheduler the caller provides:
+  //! auto sndr = stdexec::get_scheduler()
+  //!           | stdexec::let_value([](auto sch)
+  //!                                { return stdexec::schedule(sch); });
+  //! @endcode
+  //!
+  //! @see stdexec::get_start_scheduler
+  //! @see stdexec::read_env
   struct get_scheduler_t : __query<get_scheduler_t>
   {
     using __query<get_scheduler_t>::operator();
@@ -556,9 +607,14 @@ namespace STDEXEC
 
   STDEXEC_GLOBAL_CONSTANT __execute_may_block_caller_t     __execute_may_block_caller{};
   STDEXEC_GLOBAL_CONSTANT get_forward_progress_guarantee_t get_forward_progress_guarantee{};
-  STDEXEC_GLOBAL_CONSTANT get_scheduler_t                  get_scheduler{};
-  STDEXEC_GLOBAL_CONSTANT get_start_scheduler_t            get_start_scheduler{};
-  STDEXEC_GLOBAL_CONSTANT get_delegation_scheduler_t       get_delegation_scheduler{};
+  //! @brief The @c get_scheduler query object. See @ref get_scheduler_t.
+  //! @hideinitializer
+  STDEXEC_GLOBAL_CONSTANT get_scheduler_t get_scheduler{};
+  //! @brief The @c get_start_scheduler query object. See
+  //!        @ref get_start_scheduler_t.
+  //! @hideinitializer
+  STDEXEC_GLOBAL_CONSTANT get_start_scheduler_t      get_start_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT get_delegation_scheduler_t get_delegation_scheduler{};
 
 #  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <__completion_tag _Query>
