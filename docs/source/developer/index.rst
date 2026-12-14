@@ -324,6 +324,43 @@ sender or receiver implements. A sender that has no attributes to
 expose may simply omit ``get_env``; the CPO will default to an empty
 environment via its ``__ignore`` overload.
 
+.. _DeveloperGuide_completion_signatures:
+
+Completion Signatures
+---------------------
+
+Every sender advertises the ways it can complete as a
+:ref:`completion_signatures <ref-completion_signatures>` list — for example,
+``completion_signatures<set_value_t(int), set_error_t(std::exception_ptr),
+set_stopped_t()>``. ``stdexec::get_completion_signatures`` returns the
+list for a sender and environment, and ``stdexec::completion_signatures_of_t``
+is its type. When writing your own sender adaptor, the completion signatures of the new
+sender are computed from those of its children. (See
+:ref:`get_completion_signatures <ref-cpo-get_completion_signatures>` above
+for how a sender declares its own.)
+
+.. code-block:: cpp
+
+    constexpr auto sigs = stdexec::get_completion_signatures<decltype(stdexec::just(42))>();
+    static_assert(sigs{} == stdexec::completion_signatures<stdexec::set_value_t(int)>{});
+
+The following helpers, all experimental, build and transform such lists at
+compile time:
+
+- ``exec::make_completion_signatures`` builds a list from explicit and
+  deduced signatures.
+- ``exec::concat_completion_signatures`` merges several lists into one,
+  removing duplicates.
+- ``exec::transform_completion_signatures`` rewrites the value, error and
+  stopped completions of a list using the supplied transforms
+  (``exec::keep_completion``, ``exec::ignore_completion``,
+  ``exec::transform_arguments``, ``exec::decay_arguments`` are ready-made
+  ones) and can append extra signatures.
+- ``exec::get_child_completion_signatures`` computes a child sender's
+  signatures as seen from its parent.
+- ``exec::throw_compile_time_error`` reports a readable compile-time error
+  from one of these computations.
+
 .. _building-a-custom-algorithm-simple-then:
 
 Building a Custom Algorithm: ``simple_then``
@@ -357,19 +394,18 @@ The shape of an adaptor
 Every sender adaptor is structurally three pieces, even though we'll
 only have to write *two* of them. Recall the protocol:
 
-.. code-block:: text
+.. mermaid::
 
-                     +-------- predecessor -------- our adaptor ----+
-                     |                                              |
-    1. caller -----> | sender ---connect---> opstate ---start---+   |
-                     |                                          |   |
-    2.               |                                          v   |
-                     |                                set_value/error/stopped
-                     |                                          |   |
-                     +------------------------------------------+---+
-                                                                |
-                                                                v
-                                                          receiver
+    flowchart LR
+        caller([caller]) --> sender
+
+        subgraph predecessor["predecessor sender (the input)"]
+            direction LR
+            sender -- connect --> opstate["operation state"]
+            opstate -- start --> completion["set_value / set_error / set_stopped"]
+        end
+
+        completion --> receiver([receiver])
 
 A predecessor sender is the input. When connected to a receiver and
 started, it eventually completes by calling
@@ -620,7 +656,8 @@ compute the output's completion signatures from the input's: each
 ``set_value_t(Vs...)`` of the predecessor becomes a
 ``set_value_t(R)`` where ``R = decltype(std::invoke(fn, Vs...))``, and
 the error/stopped signatures pass through unchanged. stdexec provides
-``stdexec::transform_completion_signatures`` for exactly this. Replace
+:ref:`exec::transform_completion_signatures <ref-transform_completion_signatures>`
+(from ``<exec/completion_signatures.hpp>``) for exactly this. Replace
 the hardcoded type alias with a ``static consteval``
 :cpp:member:`stdexec::get_completion_signatures` member that calls into
 that utility (the implementation of the built-in
@@ -806,6 +843,8 @@ The scheduler is just a handle with a ``schedule()`` member:
 .. code-block:: cpp
 
     struct simple_inline_scheduler {
+      using scheduler_concept = stdexec::scheduler_tag;
+
       auto schedule() const noexcept {
         return simple_inline_schedule_sender{};
       }
@@ -816,6 +855,7 @@ The scheduler is just a handle with a ``schedule()`` member:
 That's the whole thing. The :ref:`scheduler concept
 <ref-concept-scheduler>` requires:
 
+- The type has a nested ``scheduler_concept`` alias. ✓
 - ``schedule(s)`` is well-formed and returns a sender. ✓
 - The type is equality-comparable. ✓ (``= default``)
 - The type is copy-constructible. ✓ (implicit)
@@ -823,10 +863,7 @@ That's the whole thing. The :ref:`scheduler concept
 
 Note that :cpp:member:`stdexec::schedule(sched)` is
 expression-equivalent to ``sched.schedule()`` — that's how the CPO
-dispatches. Notice also that we did *not* need to opt into any concept
-explicitly with a tag-alias; the scheduler concept is structural (it
-just checks for the ``.schedule()`` member and the value-semantics
-plumbing).
+dispatches.
 
 **On equality.**
 
@@ -886,6 +923,7 @@ Here is the complete compilable example:
     // ---------- Scheduler -----------------------------------------------
 
     struct simple_inline_scheduler {
+      using scheduler_concept = stdexec::scheduler_tag;
       auto schedule() const noexcept {
         return simple_inline_schedule_sender{};
       }

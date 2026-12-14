@@ -19,3 +19,4 @@ sphinx_copybutton
 IPython
 myst-parser
 nbsphinx
+sphinxcontrib-mermaid

@@ -215,10 +215,33 @@ namespace STDEXEC
   };
 
   //////////////////////////////////////////////////////////////////////////////
-  // A singleton environment from a query/value pair
+  //! @brief A queryable object that answers exactly one query, with a stored
+  //! value [exec.prop].
+  //!
+  //! <tt>prop{q, v}</tt> is an environment (see @ref stdexec::env) holding the
+  //! value @c v. Querying it with @c q returns a @c const lvalue reference to
+  //! @c v; querying it with anything else is ill-formed. Use @ref stdexec::env
+  //! to combine several @c props into one environment.
+  //!
+  //! Class template argument deduction decays the value, except that a
+  //! @c std::reference_wrapper is unwrapped, so that
+  //! <tt>prop{q, std::ref(v)}</tt> stores a reference to @c v instead of a
+  //! copy.
+  //!
+  //! @code{.cpp}
+  //! auto e = stdexec::prop{stdexec::get_stop_token, source.get_token()};
+  //! auto token = stdexec::get_stop_token(e);
+  //! @endcode
+  //!
+  //! @tparam _Query The query object this environment answers.
+  //! @tparam _Value The type of the stored value.
+  //!
+  //! @see stdexec::env
+  //! @see stdexec::write_env
   template <class _Query, class _Value>
   struct prop
   {
+    //! @brief Returns the stored value. The query argument is ignored.
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
     constexpr auto query(_Query, auto &&...) const noexcept -> _Value const &
     {
@@ -257,7 +280,33 @@ namespace STDEXEC
   }  // namespace __detail
 
   //////////////////////////////////////////////////////////////////////////////
-  // env
+  //! @brief An environment composed from zero or more other environments
+  //! [exec.env].
+  //!
+  //! <tt>env{e1, e2, ...}</tt> holds its arguments, and answers a query by
+  //! forwarding it to the @em first of them that supports that query (see
+  //! @ref stdexec::prop for the usual way to make the pieces). Earlier
+  //! arguments therefore take precedence over later ones. A query that none
+  //! of them supports is ill-formed.
+  //!
+  //! Class template argument deduction decays its arguments, except that a
+  //! @c std::reference_wrapper is unwrapped, so that
+  //! <tt>env{std::ref(e)}</tt> refers to @c e instead of copying it.
+  //!
+  //! @code{.cpp}
+  //! auto e = stdexec::env{stdexec::prop{stdexec::get_allocator, alloc},
+  //!                       stdexec::prop{stdexec::get_stop_token, token}};
+  //! auto a = stdexec::get_allocator(e);
+  //!
+  //! // Override one query and keep the rest from another environment:
+  //! auto e2 = stdexec::env{stdexec::prop{stdexec::get_allocator, other},
+  //!                        e};
+  //! @endcode
+  //!
+  //! @tparam _Envs The types of the environments to compose.
+  //!
+  //! @see stdexec::prop
+  //! @see stdexec::write_env
   template <class... _Envs>
   struct env : __tuple<_Envs...>
   {
