@@ -223,7 +223,7 @@ namespace STDEXEC
       else
       {
         auto const __shape = __data.__shape_;
-        for (__shape_t __i{}; __i != __shape; ++__i)
+        for (__shape_t __i{}; __i < __shape; ++__i)
         {
           __data.__fun_(__shape_t(__i), __args...);
         }
