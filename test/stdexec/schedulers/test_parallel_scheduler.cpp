@@ -403,6 +403,30 @@ TEST_CASE("bulk_chunked with seq on parallel_scheduler doesn't do chunking",
   REQUIRE(execution_count.load() == 1);
 }
 
+TEST_CASE("bulk on parallel_scheduler skips non-positive shapes", "[scheduler][parallel_scheduler]")
+{
+  auto             sched = ex::get_parallel_scheduler();
+  std::atomic<int> calls{0};
+
+  for (int shape: {-1, 0})
+  {
+    REQUIRE(ex::sync_wait(
+              ex::bulk_chunked(ex::schedule(sched), ex::seq, shape, [&](int, int) { ++calls; }))
+              .has_value());
+    REQUIRE(ex::sync_wait(
+              ex::bulk_chunked(ex::schedule(sched), ex::par, shape, [&](int, int) { ++calls; }))
+              .has_value());
+    REQUIRE(
+      ex::sync_wait(ex::bulk_unchunked(ex::schedule(sched), ex::seq, shape, [&](int) { ++calls; }))
+        .has_value());
+    REQUIRE(
+      ex::sync_wait(ex::bulk_unchunked(ex::schedule(sched), ex::par, shape, [&](int) { ++calls; }))
+        .has_value());
+  }
+
+  CHECK(calls == 0);
+}
+
 struct my_parallel_scheduler_backend_impl
   : ex::__parallel_scheduler_default_impl::__parallel_scheduler_backend_impl
 {
@@ -524,6 +548,20 @@ struct backend_factory_guard
 
   scr::__parallel_scheduler_backend_factory_t old_factory_;
 };
+
+TEST_CASE("bulk_chunked skips a negative shape with an inline parallel backend",
+          "[scheduler][parallel_scheduler]")
+{
+  backend_factory_guard guard{[]() -> std::shared_ptr<scr::parallel_scheduler_backend>
+                              { return std::make_shared<my_inline_scheduler_backend_impl>(); }};
+  auto                  sched = ex::get_parallel_scheduler();
+  int                   calls = 0;
+
+  REQUIRE(
+    ex::sync_wait(ex::bulk_chunked(ex::schedule(sched), ex::par, -1, [&](int, int) { ++calls; }))
+      .has_value());
+  CHECK(calls == 0);
+}
 
 struct destructor_tracked_value
 {
