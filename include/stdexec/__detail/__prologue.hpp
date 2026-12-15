@@ -39,8 +39,9 @@ STDEXEC_PRAGMA_IGNORE_GNU("-Wc++26-extensions")
 // Don't warn about missing braces during brace initialization in GNU compilers
 STDEXEC_PRAGMA_IGNORE_GNU("-Wmissing-braces")
 
-// STDEXEC_ASSERT in non-constexpr context trips this warning on EDG-based compilers
+// STDEXEC_ASSERT in non-constexpr context trips these warnings on EDG-based compilers
 STDEXEC_PRAGMA_IGNORE_EDG(is_constant_evaluated_in_nonconstexpr_context)
+STDEXEC_PRAGMA_IGNORE_EDG(if_consteval_in_nonconstexpr_function)
 
 // Ignore warnings about expressions that have no effect on EDG-based compilers
 STDEXEC_PRAGMA_IGNORE_EDG(expr_has_no_effect)

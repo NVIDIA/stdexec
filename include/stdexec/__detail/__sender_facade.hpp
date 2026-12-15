@@ -177,16 +177,8 @@ namespace STDEXEC
       using __data_t     = _Data;
       using __children_t = __mlist<_Child...>;
 
-      // Don't use __m_at_c here: when pack indexing is available it is evaluated
-      // eagerly, which is an error for a sender that has no children. The
-      // __type_pack_element builtin is lazy.
-#  if STDEXEC_HAS_BUILTIN(__type_pack_element)
-      template <std::size_t _Idx>
-      using __child_t = __type_pack_element<_Idx, _Child...>;
-#  else
       template <std::size_t _Idx>
       using __child_t = __m_at_c<_Idx, _Child...>;
-#  endif
 
       template <class _Self, class _Receiver>
       using __opstate_t = __opstate<__algorithm<_Tag>, __copy_cvref_t<_Self, __sender>, _Receiver>;
