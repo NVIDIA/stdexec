@@ -175,6 +175,49 @@ namespace STDEXEC
         STDEXEC_ATTRIBUTE(host, device)
         constexpr void start() noexcept
         {
+          // KNOWN RACE, benign in practice:
+          //
+          // push() makes this task visible to the thread in run() and only
+          // then calls notify_one() on the queue's head. In between, that
+          // thread can execute the task, see the task count drop to zero,
+          // and return from run(), after which the run_loop can be
+          // destroyed. (sync_wait does exactly that when this task is the
+          // last piece of work and its completion calls finish().) The
+          // notify_one() call is then made on an atomic that no longer
+          // exists.
+          //
+          // The count incremented below does not prevent this. It is given
+          // back by the thread in run() once the task has executed, not by
+          // this thread once push() has returned.
+          //
+          // It is not a problem in practice because notify_one() does not
+          // read or write the atomic. It uses the atomic's address only to
+          // find who is waiting:
+          //   - libstdc++ hashes the address into a static pool of waiters
+          //     (for an atomic the size of a pointer, the futex is in the
+          //     pool, not in the atomic);
+          //   - libc++ and the MSVC STL do the same with a static table or
+          //     with WakeByAddressSingle;
+          //   - CCCL's cuda::std::atomic polls in wait(), and its
+          //     notify_one() does nothing.
+          // At worst, an unrelated waiter that now lives at the same address
+          // gets a spurious wake-up, which wait() already tolerates.
+          //
+          // Should it ever matter (say, a standard library whose
+          // notify_one() touches the atomic), have this thread hold a count
+          // of its own across the call to push(), as finish() does:
+          //
+          //   auto* const __task_count = __task_count_;
+          //   __task_count->fetch_add(2, __std::memory_order_release);
+          //   __queue_->push(this);
+          //   __task_count->fetch_sub(1, __std::memory_order_release);
+          //
+          // run() does not return while the count is nonzero, so the
+          // fetch_sub becomes this thread's last use of the run_loop. The
+          // local copy of __task_count_ is needed because *this may already
+          // have been destroyed when push() returns. The cost is one more
+          // atomic operation for each task scheduled, which is why it is
+          // not done now.
           __task_count_->fetch_add(1, __std::memory_order_release);
           __queue_->push(this);
         }
