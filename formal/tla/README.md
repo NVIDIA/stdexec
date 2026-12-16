@@ -20,8 +20,9 @@ The TLA+ extension for VS Code runs the same checks from the editor.
 When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
-`WhenAll.tla` is written in PlusCal. After changing the algorithm, regenerate
-the TLA+ between the `BEGIN TRANSLATION` and `END TRANSLATION` lines:
+`WhenAll.tla`, `SpawnFuture.tla` and `CountingScope.tla` are written in
+PlusCal. After changing an algorithm, regenerate the TLA+ between the
+`BEGIN TRANSLATION` and `END TRANSLATION` lines:
 
 ```sh
 java -cp tla2tools.jar pcal.trans -nocfg WhenAll.tla
@@ -209,3 +210,113 @@ reasoning from the text. The model does not check it.
 
 Not modeled: the values and errors themselves, the allocator, the scope's
 association beyond whether it succeeded, and more than one stop request.
+
+## `CountingScope.tla`: the counting scopes
+
+`simple_counting_scope` and `counting_scope` ([exec.counting.scopes]) count
+associations. An operation holds its association for as long as it exists. A
+join operation completes when the count is zero, and the scope can then be
+destroyed.
+
+The draft says `close`, *`try-associate`*, *`disassociate`* and
+*`start-join-sender`* behave as atomic operations, so each is one step in the
+model. The exception is the tail of *`disassociate`*: after it moves the scope
+to *joined* it calls `complete()` on each registered join operation, and
+those calls are separate steps.
+
+The threads are an owner, the associated operations ("works"), a second
+joiner and a scheduler. The owner associates works, may close the scope, may
+request stop, and starts a join whose continuation may destroy the scope. A
+work may associate another work, close the scope, and (for `counting_scope`)
+register a stop callback or request stop, before it completes and releases
+its association. A join's `complete()` completes its receiver inline or
+through the scheduler. Every call is one a correct program can make: the
+caller holds an association, or calls before the owner's join has completed.
+
+| Property | Says |
+|---|---|
+| `CountMatches` | the count is the number of associations held |
+| `StateMatches` | only the open, closed and joining states have associations; join operations are registered only while joining |
+| `ExpectsHold` | *`disassociate`* is only called with a positive count |
+| `AtMostOnce` | a join receiver is completed at most once |
+| `JoinMeansDone` | when a join receiver is completed, no association is held, so every associated operation has been destroyed |
+| `JoinedIsFinal` | once a join receiver is completed the scope is *joined* and no association is made afterwards |
+| `CloseIsFinal` | after `close` returns, *`try-associate`* never makes an association |
+| `NoTerminate` | the destructor does not call `terminate` when the scope is destroyed after a join |
+| `NoUseAfterDestroy` | the scope is not used after it is destroyed |
+| `MatchesMembers` | the scope's state only changes in the ways listed under "The overview paragraph" below |
+| `Finishes` | every started join completes, every associated work finishes, and every call returns |
+
+### Results
+
+All use one extra joiner and `max_associations` of two, so with three works
+*`try-associate`* is refused at the limit.
+
+| Configuration | What it is | Distinct states | Result |
+|---|---|---|---|
+| `SimpleCountingScope.cfg` | `simple_counting_scope`, three works | 1,556,790 | no error |
+| `CountingScope.cfg` | `counting_scope`, three works; `Finishes` not checked | 43,666,110 | no error |
+| `CountingScopeLive.cfg` | `counting_scope`, two works, with `Finishes` | 2,180,848 | no error |
+| `CountingScopeOverview.cfg` | checks the state changes against the overview paragraph | stops at the first error | `MatchesOverview` violated |
+| `CountingScopeTouchAfterJoined.cfg` | *`disassociate`* uses the scope again after moving it to *joined* | stops at the first error | `NoUseAfterDestroy` violated |
+| `CountingScopeOutsideStop.cfg` | `request_stop` from a caller that holds no association, while a join is pending | stops at the first error | `NoNestedUseAfterDestroy` violated |
+| `CountingScopeOutsideStopDestructor.cfg` | the same, with a stop source whose destructor cooperates | 64,943,886 | no error |
+
+So the scopes as specified do what they are for. The three failures:
+
+### The overview paragraph
+
+[exec.counting.scopes.general]/1 lists the scope's state changes. The
+members' specifications make a different set, because *`start-join-sender`*
+moves the scope straight to *joined* whenever the count is zero.
+
+| State change | Overview | Members |
+|---|---|---|
+| *unused* to *open-and-joining* (join started) | listed | never happens |
+| *unused-and-closed* to *closed-and-joining* (join started) | listed | never happens |
+| *unused* to *joined* | not listed | happens |
+| *open* to *joined* | not listed | happens |
+| *closed* to *joined* | not listed | happens |
+| *unused-and-closed* to *joined* | not listed | happens |
+
+The other eight changes the overview lists all happen. A separate probe of
+each of the fourteen changes, in a smaller instance, gave the "happens" and
+"never happens" entries.
+
+### *`disassociate`* must not use the scope after it reaches *joined*
+
+The draft's note says that calling `complete()` can destroy the scope. The
+scope can also be destroyed before the first `complete()` call. One join
+operation is registered. The last work's *`disassociate`* moves the scope to
+*joined*. Before it calls `complete()`, a second join is started on another
+thread. It finds the count zero, completes inline, and its continuation
+destroys the scope. So the move to *joined* and the taking of the registered
+join operations have to be one atomic step. With `TouchAfterJoined` they are
+not, and the scope is used after it is destroyed.
+
+stdexec's implementation has this window. `__disassociate` publishes the
+*joined* state with a compare-exchange on `__bits_` and then takes the list
+with an exchange on `__registered_join_ops_`, a second member of the scope.
+A stress test with two join operations on one heap-allocated scope
+reproduces it under AddressSanitizer: a heap-use-after-free in
+`__dequeue_registered_join_operations`.
+
+### `counting_scope::request_stop` from outside any association
+
+`request_stop` is `s_source.request_stop()`. If the caller holds no
+association and a join is pending, the last work can complete inside its
+stop callback, the join can complete inline, and its continuation can
+destroy the scope while `request_stop` is still executing on the scope's
+stop source. This is the hazard of cplusplus/sender-receiver#300 with user
+code as the caller. A stop source whose destructor cooperates with an
+executing `request_stop` removes it. A caller that holds an association is
+safe either way, because the count cannot reach zero during the call.
+
+`NoNestedUseAfterDestroy` only counts a use on the thread that destroyed the
+scope. A use that merely races with destruction on another thread is the
+program's error, and the `NoRacingUse` constraint leaves those behaviors
+out.
+
+Not modeled: `associate`, `spawn` and `spawn_future` themselves, the join
+operation's error and stopped completions when its scheduler fails, and
+tokens used by code that holds no association.
