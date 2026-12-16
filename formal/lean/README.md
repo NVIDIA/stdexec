@@ -55,7 +55,7 @@ models. Core Lean 4 only, no Mathlib.
 3. Completion-signature algebra and `get_completion_signatures` (done).
 4. Environments and queries, including the scheduler and domain queries;
    receivers and `connect` (done).
-5. Stop tokens and cancellation.
+5. Stop tokens and cancellation: in TLA+, in `../tla` (started).
 6. Domain dispatch: `transform_sender` (done); the link from a sender's
    advertised completion domain to the domain its children complete in.
 
