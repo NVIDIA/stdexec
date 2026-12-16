@@ -636,6 +636,16 @@ namespace nv::execution
         producer_(task_);
       }
 
+      void complete_launch_error(cudaError_t status) noexcept
+      {
+        // No device thread enqueued the task, so the poller cannot run or free it.
+        auto* task    = task_;
+        using tuple_t = decayed_tuple_t<set_error_t, cudaError_t>;
+        variant_->template emplace<tuple_t>(set_error_t(), status);
+        task->execute_(task);
+        task->free_(task);
+      }
+
       [[nodiscard]]
       auto get_env() const noexcept -> Env const &
       {
@@ -847,6 +857,24 @@ namespace nv::execution
         return make_stream_env(get_env(rcvr_), get_stream_provider());
       }
 
+      template <class Tag, class... Args>
+      void launch_continuation(_kernel_param_t<Args>... args) noexcept
+      {
+        constexpr bool enqueues = __is_instance_of<OuterReceiver, stream_enqueue_receiver>;
+        // A stale launch error must not cause a second completion of an enqueued task.
+        if constexpr (enqueues)
+          (void) cudaGetLastError();
+
+        continuation_kernel<OuterReceiver, Tag, Args...>
+          <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_), Tag(), args...);
+
+        if constexpr (enqueues)
+        {
+          if (cudaError_t status = cudaGetLastError(); status != cudaSuccess)
+            rcvr_.complete_launch_error(status);
+        }
+      }
+
       template <__decays_to<cudaError_t> Error>
       void propagate_completion_signal(set_error_t, Error&& status) noexcept
       {
@@ -856,11 +884,7 @@ namespace nv::execution
         }
         else
         {
-          // pass a cudaError_t by value:
-          continuation_kernel<OuterReceiver, set_error_t, cudaError_t>
-            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_),
-                                        set_error_t(),
-                                        cudaError_t(status));
+          launch_continuation<set_error_t, cudaError_t>(status);
         }
       }
 
@@ -873,8 +897,7 @@ namespace nv::execution
         }
         else
         {
-          continuation_kernel<OuterReceiver, Tag, Args&&...>  // by reference
-            <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_), Tag(), args...);
+          launch_continuation<Tag, Args&&...>(args...);
         }
       }
 

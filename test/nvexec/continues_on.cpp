@@ -190,6 +190,45 @@ namespace nvexec_continues_on_test
     STDEXEC::sync_wait(std::move(sndr));
   }
 
+  __global__ void probe_kernel() {}
+
+  TEST_CASE("continues_on reports a missing kernel image without hanging",
+            "[cuda][stream][adaptors][continues_on]")
+  {
+    pinned_memory_resource_t pinned_memory;
+    {
+      nvexec::stream_context ctx;
+      auto                   scheduler = ctx.get_scheduler();
+      scheduler.ctx_.pinned_resource_  = &pinned_memory;
+
+      // A cubin-only build targeting an incompatible GPU exercises the failed launch.
+      probe_kernel<<<1, 1>>>();
+      auto const status = cudaGetLastError();
+      REQUIRE((status == cudaSuccess || status == cudaErrorNoKernelImageForDevice));
+
+      auto sndr = STDEXEC::schedule(scheduler) | STDEXEC::continues_on(scheduler);
+      if (status == cudaSuccess)
+      {
+        // A stale error must not turn a successful launch into a second completion.
+        probe_kernel<<<0, 1>>>();
+        REQUIRE(cudaPeekAtLastError() != cudaSuccess);
+      }
+      cudaError_t result = cudaSuccess;
+      try
+      {
+        auto value = STDEXEC::sync_wait(std::move(sndr));
+        REQUIRE(value.has_value());
+      }
+      catch (cudaError_t error)
+      {
+        result = error;
+      }
+      REQUIRE(result == status);
+    }
+    REQUIRE(pinned_memory.allocations() > 0);
+    REQUIRE(pinned_memory.allocations() == pinned_memory.deallocations());
+  }
+
   TEST_CASE("continues on twice in a row", "[cuda][stream][adaptors][continues_on]")
   {
     nvexec::stream_context ctx;
