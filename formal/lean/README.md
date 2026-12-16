@@ -1,0 +1,58 @@
+# Lean model of `std::execution`
+
+A machine-checked model of the protocols and algebra of C++26
+`std::execution` (https://eel.is/c++draft/exec). The definitions paraphrase
+the specification; each file cites the stable names (e.g. `[exec.opstate]`) it
+models. Core Lean 4 only, no Mathlib.
+
+## Build
+
+    cd formal/lean
+    lake build
+
+## Layout
+
+- `StdExec/OperationState.lean` — the operation-state protocol: no completion
+  unless `start` was called; exactly one completion once it was.
+- `StdExec/Then.lean` — `then` as a transformation of the child's trace;
+  preservation of the protocol; `then` fusion.
+- `StdExec/Signatures.lean` — completion signatures as completion shapes; the
+  signature *sets* (unique elements) and their algebra up to
+  set-equivalence; gather helpers; `Allowed`,
+  which ties a signature set to an operation-state behavior.
+- `StdExec/Sender.lean` — `get_completion_signatures` and its lookup order;
+  `sender_in` and `dependent_sender`; the with/without-environment rule; the
+  requirements on senders that the draft states or relies on.
+- `StdExec/Env.lean` — environments as partial maps from queries to values;
+  `prop`, `env<...>`, `JOIN-ENV` and `FWD-ENV` with their algebra; the three
+  shapes of invoking a query object (required, defaulted, fallback);
+  environment *types*, their shapes, and equivalence of environment types.
+- `StdExec/Domain.lean` — domain types, `common_type` on them (including
+  user-defined common types between tags), and `COMMON-DOMAIN`; nothing
+  appears from nowhere and nothing is lost; the type it produces depends on
+  argument order; what a common type of two domains means (sound dispatch).
+- `StdExec/SchedQueries.lean` — `RECURSE-QUERY`, `get_completion_scheduler`,
+  `get_completion_domain`, `get_scheduler`, `get_start_scheduler`,
+  `get_domain`, `HIDE-SCHED`, the requirements on schedulers, what
+  `inline_scheduler` answers, and the rules on where completions happen.
+  This module follows the proposed resolutions of
+  cplusplus/sender-receiver#365, #366 and #367, not the draft's current
+  wording; its docstring lists the five differences.
+- `StdExec/Receiver.lean` — receivers as an environment plus the completions
+  they accept; `receiver-of`; the receiver an adaptor gives its child.
+- `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
+  requirement on senders (`Sound`) and the type-safety theorem.
+
+## Roadmap
+
+1. Operation-state protocol (done).
+2. Preservation theorems: `then` (done); `let_value`, `when_all`, ...
+3. Completion-signature algebra and `get_completion_signatures` (done).
+4. Environments and queries, including the scheduler and domain queries;
+   receivers and `connect` (done).
+5. Stop tokens and cancellation.
+6. Domain dispatch.
+
+## Status
+
+Builds cleanly with Lean v4.37.0 (`lake build`), no `sorry`.
