@@ -76,6 +76,7 @@ namespace STDEXEC
   template <class _Tp>
   using __midentity = _Tp;
 
+  STDEXEC_MODULE_EXPORT_META
   template <std::size_t _Np>
   using __msize_t = std::integral_constant<std::size_t, _Np>;
 
