@@ -590,6 +590,39 @@ namespace STDEXEC
     }
   };
 
+  //! @brief The type of the @c get_forward_progress_guarantee query object
+  //!        [exec.get.forward.progress.guarantee].
+  //!
+  //! @c get_forward_progress_guarantee(sch) asks the scheduler @c sch what
+  //! forward progress guarantee the execution agents it creates provide. This
+  //! is a *scheduler query*: it is asked of a scheduler itself, not of an
+  //! environment or of a sender's attributes. Algorithms that block waiting
+  //! for work on a scheduler, or that must know whether work will ever run
+  //! without outside help, use it to decide what is safe.
+  //!
+  //! - <tt>get_forward_progress_guarantee(sch)</tt> returns
+  //!   <tt>sch.query(get_forward_progress_guarantee)</tt>. The call must be
+  //!   @c noexcept and the result must be a
+  //!   @ref stdexec::forward_progress_guarantee.
+  //! - If @c sch does not answer the query, the result is
+  //!   @c forward_progress_guarantee::weakly_parallel, the weakest guarantee.
+  //!
+  //! The query is not forwarding.
+  //!
+  //! @code{.cpp}
+  //! struct my_scheduler
+  //! {
+  //!   // ...
+  //!   auto query(stdexec::get_forward_progress_guarantee_t) const noexcept
+  //!     -> stdexec::forward_progress_guarantee
+  //!   {
+  //!     return stdexec::forward_progress_guarantee::parallel;
+  //!   }
+  //! };
+  //! @endcode
+  //!
+  //! @see stdexec::forward_progress_guarantee
+  //! @see stdexec::get_scheduler
   struct get_forward_progress_guarantee_t
     : __query<get_forward_progress_guarantee_t,
               forward_progress_guarantee::weakly_parallel,
@@ -605,7 +638,10 @@ namespace STDEXEC
     }
   };
 
-  STDEXEC_GLOBAL_CONSTANT __execute_may_block_caller_t     __execute_may_block_caller{};
+  STDEXEC_GLOBAL_CONSTANT __execute_may_block_caller_t __execute_may_block_caller{};
+  //! @brief The @c get_forward_progress_guarantee query object. See
+  //!        @ref get_forward_progress_guarantee_t.
+  //! @hideinitializer
   STDEXEC_GLOBAL_CONSTANT get_forward_progress_guarantee_t get_forward_progress_guarantee{};
   //! @brief The @c get_scheduler query object. See @ref get_scheduler_t.
   //! @hideinitializer

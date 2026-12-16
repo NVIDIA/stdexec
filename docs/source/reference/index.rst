@@ -945,7 +945,7 @@ Queries and Environment Utilities
 ---------------------------------
 
 Queries are customization points that ask an environment for a piece of
-information. They come in two kinds, depending on *what* is asked:
+information. They come in three kinds, depending on *what* is asked:
 
 - **Receiver environment queries** are asked of a receiver's environment
   (``get_env(rcvr)``). They tell an operation about the context it runs in:
@@ -953,6 +953,12 @@ information. They come in two kinds, depending on *what* is asked:
 - **Sender attribute queries** are asked of a sender's attributes
   (``get_env(sndr)``). They tell the framework about the sender itself: for
   instance, where it will complete and whether it completes inline.
+- **Scheduler queries** are asked of a scheduler itself. They describe the
+  scheduler's execution resource. The only one is
+  :ref:`get_forward_progress_guarantee <ref-get_forward_progress_guarantee>`.
+  A scheduler must also answer every sender attribute query that its
+  ``schedule`` sender answers, so users can ask the scheduler directly
+  without first calling ``schedule``.
 
 Each entry below says which kind it is.
 
@@ -1054,6 +1060,19 @@ Each entry below says which kind it is.
 
 .. doxygenstruct:: experimental::execution::completion_behavior
    :members:
+
+.. _ref-get_forward_progress_guarantee:
+
+``get_forward_progress_guarantee`` — how a scheduler's work progresses
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Scheduler query.*
+
+.. doxygenstruct:: stdexec::get_forward_progress_guarantee_t
+
+.. doxygenvariable:: stdexec::get_forward_progress_guarantee
+
+.. doxygenenum:: stdexec::forward_progress_guarantee
 
 .. _ref-get_delegation_scheduler:
 
