@@ -20,7 +20,7 @@ The TLA+ extension for VS Code runs the same checks from the editor.
 When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
-`WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla` and `RunLoop.tla` are
+`WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla`, `RunLoop.tla` and `Task.tla` are
 written in PlusCal. After changing an algorithm, regenerate the TLA+ between the
 `BEGIN TRANSLATION` and `END TRANSLATION` lines:
 
@@ -381,3 +381,88 @@ The three failures:
 Not modeled: stop tokens (`execute()` completes with a value or stopped,
 which makes no difference here), more than one call to `run()` or
 `finish()`, and the scheduler and sender types.
+
+## `Task.tla`: completion and cancellation of `task`
+
+A `task` is connected and started. Its coroutine finishes at once, or awaits
+one child sender and then finishes. The model covers how a stop request on
+the receiver's token reaches the child, on which thread the coroutine is
+resumed (inline, or through the start scheduler as `affine` arranges), and
+the order in which the coroutine frame, the stop source and the operation
+state are destroyed.
+
+Results are from TLC version 2026.12.16, run with `-deadlock`: a child that
+waits forever for a stop request that never comes is a legitimate end state.
+
+### How the draft's wording is read
+
+`[task.state]` gives no algorithm for the stop token. When the receiver's
+token has another type than the task's, *`get-stop-token`* initializes the
+state's `source` member "such that" its `stop_requested()` and
+`stop_possible()` return what the receiver's token returns. The model has a
+constant for each choice an implementation has to make:
+
+- `Bridge` is `"sameToken"` (no source is needed), `"snapshot"` (the literal
+  reading: the source gets the receiver's stop state as it is at that moment)
+  or `"callback"` (a stop callback on the receiver's token calls
+  `request_stop` on the source).
+- `SourceIn` is `"state"`, as in the draft, or `"frame"`, as in stdexec,
+  which keeps the source in the promise.
+- `ResetFirst` says whether the callback is deregistered before the frame is
+  destroyed, as in stdexec, or is destroyed with the state.
+- `SyncDestructor` says whether the source's destructor cooperates with a
+  `request_stop` that is executing (see `WhenAll.tla`).
+- `NullsHandle` says whether a completion clears the state's handle.
+
+### Properties
+
+- `AtMostOnce`: the receiver is completed at most once.
+- `FrameOnce`: the coroutine frame is destroyed at most once.
+- `NoUseAfterDestroy`: nothing is used after it is destroyed.
+- `StoppedMeansStopped`: a child that completes with stopped stops the task.
+- `Finishes`, `Completes`: if the child completes by itself or a stop is
+  requested, the receiver is completed and every thread returns.
+
+### Results
+
+| Configuration | Design | Result | Distinct states |
+|---|---|---|---|
+| `Task.cfg` | the draft, same token type | `FrameOnce` violated | stops at first error |
+| `TaskSameToken.cfg` | the same, handle cleared | no error | 401,813 |
+| `TaskSnapshot.cfg` | literal reading of *`get-stop-token`* | `Finishes`, `Completes` violated | stops at first error |
+| `TaskCallback.cfg` | callback, source and callback in the state | `NoUseAfterDestroy` violated | stops at first error |
+| `TaskCallbackHop.cfg` | the same, never the inline scheduler | no error | 198,149 |
+| `TaskCallbackDestructor.cfg` | the same, cooperating destructor | no error | 408,959 |
+| `TaskStdexec.cfg` | stdexec: source in the frame, reset first, cooperating destructor | no error | 345,799 |
+| `TaskStdexecPlainSource.cfg` | stdexec with a source that does not cooperate | `NoUseAfterDestroy` violated | stops at first error |
+| `TaskResetLate.cfg` | source in the frame, callback not reset first | `NoUseAfterDestroy` violated | stops at first error |
+
+What they show:
+
+- **The frame is destroyed twice.** Every completion in `[task.promise]`
+  (`final_suspend`, `yield_value`, `unhandled_stopped`) destroys the
+  coroutine "using `st.handle.destroy()`", which leaves `st.handle` set.
+  The state's destructor then does `if (handle) handle.destroy()`. This
+  needs no concurrency: it happens on every completed task. Reported as
+  cplusplus/sender-receiver#375.
+- **Read literally, later stop requests never reach the child.** A source
+  that only copies the receiver's stop state when it is initialized leaves
+  a child that waits for a stop request waiting forever. This and the
+  next point are reported as cplusplus/sender-receiver#376.
+- **A callback bridge has the #300 hazard.** With the inline scheduler, a
+  stop request runs the bridge callback, which calls `request_stop` on the
+  source, which runs the child's stop callback, in which the child
+  completes, the coroutine is resumed and finishes, and the state and its
+  source are destroyed. `request_stop` is still executing on that source.
+  Through any other scheduler it is safe: the thread that destroys the
+  callback waits for it to return.
+- **stdexec depends on its own `inplace_stop_source`.** Its design passes
+  because the destructor cooperates. With a `stop_source_type` from the
+  task's environment that does not, the same trace fails.
+- **The callback has to go before the source.** If the source is in the
+  frame and the callback outlives the frame, a later stop request calls
+  `request_stop` on a destroyed source.
+
+Not modeled: more than one `co_await`, nested tasks and symmetric transfer,
+the allocator, `stop_possible`, and the lazy initialization of `source` in
+*`get-stop-token`*, which is an unsynchronized write from a `const` query.
