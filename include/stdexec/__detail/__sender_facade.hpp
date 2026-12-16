@@ -29,6 +29,7 @@ import stdexec;
 #  include "__completion_signatures_of.hpp"
 #  include "__diagnostics.hpp"
 #  include "__facade_attrs.hpp"     // IWYU pragma: export
+#  include "__facade_ctx.hpp"       // IWYU pragma: export
 #  include "__facade_defaults.hpp"  // IWYU pragma: export
 #  include "__facade_effects.hpp"   // IWYU pragma: export
 #  include "__facade_fwd.hpp"       // IWYU pragma: export
@@ -83,6 +84,10 @@ import stdexec;
 //                     scheduler from the same place (as events from a nested
 //                     facade sender's completions of different kinds do, if
 //                     it gets their schedulers from the same place)
+//      The walk and the joins are consteval functions that compute with
+//      values: a type is passed as an __mtype<T>, a list of types as a
+//      __list<Ts...>, and the walk's context as a class of static consteval
+//      functions (see __facade_join.hpp and __facade_ctx.hpp).
 //
 //   4. Type errors. The walk *evaluates* each nested sender's
 //      get_completion_signatures, so an ill-typed child fails the walk the
@@ -147,10 +152,10 @@ namespace STDEXEC
       }
       else
       {
-        auto __events = __facade::__walk<_Algo, _Sender, _Env...>();
+        auto __events = __facade::__walk<__ctx<_Algo, _Sender, _Env...>>();
         STDEXEC_IF_OK(__events)
         {
-          return typename __sigs_of<__t<decltype(__events)>>::__t();
+          return __facade::__signatures_of(__events);
         }
       }
     }

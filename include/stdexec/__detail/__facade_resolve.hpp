@@ -26,24 +26,13 @@ import stdexec;
 #  include "__execution_fwd.hpp"
 
 // include these after __execution_fwd.hpp
-#  include "__completion_behavior.hpp"
 #  include "__concepts.hpp"
 #  include "__domain.hpp"
+#  include "__facade_ctx.hpp"
 #  include "__facade_effects.hpp"
-#  include "__facade_fwd.hpp"
 #  include "__facade_join.hpp"
-#  include "__facade_walk.hpp"
-#  include "__meta.hpp"
 #  include "__receivers.hpp"
-#  include "__schedulers.hpp"
-#  include "__transform_sender.hpp"
-#  include "__type_traits.hpp"
 #  include "__typeinfo.hpp"
-#  include "__utility.hpp"
-
-#  if !STDEXEC_USE_MODULES()
-#    include <cstddef>
-#  endif
 
 #  include "__prologue.hpp"
 
@@ -52,409 +41,217 @@ namespace STDEXEC
 {
   namespace __facade
   {
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Algo, class _Sender>
-    struct __attrs;
-
-    // The facade sender that a sender is (it may be of a type derived from one)
-    template <class _Tag, class _Data, class... _Child>
-    auto __as_facade_sender(__sender<_Tag, _Data, _Child...> const &)
-      -> __sender<_Tag, _Data, _Child...>;
-
-    template <class _Sender>
-    struct __facade_sender_of
-    {
-      using __t = void;
-    };
-
-    template <class _Sender>
-      requires requires { __facade::__as_facade_sender(__declval<__cref_t<_Sender>>()); }
-    struct __facade_sender_of<_Sender>
-    {
-      using __t = decltype(__facade::__as_facade_sender(__declval<__cref_t<_Sender>>()));
-    };
-
-    template <class _Sender>
-    using __facade_sender_t = __facade_sender_of<_Sender>::__t;
-
-    // A domain may customize a facade sender by giving its data and children to another
-    // facade algorithm (that is, by transforming __sender<Tag, Data, Child...> into
-    // __sender<Tag2, Data, Child...>). Then the sender's operation is that algorithm's, and
-    // so are its completions and attributes. And because the parts are the same, the
-    // attributes can be computed from the sender as it is, without transforming it.
-    template <class _Sender, class _Transformed>
-    struct __retag
-    {
-      using __t = void;
-    };
-
-    template <class _Tag, class _Tag2, class _Data, class... _Child>
-      requires(!__same_as<_Tag, _Tag2>)
-    struct __retag<__sender<_Tag, _Data, _Child...>, __sender<_Tag2, _Data, _Child...>>
-    {
-      using __t = __algorithm<_Tag2>;
-    };
-
-    // A domain that customizes facade algorithms by re-tagging their senders says so, with a
-    // member `static constexpr bool __retags_facade_senders = true;`. Then the facade sees
-    // through its customizations: in an environment in which such a domain customizes a
-    // sender by re-tagging it, the sender's completion attributes are the re-tagged
-    // sender's (see __attrs), as are its completion signatures (which get_completion_signatures
-    // computes for the customized sender). Seeing through a customization means asking the
-    // domain how it would customize the sender, so the facade asks only the domains that
-    // say they re-tag: a domain that decides how to customize a sender by asking the sender
-    // for its own attributes (as task_scheduler_domain does for bulk) would be asked again.
-    // And asking every domain would cost every attribute query a transformation.
-    template <class _Domain>
-    concept __retagging_domain = requires { requires bool(_Domain::__retags_facade_senders); };
-
-    // The algorithm of the sender as the domain customizes it in the environment, if that
-    // is a re-tagging by a domain that says it re-tags; otherwise void
-    template <class _Sender, class... _Env>
-    struct __customized_algo
-    {
-      using __t = void;
-    };
-
-    template <class _Sender, class _Env>
-      requires(!__same_as<__facade_sender_t<_Sender>, void>)
-           && __retagging_domain<
-                __call_result_t<get_completion_domain_t<>, env_of_t<_Sender>, _Env const &>>
-           && __callable<transform_sender_t, __decay_t<_Sender>, _Env const &>
-    struct __customized_algo<_Sender, _Env>
-    {
-      using __t = __retag<
-        __facade_sender_t<_Sender>,
-        __facade_sender_t<transform_sender_result_t<__decay_t<_Sender>, _Env const &>>>::__t;
-    };
-
-    template <class _Sender, class... _Env>
-    using __customized_algo_t = __customized_algo<_Sender, _Env...>::__t;
-
-    // Asks the attributes of the child or nested operation keyed by _Key a
-    // query and returns the answer. The query is called as
-    // __query(attrs, __env_for(_Key(), __sndr, __env)...).
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // Attribute derivation: resolve each provenance to what the attributes
+    // report about the completions that happen there: a behavior, a domain, and
+    // a scheduler expression. (Then join them over the events of a channel: see
+    // __facade_attrs.hpp.)
     //
-    // (The attributes are not returned because they can refer to the nested
-    // sender, which can be a temporary: it and the attributes live until the
-    // end of the call.)
-    //
-    // A child's attributes are those of the child, as its domain customizes it
-    // if that is a re-tagging.
-    template <class _Algo, class _Query, std::size_t _Idx, class _Sender, class... _Env>
-    STDEXEC_ATTRIBUTE(always_inline, host, device)
-    constexpr auto __query_nested_attrs_of(_Query         __query,
-                                           __child<_Idx>  __key,
-                                           _Sender const &__sndr,
-                                           _Env const &...__env) noexcept
+    // Each is computed by a function of its own, so that asking for one (a
+    // behavior, say) does not compute the others. _Ctx is the context of the
+    // walk (see __ctx).
+
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // Completions that happen synchronously within start()
+    template <class _Ctx>
+    consteval auto __behavior_at(__from_start) noexcept -> __behavior_t
     {
-      using __child_t = __nth_child_of_t<_Sender const &, _Idx>;
-      using __algo2_t =
-        __customized_algo_t<__child_t,
-                            __facade::__env_t<_Algo, __child<_Idx>, _Sender, _Env const &>...>;
-      if constexpr (!__same_as<__algo2_t, void>)
-      {
-        using __base_t = __facade_sender_t<__child_t>;
-        return __query(__attrs<__algo2_t, __base_t>{__facade::__get_child<_Idx>(__sndr)},
-                       _Algo::__env_for(__key, __sndr, __env)...);
-      }
+      return __behavior_t::__inline_completion;
+    }
+
+    // Do they happen where the operation started?
+    template <class _Ctx>
+    consteval auto __at_start(__from_start) noexcept -> bool
+    {
+      return true;
+    }
+
+    template <class _Ctx>
+    consteval auto __scheduler_at(__from_start) noexcept
+    {
+      if constexpr (_Ctx::__has_start_scheduler())
+        return __mtype<__start_scheduler>();
       else
-      {
-        return __query(STDEXEC::get_env(__facade::__get_child<_Idx>(__sndr)),
-                       _Algo::__env_for(__key, __sndr, __env)...);
-      }
+        return __mtype<void>();
     }
 
-    // A nested operation's attributes are those of the sender that the
-    // algorithm's __nested_sender hook returns.
-    template <class _Algo, class _Query, class _Key, class _Sender, class... _Env>
-    STDEXEC_ATTRIBUTE(always_inline, host, device)
-    constexpr auto __query_nested_attrs_of(_Query         __query,
-                                           _Key           __key,
-                                           _Sender const &__sndr,
-                                           _Env const &...__env) noexcept
+    template <class _Ctx>
+    consteval auto __domain_at(__from_start) noexcept
     {
-      return __query(STDEXEC::get_env(_Algo::__nested_sender(__key, __sndr, __env...)),
-                     _Algo::__env_for(__key, __sndr, __env)...);
+      return _Ctx::__start_domain();
     }
 
-    // A query that answers with the type of the attributes that it is asked
-    struct __attrs_type_query
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // Completions that happen within the _Tag completion of the child or nested
+    // operation keyed by _Key, which was started from _Src
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __behavior_at(__via<_Key, _Tag, _Src>) noexcept -> __behavior_t
     {
-      template <class _Attrs, class... _QEnv>
-      STDEXEC_ATTRIBUTE(always_inline, host, device)
-      constexpr auto
-      operator()(_Attrs const &, _QEnv const &...) const noexcept -> __mtype<__decay_t<_Attrs>>
-      {
-        return {};
-      }
-    };
+      return __facade::__seq(__facade::__behavior_at<_Ctx>(_Src()),
+                             _Ctx::__behavior(_Key(), _Tag()));
+    }
 
-    // The type of the attributes of the child or nested operation keyed by _Key
-    template <class _Algo, class _Key, class _Sender, class... _Env>
-    using __nested_attrs_t =
-      decltype(__facade::__query_nested_attrs_of<_Algo>(__attrs_type_query(),
-                                                        _Key(),
-                                                        __declval<_Sender const &>(),
-                                                        __declval<_Env const &>()...))::__t;
-
-    // Scheduler expressions, evaluated when the attributes are queried
-    struct __start_scheduler
+    // Does the nested operation complete where the operation started?
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __at_start(__via<_Key, _Tag, _Src>) noexcept -> bool
     {
-      template <class _Algo, class _Sender, class _Env>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __eval(_Sender const &, _Env const &__env) noexcept
-      {
-        return STDEXEC::get_start_scheduler(__env);
-      }
-    };
+      if constexpr (__facade::__is_affine(_Ctx::__behavior(_Key(), _Tag())))
+        return __facade::__at_start<_Ctx>(_Src());
+      else
+        return false;
+    }
 
-    template <class _Key, class _Tag>
-    struct __completion_scheduler_of
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __scheduler_at(__via<_Key, _Tag, _Src>) noexcept;
+
+    // If the nested operation completes where it started, it completes on the
+    // scheduler on which it was started (at _Src), when that is known. Then its
+    // scheduler and domain are those of _Src. (So completions that started in
+    // the same place agree, even when they come from different operations.)
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __at_src(__via<_Key, _Tag, _Src>) noexcept -> bool
     {
-      template <class _Algo, class _Sender, class... _Env>
-      STDEXEC_ATTRIBUTE(host, device)
-      static constexpr auto __eval(_Sender const &__sndr, _Env const &...__env) noexcept
-      {
-        return __facade::__query_nested_attrs_of<_Algo>(STDEXEC::get_completion_scheduler<_Tag>,
-                                                        _Key(),
-                                                        __sndr,
-                                                        __env...);
-      }
-    };
+      if constexpr (__facade::__is_affine(_Ctx::__behavior(_Key(), _Tag())))
+        return __facade::__known(__facade::__scheduler_at<_Ctx>(_Src()));
+      else
+        return false;
+    }
 
-    // Attributes that report the same completion scheduler for every kind of completion that
-    // they report one for can say so, with a static data member:
+    // Otherwise, it completes where its own scheduler says, if it has one; or,
+    // if it completes where it started, where it was started. But an operation
+    // that completes where it starts, in an environment that does not say
+    // where, can name a scheduler only relative to wherever it started:
+    // inline_scheduler names itself, which the one who asks takes to mean its
+    // own start scheduler. That is true only of an operation that was started
+    // where the operation started. If it was started somewhere else, nothing
+    // says where it completes.
     //
-    //   static constexpr bool __one_completion_scheduler = true;
-    //
-    // (A schedule sender's attributes, which report the scheduler on which its operation
-    // completes, however it completes, can.) Only the type of the attributes says so, so that
-    // attributes that join them with others, which may report other schedulers for some
-    // kinds of completion, do not.
-    STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Attrs>
-    concept __reports_one_completion_scheduler = requires {
-      requires bool(_Attrs::__one_completion_scheduler);
-    };
-
-    // Where the _Tag completions of a sender with the attributes _Attrs get their completion
-    // scheduler from, in the environment _Env: the scheduler expression that its
-    // get_completion_scheduler<_Tag> query evaluates, if the sender is a facade sender (see
-    // __attrs::__sched_place_t); the attributes, if they report one completion scheduler
-    // and report one for _Tag; and otherwise void. Completions that get their scheduler from
-    // the same place get the same scheduler.
-    template <class _Attrs, class _Tag, class... _Env>
-    struct __sched_place_of
+    // (A nested sender created at run time cannot be asked for its scheduler.)
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __believes_own_scheduler(__via<_Key, _Tag, _Src>) noexcept -> bool
     {
-      using __t = void;
-    };
+      if constexpr (!_Ctx::__names_scheduler(_Key(), _Tag()))
+        return false;  // NOLINT(bugprone-branch-clone)
+      else if constexpr (_Ctx::__type_only(_Key()))
+        return false;
+      else if constexpr (!__facade::__is_affine(_Ctx::__behavior(_Key(), _Tag())))
+        return true;  // NOLINT(bugprone-branch-clone)
+      else if constexpr (_Ctx::__env_says_where(_Key()))
+        return true;
+      else
+        return __facade::__at_start<_Ctx>(_Src());
+    }
 
-    template <class _Algo, class _Sender, class _Tag, class... _Env>
-    struct __sched_place_of<__attrs<_Algo, _Sender>, _Tag, _Env...>
+    // The expression that names the scheduler of the nested operation's _Tag
+    // completions: the completion scheduler of the first of its kinds of
+    // completion whose completions get their scheduler from the same place as
+    // its _Tag completions do. So completions of different kinds that the
+    // nested operation completes on the same scheduler are seen to complete on
+    // the same scheduler. (The value and error completions of
+    // then(schedule(sch), fn) do, for example.)
+    template <class _Ctx, class _Key, class _Tag>
+    consteval auto __own_scheduler(_Key, _Tag) noexcept
     {
-      using __t = __attrs<_Algo, _Sender>::template __sched_place_t<_Tag, __decay_t<_Env>...>;
-    };
+      if constexpr (__same_as<_Tag, set_value_t>)
+        return __mtype<__completion_scheduler_of<_Key, _Tag>>();  // NOLINT(bugprone-branch-clone)
+      else if constexpr (!__facade::__known(_Ctx::__sched_place(_Key(), _Tag())))
+        return __mtype<__completion_scheduler_of<_Key, _Tag>>();
+      else if constexpr (__facade::__same(_Ctx::__sched_place(_Key(), _Tag()),
+                                          _Ctx::__sched_place(_Key(), set_value_t())))
+        return __mtype<__completion_scheduler_of<_Key, set_value_t>>();
+      else if constexpr (__same_as<_Tag, set_stopped_t>
+                         && __facade::__same(_Ctx::__sched_place(_Key(), _Tag()),
+                                             _Ctx::__sched_place(_Key(), set_error_t())))
+        return __mtype<__completion_scheduler_of<_Key, set_error_t>>();
+      else
+        return __mtype<__completion_scheduler_of<_Key, _Tag>>();
+    }
 
-    template <class _Attrs, class _Tag, class... _Env>
-      requires __reports_one_completion_scheduler<_Attrs>
-            && __callable<typename get_completion_scheduler_t<_Tag>::__read_query_t,
-                          _Attrs const &,
-                          _Env...>
-    struct __sched_place_of<_Attrs, _Tag, _Env...>
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __scheduler_at(__via<_Key, _Tag, _Src>) noexcept
     {
-      using __t = _Attrs;
-    };
+      if constexpr (__facade::__at_src<_Ctx>(__via<_Key, _Tag, _Src>()))
+        return __facade::__scheduler_at<_Ctx>(_Src());
+      else if constexpr (__facade::__believes_own_scheduler<_Ctx>(__via<_Key, _Tag, _Src>()))
+        return __facade::__own_scheduler<_Ctx>(_Key(), _Tag());
+      else
+        return __mtype<void>();
+    }
 
-    template <class _Ctx, class _Src, class... _QEnv>
-    struct __resolve;
-
-    template <class _Ctx, class... _QEnv>
-    struct __resolve<_Ctx, __from_start, _QEnv...>
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __domain_at(__via<_Key, _Tag, _Src>) noexcept
     {
-      static constexpr __behavior_t __behavior = __behavior_t::__inline_completion;
-      static constexpr bool         __at_start = true;
+      if constexpr (__facade::__at_src<_Ctx>(__via<_Key, _Tag, _Src>()))
+        return __facade::__domain_at<_Ctx>(_Src());
+      else if constexpr (__facade::__believes_own_scheduler<_Ctx>(__via<_Key, _Tag, _Src>())
+                         && _Ctx::__answers(_Key(), get_completion_domain_t<_Tag>()))
+        return _Ctx::__answer(_Key(), get_completion_domain_t<_Tag>());
+      else if constexpr (__facade::__is_affine(_Ctx::__behavior(_Key(), _Tag())))
+        return __facade::__domain_at<_Ctx>(_Src());
+      else if constexpr ((_Ctx::__names_domain(_Key(), _Tag())
+                          || _Ctx::__names_scheduler(_Key(), _Tag()))
+                         && _Ctx::__answers(_Key(), get_completion_domain_t<_Tag>()))
+        return _Ctx::__answer(_Key(), get_completion_domain_t<_Tag>());
+      // Otherwise, nothing says where the nested operation completes this way.
+      // It completes as the domain that implements it completes it, which can
+      // be in ways that its sender's attributes do not mention. (A CUDA stream
+      // operation adds error completions, for example, which happen on the
+      // stream.) So it completes in that domain: the nested operation's
+      // dispatch domain, in which its customizations are found.
+      else if constexpr (_Ctx::__has_env() && _Ctx::__answers(_Key(), get_completion_domain_t<>()))
+        return _Ctx::__answer(_Key(), get_completion_domain_t<>());
+      else if constexpr (_Ctx::__has_env())
+        return __mtype<default_domain>();
+      else
+        return __mtype<void>();
+    }
 
-      static constexpr bool __has_start_sched = sizeof...(_QEnv) == 1
-                                             && __callable<get_start_scheduler_t, _QEnv const &...>;
-
-      // Agrees with the start scheduler, if there is one (see __check_domain).
-      static consteval auto __get_domain() noexcept
-      {
-        if constexpr (__has_start_sched)
-        {
-          using __sch_t = __call_result_t<get_start_scheduler_t, _QEnv const &...>;
-          return __mtype<
-            __call_result_t<get_completion_domain_t<set_value_t>, __sch_t, _QEnv const &...>>();
-        }
-        else if constexpr (sizeof...(_QEnv) == 1 && __callable<get_domain_t, _QEnv const &...>)
-          return __mtype<__call_result_t<get_domain_t, _QEnv const &...>>();
-        else if constexpr (sizeof...(_QEnv) == 1)
-          return __mtype<default_domain>();
-        else
-          return __mtype<void>();
-      }
-
-      static consteval auto __get_sched() noexcept
-      {
-        if constexpr (__has_start_sched)
-          return __mtype<__start_scheduler>();
-        else
-          return __mtype<void>();
-      }
-
-      using __domain_t = decltype(__get_domain())::__t;
-      using __sched_t  = decltype(__get_sched())::__t;
-    };
-
-    template <class _Ctx, class _Key, class _Tag, class _Src, class... _QEnv>
-    struct __resolve<_Ctx, __via<_Key, _Tag, _Src>, _QEnv...>
+    // Do the operations that are started from two provenances start in the same
+    // place, as the attributes see it in the walk's environment?
+    template <class _Ctx, class _Src, class _Src2>
+    consteval auto __same_place(_Src, _Src2) noexcept -> bool
     {
-      using __algo_t = _Ctx::__algo_t;
-      using __sndr_t = _Ctx::__sndr_t;
-      using __up_t   = __resolve<_Ctx, _Src, _QEnv...>;
-      // A nested sender that is created at run time has only the attributes of its type.
-      using __attrs_t = __if_c<__type_only_v<__algo_t, __sndr_t, _Key, _QEnv...>,
-                               env_of_t<typename _Ctx::template __nested_sender_t<_Key>>,
-                               __nested_attrs_t<__algo_t, _Key, __decay_t<__sndr_t>, _QEnv...>>;
+      if constexpr (__facade::__behavior_at<_Ctx>(_Src()) != __facade::__behavior_at<_Ctx>(_Src2()))
+        return false;  // NOLINT(bugprone-branch-clone)
+      else if constexpr (!__facade::__same(__facade::__domain_at<_Ctx>(_Src()),
+                                           __facade::__domain_at<_Ctx>(_Src2())))
+        return false;
+      else
+        return __facade::__same(__facade::__scheduler_at<_Ctx>(_Src()),
+                                __facade::__scheduler_at<_Ctx>(_Src2()));
+    }
 
-      // (The nested operation's environment is computed from _QEnv, as the walk computes it
-      // and as connect does, not from _QEnv const &. An algorithm that joins the environment
-      // with another one, as starts_on does, gives a reference a different type, and the
-      // nested sender would be walked again in that environment.)
-      using __own_behavior_t =
-        __call_result_t<__get_completion_behavior_t<_Tag>,
-                        __attrs_t const &,
-                        __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>;
-      static constexpr bool __affine = __completion_behavior::__is_affine(__own_behavior_t());
-      static constexpr __behavior_t __behavior = __facade::__seq(__up_t::__behavior,
-                                                                 __own_behavior_t::value);
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // The domain in which customizations of an algorithm are found, when the
+    // algorithm names the provenance whose completion domain it is (see
+    // __defaults::__dispatch_source): that domain, or none
+    template <class _Ctx>
+    consteval auto __dispatch_domain(__mtype<void>) noexcept -> __mtype<void>
+    {
+      return {};
+    }
 
-      static constexpr bool __has_own_domain =
-        __callable<typename get_completion_domain_t<_Tag>::__read_query_t,
-                   __attrs_t const &,
-                   __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>;
-      static constexpr bool __has_own_sched =
-        __callable<typename get_completion_scheduler_t<_Tag>::__read_query_t,
-                   __attrs_t const &,
-                   __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>;
+    template <class _Ctx, class _Src>
+    consteval auto __dispatch_domain(__mtype<_Src>) noexcept
+    {
+      return __facade::__domain_at<_Ctx>(_Src());
+    }
 
-      // A nested sender created at run time cannot be asked for its scheduler.
-      static constexpr bool __type_only = __type_only_v<__algo_t, __sndr_t, _Key, _QEnv...>;
-      static constexpr bool __own_sched = __has_own_sched && !__type_only;
-
-      static constexpr bool __has_domain =
-        __callable<get_completion_domain_t<_Tag>,
-                   __attrs_t const &,
-                   __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>;
-
-      // The nested operation's dispatch domain: the domain in which its customizations are
-      // found, which is the domain that implements it
-      static constexpr bool __has_dispatch_domain =
-        sizeof...(_QEnv) == 1
-        && __callable<get_completion_domain_t<>,
-                      __attrs_t const &,
-                      __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>;
-
-      // If the nested operation completes where it started, it completes on the scheduler
-      // on which it was started (at _Src), when that is known. Then its scheduler and domain
-      // are those of _Src. (So completions that started in the same place agree, even when
-      // they come from different operations.)
-      static constexpr bool __at_src = __affine && !__same_as<typename __up_t::__sched_t, void>;
-
-      // Does the nested operation complete where the operation started?
-      static constexpr bool __at_start = __affine && __up_t::__at_start;
-
-      // Does the environment of the nested operation say where it starts? (An algorithm must
-      // not give a nested operation the receiver's start scheduler if it does not start it
-      // there.)
-      static constexpr bool __env_says_where =
-        sizeof...(_QEnv) != 0
-        && (__callable<get_start_scheduler_t, __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>>
-            && ...);
-
-      // Otherwise, it completes where its own scheduler says, if it has one; or, if it
-      // completes where it started, where it was started. But an operation that completes
-      // where it starts, in an environment that does not say where, can name a scheduler
-      // only relative to wherever it started: inline_scheduler names itself, which the one
-      // who asks takes to mean its own start scheduler. That is true only of an operation
-      // that was started where the operation started. If it was started somewhere else,
-      // nothing says where it completes.
-      static constexpr bool __believe_own_sched = __own_sched
-                                               && (!__affine || __env_says_where
-                                                   || __up_t::__at_start);
-
-      static consteval auto __get_domain() noexcept
-      {
-        if constexpr (__at_src)
-          return __mtype<typename __up_t::__domain_t>();
-        else if constexpr (__believe_own_sched && __has_domain)
-          return __mtype<__call_result_t<get_completion_domain_t<_Tag>,
-                                         __attrs_t const &,
-                                         __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>>();
-        else if constexpr (__affine)
-          return __mtype<typename __up_t::__domain_t>();
-        else if constexpr ((__has_own_domain || __has_own_sched) && __has_domain)
-          return __mtype<__call_result_t<get_completion_domain_t<_Tag>,
-                                         __attrs_t const &,
-                                         __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>>();
-        // Otherwise, nothing says where the nested operation completes this way. It completes
-        // as the domain that implements it completes it, which can be in ways that its
-        // sender's attributes do not mention. (A CUDA stream operation adds error completions,
-        // for example, which happen on the stream.) So it completes in that domain.
-        else if constexpr (__has_dispatch_domain)
-          return __mtype<__call_result_t<get_completion_domain_t<>,
-                                         __attrs_t const &,
-                                         __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>>();
-        else if constexpr (sizeof...(_QEnv) == 1)
-          return __mtype<default_domain>();
-        else
-          return __mtype<void>();
-      }
-
-      // Where the nested operation's _Tag2 completions get their scheduler from (see
-      // __sched_place_of)
-      template <class _Tag2>
-      using __sched_place_t =
-        __sched_place_of<__attrs_t,
-                         _Tag2,
-                         __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>::__t;
-
-      // The first of the nested operation's kinds of completion whose completions get their
-      // scheduler from the same place as its _Tag completions do. Their scheduler names the
-      // scheduler of its _Tag completions, so that completions of different kinds that the
-      // nested operation completes on the same scheduler are seen to complete on the same
-      // scheduler. (The value and error completions of then(schedule(sch), fn) do, for
-      // example.)
-      static consteval auto __get_sched_tag() noexcept
-      {
-        if constexpr (__same_as<_Tag, set_value_t>)
-          return __mtype<_Tag>();
-        else if constexpr (__same_as<__sched_place_t<_Tag>, void>)
-          return __mtype<_Tag>();
-        else if constexpr (__same_as<__sched_place_t<_Tag>, __sched_place_t<set_value_t>>)
-          return __mtype<set_value_t>();
-        else if constexpr (__same_as<_Tag, set_stopped_t>
-                           && __same_as<__sched_place_t<_Tag>, __sched_place_t<set_error_t>>)
-          return __mtype<set_error_t>();
-        else
-          return __mtype<_Tag>();
-      }
-
-      static consteval auto __get_sched() noexcept
-      {
-        if constexpr (__at_src)
-          return __mtype<typename __up_t::__sched_t>();
-        else if constexpr (__believe_own_sched)
-          return __mtype<
-            __completion_scheduler_of<_Key, typename decltype(__get_sched_tag())::__t>>();
-        else
-          return __mtype<void>();
-      }
-
-      using __domain_t = decltype(__get_domain())::__t;
-      using __sched_t  = decltype(__get_sched())::__t;
-    };
+    // The domain of a nested operation's completion, if it can complete that
+    // way, or if its attributes say where it would (as the standard's
+    // SCHED-ATTRS do for continues_on, of a child that never completes with a
+    // value)
+    template <class _Ctx, class _Key, class _Tag, class _Src>
+    consteval auto __dispatch_domain(__mtype<__via<_Key, _Tag, _Src>>) noexcept
+    {
+      if constexpr (_Ctx::__sends(_Key(), _Tag()))
+        return __facade::__domain_at<_Ctx>(__via<_Key, _Tag, _Src>());
+      else if constexpr (_Ctx::__names_domain(_Key(), _Tag())
+                         || (_Ctx::__names_scheduler(_Key(), _Tag()) && !_Ctx::__type_only(_Key())))
+        return __facade::__domain_at<_Ctx>(__via<_Key, _Tag, _Src>());
+      else
+        return __mtype<void>();
+    }
   }  // namespace __facade
 }  // namespace STDEXEC
 
