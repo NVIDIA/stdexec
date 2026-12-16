@@ -63,7 +63,14 @@ Two further points:
 namespace StdExec
 
 /-- The two passes of `transform_sender`, named after the tag each passes to
-the domain. -/
+the domain.
+
+The tag says where the algorithm being customized does its work. An algorithm
+that does its work in its receiver's completion functions has a `set_value`
+transformation; one that does its work in `start` has a `start`
+transformation, possibly as well as a `set_value` one. Every standard
+algorithm is of the first kind, so the draft defines no `start`
+transformations. -/
 inductive Pass where
   /-- Dispatch on the sender's completion domain, with tag `set_value`. -/
   | setValue
