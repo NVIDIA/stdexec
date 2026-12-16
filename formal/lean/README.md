@@ -38,6 +38,11 @@ models. Core Lean 4 only, no Mathlib.
   This module follows the proposed resolutions of
   cplusplus/sender-receiver#365, #366 and #367, not the draft's current
   wording; its docstring lists the five differences.
+- `StdExec/Transform.lean` — `transform_sender`: its two passes and
+  `transform-recurse`; `default_domain` and `indeterminate_domain`; dispatch
+  on a domain that covers the actual one is sound; the start pass is final,
+  so `transform_sender` is not idempotent; termination as a stated
+  requirement, with a sufficient condition.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -51,7 +56,8 @@ models. Core Lean 4 only, no Mathlib.
 4. Environments and queries, including the scheduler and domain queries;
    receivers and `connect` (done).
 5. Stop tokens and cancellation.
-6. Domain dispatch.
+6. Domain dispatch: `transform_sender` (done); the link from a sender's
+   advertised completion domain to the domain its children complete in.
 
 ## Status
 
