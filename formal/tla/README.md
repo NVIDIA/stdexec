@@ -20,7 +20,8 @@ The TLA+ extension for VS Code runs the same checks from the editor.
 When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
-`WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla`, `RunLoop.tla` and `Task.tla` are
+`WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla`, `RunLoop.tla`, `Task.tla` and
+`Associate.tla` are
 written in PlusCal. After changing an algorithm, regenerate the TLA+ between the
 `BEGIN TRANSLATION` and `END TRANSLATION` lines:
 
@@ -466,3 +467,65 @@ What they show:
 Not modeled: more than one `co_await`, nested tasks and symmetric transfer,
 the allocator, `stop_possible`, and the lazy initialization of `source` in
 *`get-stop-token`*, which is an unsynchronized write from a `const` query.
+
+## `Associate.tla`: `associate` and `spawn`
+
+Both tie an operation to an async scope through an association. The model
+follows the exposition-only code: *`associate-data`* with its constructors,
+destructor and `release`, the `op_state` of `associate`, and *`spawn-state`*
+with `run` and `complete`. The scope is reduced to a count of associations;
+`CountingScope.tla` has the scope itself.
+
+In `associate` mode the user makes an associate-sender, may copy it, may
+connect it as an rvalue or as an lvalue, may start the operation, and
+destroys everything. In `spawn` mode the user calls `spawn`. Copying a
+sender and connecting one may throw. Meanwhile the scope may be closed, and
+its owner joins it and then destroys the resources the scope protects.
+
+Results are from TLC version 2026.12.16, run with `-deadlock`.
+
+### Properties
+
+- `CountMatches`: every association that has not been released has exactly
+  one owner. With `Balanced`, each is released exactly once on every path.
+- `SendersMatch`: every wrapped sender that exists has exactly one owner.
+- `AtMostOnce`: the receiver is completed at most once.
+- `JoinedMeansIdle`: once the scope is joined, no operation that was started
+  still exists.
+- `NoUseAfterDestroy`: nothing uses the protected resources, or the
+  *`spawn-state`*, after it is destroyed.
+- `Balanced`: in the end no association, sender, operation or allocation is
+  left.
+- `Finishes`: every thread returns; in particular the join completes.
+
+### Results
+
+| Configuration | Result | Distinct states |
+|---|---|---|
+| `Associate.cfg` | no error | 2,294 |
+| `AssociateReleaseFirst.cfg` | `JoinedMeansIdle` violated | stops at first error |
+| `AssociateDestroyAfterJoin.cfg` | `Finishes` violated | 1,692 |
+| `Spawn.cfg` | no error | 344 |
+| `SpawnReleaseFirst.cfg` | `JoinedMeansIdle` violated | stops at first error |
+
+What they show:
+
+- **Both are sound as specified.** Associations and senders are accounted
+  for on every path, including a closed scope, copies, and exceptions from
+  copying and connecting.
+- **The order of destruction is necessary.** `op_state` destroys the child
+  operation before its `assoc` member, and *`complete`* moves the
+  association into a local that outlives the *`spawn-state`*. With the
+  order reversed, the scope is joined while a started operation still
+  exists.
+- **An associate operation holds its association until it is destroyed,
+  not until it completes.** If the operation state is destroyed only after
+  the join completes, neither happens. `when_all(associate(sndr, token),
+  scope.join())` has that shape, because `when_all` keeps its children's
+  operation states until it is destroyed itself.
+
+Not modeled: the allocator of `spawn`, `wrap`, an exception from
+`try_associate`, and a sender or an operation that uses the protected
+resources without having been started. `spawn` connects the sender before
+it calls `try_associate`, so an operation state can exist with no
+association; the model takes that to be harmless.
