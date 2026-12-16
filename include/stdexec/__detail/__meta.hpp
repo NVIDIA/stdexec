@@ -76,6 +76,7 @@ namespace STDEXEC
   template <class _Tp>
   using __midentity = _Tp;
 
+  STDEXEC_MODULE_EXPORT_META
   template <std::size_t _Np>
   using __msize_t = std::integral_constant<std::size_t, _Np>;
 
@@ -1015,57 +1016,72 @@ namespace STDEXEC
 
   namespace __detail
   {
-    template <std::size_t _Ny>
-    consteval auto __msort_impl(std::array<__type_index, _Ny> __arr) noexcept
+    // Does the first name come before the second, as strcmp orders them?
+    consteval auto __mname_less(char const *__lhs, char const *__rhs) noexcept -> bool
     {
-      // A hand-rolled heapsort: including <algorithm> just for
-      // std::ranges::sort is not worth its parse time.
-      auto __sift_down = [&](std::size_t __root, std::size_t __end) noexcept
+#  if STDEXEC_HAS_BUILTIN(__builtin_strcmp)
+      // The compiler compares the names itself: much faster than a loop that
+      // it interprets.
+      return __builtin_strcmp(__lhs, __rhs) < 0;
+#  else
+      for (; *__lhs == *__rhs && *__lhs != '\0'; ++__lhs, ++__rhs)
+        ;
+      return static_cast<unsigned char>(*__lhs) < static_cast<unsigned char>(*__rhs);
+#  endif
+    }
+
+    // The permutation that sorts a list of types: the indices of the types, in
+    // the order of their names.
+    //
+    // (A function of the types, and not of an array of their names: GCC
+    // evaluates it measurably faster.)
+    template <class... _Ts>
+    consteval auto __msort_impl() noexcept -> std::array<std::size_t, sizeof...(_Ts)>
+    {
+      // (The array types are named explicitly: CTAD can't deduce one from an
+      // empty pack.)
+      std::array<char const *, sizeof...(_Ts)> const __names{
+        __detail::__get_function_name<_Ts>()...};
+      // An insertion sort: the lists are short, and for a short list it does
+      // the least work in the compiler's interpreter. (Including <algorithm>
+      // just for std::ranges::sort is not worth its parse time, either.)
+      std::array<std::size_t, sizeof...(_Ts)> __arr{};
+      for (std::size_t __i = 0; __i < sizeof...(_Ts); ++__i)
       {
-        while (2 * __root + 1 < __end)
-        {
-          std::size_t __child = 2 * __root + 1;
-          if (__child + 1 < __end && __arr[__child] < __arr[__child + 1])
-            ++__child;
-          if (!(__arr[__root] < __arr[__child]))
-            return;
-          auto __tmp     = __arr[__root];
-          __arr[__root]  = __arr[__child];
-          __arr[__child] = __tmp;
-          __root         = __child;
-        }
-      };
-      for (std::size_t __i = _Ny / 2; __i-- > 0;)
-        __sift_down(__i, _Ny);
-      for (std::size_t __end = _Ny; __end-- > 1;)
-      {
-        auto __tmp   = __arr[0];
-        __arr[0]     = __arr[__end];
-        __arr[__end] = __tmp;
-        __sift_down(0, __end);
+        std::size_t __j = __i;
+        for (; __j > 0 && __detail::__mname_less(__names[__i], __names[__arr[__j - 1]]); --__j)
+          __arr[__j] = __arr[__j - 1];
+        __arr[__j] = __i;
       }
       return __arr;
     }
 
-    template <class _Continuation, auto _Ids, class = __make_indices<_Ids.size()>>
+    template <class _Continuation, auto _Order, class = __make_indices<_Order.size()>>
     struct __msort_apply;
 
-    template <class _Continuation, auto _Ids, std::size_t... _Is>
-    struct __msort_apply<_Continuation, _Ids, __indices<_Is...>>
+    template <class _Continuation, auto _Order, std::size_t... _Is>
+    struct __msort_apply<_Continuation, _Order, __indices<_Is...>>
     {
-      using __t = __mcall<_Continuation, __msplice<_Ids[_Is]>...>;
+      template <class... _Ts>
+      using __f = __mcall<_Continuation, __m_at_c<_Order[_Is], _Ts...>...>;
     };
   }  // namespace __detail
 
+  // Sorts a list of types, so that lists of the same types in different orders
+  // become the same list. The order is that of the pretty names of a function
+  // of each type: it is the same in every translation unit, but it is not
+  // otherwise meaningful, and it differs between compilers.
+  //
+  // (The names are compared whole, and the types are picked from the list by
+  // their sorted indices. That costs a small fraction of what sorting
+  // __mtypeid values and splicing them back into types does.)
   STDEXEC_MODULE_EXPORT_META
   template <class _Continuation = __q<__mlist>>
   struct __msort
   {
     template <class... _Ts>
-    using __f = __detail::__msort_apply<
-      _Continuation,
-      // name the array type explicitly: CTAD can't deduce one from an empty pack
-      __detail::__msort_impl(std::array<__type_index, sizeof...(_Ts)>{__mtypeid<_Ts>...})>::__t;
+    using __f = __detail::__msort_apply<_Continuation,
+                                        __detail::__msort_impl<_Ts...>()>::template __f<_Ts...>;
   };
 }  // namespace STDEXEC
 

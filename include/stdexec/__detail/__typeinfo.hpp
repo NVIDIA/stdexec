@@ -74,16 +74,19 @@ namespace STDEXEC
       return __sv.substr(__start, __len);
     }
 
+    // The pretty name of this function, which names _Ty. The names of two
+    // types differ only where the types are named, so they order types (see
+    // __msort) without the cost of finding the type's name in them.
     template <class _Ty>
     [[nodiscard]]
-    consteval std::string_view __get_pretty_name_helper() noexcept
+    consteval char const *__get_function_name() noexcept
     {
       // With nvcc, source_location::function_name() is just the function's unqualified
       // name, without its template arguments.
 #  if STDEXEC_EDG()
-      return __detail::__find_pretty_name(std::string_view{STDEXEC_PRETTY_FUNCTION()});
+      return STDEXEC_PRETTY_FUNCTION();
 #  else
-      return __detail::__find_pretty_name(std::source_location::current().function_name());
+      return std::source_location::current().function_name();
 #  endif
     }
 
@@ -91,7 +94,8 @@ namespace STDEXEC
     [[nodiscard]]
     consteval std::string_view __get_pretty_name() noexcept
     {
-      return __detail::__get_pretty_name_helper<typename __xyzzy<_Ty>::__plugh>();
+      return __detail::__find_pretty_name(
+        __detail::__get_function_name<typename __xyzzy<_Ty>::__plugh>());
     }
   }  // namespace __detail
 
