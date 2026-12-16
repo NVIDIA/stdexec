@@ -20,16 +20,16 @@ The TLA+ extension for VS Code runs the same checks from the editor.
 When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
-`WhenAll.tla`, `SpawnFuture.tla` and `CountingScope.tla` are written in
-PlusCal. After changing an algorithm, regenerate the TLA+ between the
+`WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla` and `RunLoop.tla` are
+written in PlusCal. After changing an algorithm, regenerate the TLA+ between the
 `BEGIN TRANSLATION` and `END TRANSLATION` lines:
 
 ```sh
 java -cp tla2tools.jar pcal.trans -nocfg WhenAll.tla
 ```
 
-All results below are from TLC version 2026.12.15 and cover the invariants
-and the temporal properties.
+Unless a section says otherwise, results are from TLC version 2026.12.15. They
+cover the invariants and the temporal properties.
 
 ## `StopToken.tla`: the stop-state protocol
 
@@ -320,3 +320,64 @@ out.
 Not modeled: `associate`, `spawn` and `spawn_future` themselves, the join
 operation's error and stopped completions when its scheduler fails, and
 tokens used by code that holds no association.
+
+## `RunLoop.tla`: `run_loop`
+
+A `run_loop` ([exec.run.loop]) has a first-in-first-out queue of work and a
+state: *starting*, *running*, *finishing* or *finished*. `run()` executes
+work on the calling thread until the queue is empty and `finish()` has been
+called.
+
+The draft says *`pop-front`*, *`push-back`* and `finish` execute atomically,
+so each is one step. The threads are a runner, which calls `run()` and
+destroys the `run_loop` when it returns; three operations, each of which may
+be started (*`push-back`*) and is then completed by the runner; and a
+finisher. `finish()` is called exactly once, by the finisher thread at any
+time or on the runner by the completion of one of the operations. That is
+how `sync_wait` uses a `run_loop`.
+
+| Property | Says |
+|---|---|
+| `AtMostOnce` | an operation is completed at most once |
+| `Fifo` | work is executed in the order it was pushed |
+| `ExpectsHold` | `run()` and `finish()` are only called in the states their preconditions allow |
+| `NoTerminate` | the destructor does not call `terminate` |
+| `NoUseAfterDestroy` | the `run_loop` is not used after it is destroyed |
+| `StateOrder` | the state only moves forward |
+| `Completes` | `run()` returns, and every operation that was started has completed |
+
+These results are from TLC version 2026.12.16.
+
+| Configuration | What it is | Distinct states | Result |
+|---|---|---|---|
+| `RunLoop.cfg` | `run()` tests and sets the state in one step; no operation is started after `finish()` | 11,724 | no error |
+| `RunLoopSplitStart.cfg` | `run()` reads the state, then sets it | stops at the first error | `StateOrder` violated |
+| `RunLoopLatePush.cfg` | operations may be started after `finish()` | stops at the first error | `NoTerminate` violated |
+| `RunLoopTouchAfterPublish.cfg` | *`push-back`* and `finish` use the `run_loop` after their effect is visible | stops at the first error | `NoUseAfterDestroy` violated |
+
+The three failures:
+
+- **`run()` can lose a `finish()`.** `run()` begins "if the state is
+  *starting*, sets the state to *running*". The draft does not list that
+  among the operations that execute atomically. If it is not, `run()` can
+  read *starting*, `finish()` can then set *finishing*, and `run()` can
+  overwrite it with *running*. The call to `finish()` is lost and `run()`
+  never returns; without `StateOrder`, the same configuration violates
+  `Completes`. `sync_wait` makes exactly these two calls on two threads when
+  its sender completes on another thread. Reported as
+  cplusplus/sender-receiver#374.
+- **Work started after the loop has finished is stranded.** A schedule
+  operation started after *`pop-front`* has returned null is never
+  completed, and the destructor calls `terminate` because the count is not
+  zero. The draft says a scheduler stays valid for the lifetime of the
+  `run_loop`, and nothing says when scheduling has to stop.
+- **Nothing may use the `run_loop` after publishing to it.** Once an item is
+  in the queue or the state is *finishing*, the runner can finish `run()`
+  and destroy the `run_loop`. An implementation that then wakes the runner
+  through a member of the `run_loop` uses it after it is destroyed. The
+  draft's "execute atomically" covers this; the configuration shows why it
+  matters.
+
+Not modeled: stop tokens (`execute()` completes with a value or stopped,
+which makes no difference here), more than one call to `run()` or
+`finish()`, and the scheduler and sender types.
