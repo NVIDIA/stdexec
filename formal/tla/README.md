@@ -109,3 +109,103 @@ All four use two children.
 
 Not modeled: the values and errors themselves, more than one stop request on
 the receiver's token, and children that misbehave.
+
+## `SpawnFuture.tla`: the state shared by a spawned operation and its future
+
+`spawn-future-state` ([exec.spawn.future]) is allocated on the heap. It holds
+the spawned operation (the child), a stop source and the child's result. Four
+operations on it race: `complete` (the child finished), `consume` (the future
+was started), `try-set-stopped` (the future was asked to stop) and `abandon`
+(the future was destroyed unused). The draft gives each one's effects by which
+of the others happened before it, and has whichever comes last call `destroy`.
+
+The model has one child and four threads: the owner of the future, a worker
+that may complete the child, a stopper that may request stop on the future's
+receiver, and an environment that destroys the future's operation state once
+its receiver is completed. The child completes exactly once: in `start`, on
+the worker, or inside a stop callback it registered with the state's stop
+source. If the scope refuses the association, the child is never started.
+
+| Property | Says |
+|---|---|
+| `AtMostOnce` | the future's receiver is completed at most once |
+| `NoUseAfterDestroy` | the state is not used after it is destroyed |
+| `DestroyedAtMostOnce` | `destroy` takes effect at most once |
+| `NoFutureUseAfterDestroy` | the future's operation state is not used after it is destroyed |
+| `OutlivesChild` | the state, which holds the child, is destroyed only after the child has completed |
+| `AbandonedIsSilent` | an abandoned future's receiver is never completed |
+| `ResultMatches` | the receiver gets a value only if the child sent one, and stopped only if the child sent it or the future was asked to stop |
+| `Finishes` | the state is destroyed exactly once, a started future's receiver is completed, and every call returns |
+
+### How the draft's wording is read
+
+- **Atomicity.** The draft says the four operations behave as atomic
+  operations and appear in a single total order. But one can be called from
+  inside another: `abandon` and `try-cancel` call `request_stop` on the
+  state's stop source, which can run a stop callback in which the child
+  completes and calls `complete`. So the model makes each operation's
+  *decision* one atomic step and lets its effects follow. "X happened before"
+  means X's decision was taken earlier.
+- **The first bullet of `complete`.** It says `complete` has no effects if it
+  "happens before an invocation of `consume`, `try-set-stopped`, or
+  `abandon`". The model reads this as "none of the three has been invoked
+  yet", which is the reading an implementation can evaluate. The other
+  reading, "one of the three is invoked later", is not modeled; see below.
+
+### Results
+
+`Fixes` is a set of repairs. Each is what stdexec's implementation does.
+
+| Repair | What it changes |
+|---|---|
+| `"tssKeepsState"` | `try-set-stopped` completes the receiver with stopped and does not call `destroy` |
+| `"completeWaits"` | `complete` has no effects unless `consume` or `abandon` was invoked before it |
+| `"cancelKeepsAlive"` | `try-cancel` holds a reference to the state for as long as it runs |
+| `"abandonStopsFirst"` | `abandon` requests stop before it gives up the state, not after |
+
+| Configuration | `Fixes` | Distinct states | Result |
+|---|---|---|---|
+| `SpawnFuture.cfg` | none: the draft as written | stops at the first error | `NoUseAfterDestroy` violated |
+| `SpawnFutureFixed.cfg` | all four | 24,884 | no error |
+| `SpawnFutureTssDestroys.cfg` | all but `"tssKeepsState"` | stops at the first error | `OutlivesChild` violated |
+| `SpawnFutureCompleteEager.cfg` | all but `"completeWaits"` | stops at the first error | `NoUseAfterDestroy` violated |
+| `SpawnFutureCancelUnguarded.cfg` | all but `"cancelKeepsAlive"` | stops at the first error | `NoUseAfterDestroy` violated |
+| `SpawnFutureAbandonStopsLast.cfg` | all but `"abandonStopsFirst"` | stops at the first error | `NoUseAfterDestroy` violated |
+
+So all four repairs are needed, and together they are enough. The failures
+are reported as cplusplus/sender-receiver#372. Each one, with the other three
+repairs in place:
+
+- **`try-set-stopped` destroys a state whose child is still running.** The
+  future is started and registers its receiver. A stop request reaches
+  `try-set-stopped`, which completes the receiver with stopped and then, as
+  the draft has it, calls `destroy`. The child has not completed, and the
+  state holds its operation state. No two operations overlap in this trace.
+- **`complete` destroys the state before `consume` runs.** The future's stop
+  callback runs between its registration and the call to `consume`, so
+  `try-set-stopped` is invoked first and has no effects. The child then
+  completes. `complete` is past its first bullet, because `try-set-stopped`
+  was invoked, and past its second, because `consume` was not, so it calls
+  `destroy`. `consume` then runs on a destroyed state.
+- **`try-cancel` outlives the state.** The future is started, and a stop
+  request runs `try-cancel`, which calls `request_stop` on the state's stop
+  source. The child completes inside its stop callback. `complete` finds the
+  registered receiver, completes it and calls `destroy`. `request_stop` is
+  still executing on the destroyed stop source, and `try-cancel` goes on to
+  call `try-set-stopped` on the destroyed state. This is the hazard of
+  cplusplus/sender-receiver#300 again.
+- **`abandon` outlives the state.** `abandon` finds that `complete` has not
+  been invoked and calls `request_stop`. The child completes, on another
+  thread or inside its stop callback, and `complete` calls `destroy` because
+  the future is abandoned. `request_stop` then runs on a destroyed stop
+  source. A separate probe confirmed that this happens on one thread, with
+  the worker never running, so it does not depend on how atomicity is read.
+
+Under the other reading of `complete`'s first bullet, the second failure
+does not occur, but a different one would: `consume`, then `complete`, then a
+`try-set-stopped` from a stop callback that was already running. `complete`
+would have no effects, and the receiver would never be completed. That is
+reasoning from the text. The model does not check it.
+
+Not modeled: the values and errors themselves, the allocator, the scope's
+association beyond whether it succeeded, and more than one stop request.
