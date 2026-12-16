@@ -34,7 +34,11 @@ import std;
 #  else
 #    include <atomic>
 #    include <functional>
+#    include <memory>
+#    include <memory_resource>
+#    include <new>
 #    include <optional>
+#    include <stdexcept>
 #    include <string>
 #    include <system_error>
 #    include <tuple>
@@ -1249,6 +1253,154 @@ namespace
     ex::sync_wait(t() | ex::write_env(ex::prop{ex::get_start_scheduler, ex::inline_scheduler{}}));
     CHECK(sum == 10);
   }
+
+  struct no_error_env
+  {
+    using error_types = ex::completion_signatures<>;
+  };
+
+  TEST_CASE("task with empty error_types advertises no error signatures", "[types][task]")
+  {
+    using no_error_task = ex::task<void, no_error_env>;
+    STATIC_REQUIRE(
+      std::same_as<ex::completion_signatures_of_t<no_error_task, ex::__sync_wait::__env>,
+                   ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>>);
+  }
+
+#  if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+  struct throwing_scheduler : ex::inline_scheduler
+  {
+    explicit throwing_scheduler(ex::task_scheduler const &)
+    {
+      throw std::runtime_error("throwing_scheduler");
+    }
+  };
+
+  struct throwing_scheduler_env
+  {
+    using start_scheduler_type = throwing_scheduler;
+  };
+
+  struct throwing_own_env
+  {
+    template <class ParentEnv>
+    explicit throwing_own_env(ParentEnv const &)
+    {
+      throw std::runtime_error("throwing_own_env");
+    }
+  };
+
+  struct throwing_task_env
+  {
+    template <class>
+    using env_type = throwing_own_env;
+
+    explicit throwing_task_env(throwing_own_env const &) noexcept {}
+  };
+
+  struct large_scheduler : ex::inline_scheduler
+  {
+    std::byte padding[64]{};
+
+    friend auto
+    operator==(large_scheduler const &, large_scheduler const &) noexcept -> bool = default;
+  };
+  static_assert(ex::scheduler<large_scheduler>);
+
+  TEST_CASE("task connect exception propagation", "[types][task]")
+  {
+    {
+      bool destroyed = false;
+      auto make_tsk  = [](destruction_probe) -> ex::task<void, no_error_env>
+      {
+        co_return;
+      };
+      std::pmr::polymorphic_allocator<> null_alloc{std::pmr::null_memory_resource()};
+      REQUIRE_THROWS_AS(
+        ex::sync_wait(make_tsk(destruction_probe{
+                        destroyed
+      })
+                      | ex::write_env(ex::env{ex::prop{ex::get_start_scheduler, large_scheduler{}},
+                                              ex::prop{ex::get_scheduler_allocator, null_alloc}})),
+        std::bad_alloc);
+      CHECK(destroyed);
+    }
+
+    {
+      bool destroyed = false;
+      auto make_tsk  = [](destruction_probe) -> ex::task<void, no_error_env>
+      {
+        co_return;
+      };
+      auto outer = [&]() -> ex::task<bool>
+      {
+        try
+        {
+          std::pmr::polymorphic_allocator<> null_alloc{std::pmr::null_memory_resource()};
+          co_await (make_tsk(destruction_probe{
+                      destroyed
+          })
+                    | ex::write_env(ex::env{ex::prop{ex::get_start_scheduler, large_scheduler{}},
+                                            ex::prop{ex::get_scheduler_allocator, null_alloc}}));
+        }
+        catch (std::bad_alloc const &)
+        {
+          co_return true;
+        }
+        co_return false;
+      };
+      auto [caught] = ex::sync_wait(outer()).value();
+      CHECK(caught);
+      CHECK(destroyed);
+    }
+
+    {
+      bool destroyed = false;
+      auto make_tsk  = [](destruction_probe) -> ex::task<void, throwing_scheduler_env>
+      {
+        co_return;
+      };
+      auto outer = [&]() -> ex::task<bool>
+      {
+        try
+        {
+          co_await make_tsk(destruction_probe{destroyed});
+        }
+        catch (std::runtime_error const &)
+        {
+          co_return true;
+        }
+        co_return false;
+      };
+      auto [caught] = ex::sync_wait(outer()).value();
+      CHECK(caught);
+      CHECK(destroyed);
+    }
+
+    {
+      bool destroyed = false;
+      auto make_tsk  = [](destruction_probe) -> ex::task<void, throwing_task_env>
+      {
+        co_return;
+      };
+      auto outer = [&]() -> ex::task<bool>
+      {
+        try
+        {
+          co_await make_tsk(destruction_probe{destroyed});
+        }
+        catch (std::runtime_error const &)
+        {
+          co_return true;
+        }
+        co_return false;
+      };
+      auto [caught] = ex::sync_wait(outer()).value();
+      CHECK(caught);
+      CHECK(destroyed);
+    }
+  }
+#  endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
 
   // TODO: add tests for stop token support in task
 

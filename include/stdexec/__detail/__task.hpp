@@ -336,7 +336,7 @@ namespace STDEXEC
 
     template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_alloc(_Env const & __env) noexcept -> __allocator_type<_TaskEnv>
+    auto __mk_alloc(_Env const & __env) -> __allocator_type<_TaskEnv>
     {
       using __allocator_t = __allocator_type<_TaskEnv>;
 
@@ -358,7 +358,7 @@ namespace STDEXEC
 
     template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_sched(_Env const & __env) noexcept  //
+    auto __mk_sched(_Env const & __env)  //
       -> __start_scheduler_type<_TaskEnv>
     {
       using __start_scheduler_t = __start_scheduler_type<_TaskEnv>;
@@ -396,7 +396,7 @@ namespace STDEXEC
 
     template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_own_env(_Env const & __env) noexcept
+    auto __mk_own_env(_Env const & __env)
     {
       using __own_env_t = __environment_type<_TaskEnv, _Env>;
       if constexpr (__std::constructible_from<__own_env_t, _Env>)
@@ -411,8 +411,8 @@ namespace STDEXEC
 
     template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_env(_Env const & __env, __environment_type<_TaskEnv, _Env> const & __own_env) noexcept
-      -> _TaskEnv
+    auto
+    __mk_env(_Env const & __env, __environment_type<_TaskEnv, _Env> const & __own_env) -> _TaskEnv
     {
       if constexpr (__std::constructible_from<_TaskEnv, __environment_type<_TaskEnv, _Env> const &>)
       {
@@ -497,7 +497,7 @@ namespace STDEXEC
     // co_awaited.
     template <class _ParentPromise>
     [[nodiscard]]
-    constexpr auto as_awaitable(_ParentPromise& __parent) && noexcept -> __awaiter<_ParentPromise>
+    constexpr auto as_awaitable(_ParentPromise& __parent) && -> __awaiter<_ParentPromise>
     {
       static_assert(__task::__stoppable_promise<_ParentPromise>,
                     "Cannot await task from this coroutine: the promise type of the parent "
@@ -523,7 +523,7 @@ namespace STDEXEC
     // returned from this member delivers.)
     template <class _Receiver>
     [[nodiscard]]
-    constexpr auto connect(_Receiver __rcvr) && noexcept -> __opstate<_Receiver>
+    constexpr auto connect(_Receiver __rcvr) && -> __opstate<_Receiver>
     {
       static_assert(__task::__has_compatible_allocator<env_of_t<_Receiver>, allocator_type>,
                     "Cannot connect task to receiver: the allocator in the receiver's environment "
@@ -553,7 +553,7 @@ namespace STDEXEC
       template <class _ParentEnv, class _OwnEnv>
       constexpr explicit __awaiter_base(task&&             __task,
                                         _ParentEnv const & __parent_env,
-                                        _OwnEnv const &    __own_env) noexcept
+                                        _OwnEnv const &    __own_env)
         : allocator_type(__task::__mk_alloc<_TaskEnv>(__parent_env))
         , __sch_(__task::__mk_sched<_TaskEnv>(__parent_env))
         , __env_(__task::__mk_env<_TaskEnv>(__parent_env, __own_env))
@@ -614,7 +614,7 @@ namespace STDEXEC
       , __awaiter_base
       , __stop_callback_box_t<env_of_t<_ParentPromise>>
     {
-      constexpr explicit __awaiter(task&& __task, _ParentPromise& __parent) noexcept
+      constexpr explicit __awaiter(task&& __task, _ParentPromise& __parent)
         : __awaiter::__own_env_box{__task::__mk_own_env<_TaskEnv>(STDEXEC::get_env(__parent))}
         , __awaiter_base(static_cast<task&&>(__task), STDEXEC::get_env(__parent), this->__own_env_)
         , __continuation_(__std::coroutine_handle<_ParentPromise>::from_promise(__parent))
@@ -690,7 +690,6 @@ namespace STDEXEC
       , __stop_callback_box_t<env_of_t<_Receiver>>
     {
       constexpr explicit __opstate(task&& __task, _Receiver&& __rcvr)
-        noexcept(__nothrow_move_constructible<_Receiver>)
         : __opstate::__own_env_box{__task::__mk_own_env<_TaskEnv>(STDEXEC::get_env(__rcvr))}
         , __awaiter_base(static_cast<task&&>(__task), STDEXEC::get_env(__rcvr), this->__own_env_)
         , __rcvr_(static_cast<_Receiver&&>(__rcvr))
@@ -920,7 +919,7 @@ namespace STDEXEC
     }
 
     template <sender _Sender>
-    constexpr auto await_transform(_Sender&& __sndr) noexcept
+    constexpr auto await_transform(_Sender&& __sndr)
     {
       using __schedule_sndr_t = schedule_result_t<start_scheduler_type>;
       if constexpr (__completes_where_it_starts<set_value_t, env_of_t<__schedule_sndr_t>, __env>)
