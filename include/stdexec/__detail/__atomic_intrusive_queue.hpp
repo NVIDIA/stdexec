@@ -65,7 +65,13 @@ namespace STDEXEC
       }
 
       // There can be only one consumer thread, so we can use notify_one here
-      // instead of notify_all:
+      // instead of notify_all.
+      //
+      // Note that __node is already visible to the consumer, which may have
+      // processed it by now. If processing it lets the owner of this queue
+      // destroy the queue, this call is made on a destroyed atomic. See the
+      // comment in run_loop's __opstate_t::start for why that is tolerated
+      // and how a caller can avoid it.
       __head_.notify_one();
       return true;
     }
