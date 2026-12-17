@@ -76,7 +76,8 @@ namespace STDEXEC
   struct affine_t : sender_adaptor_closure<affine_t>
   {
     template <sender _Sender>
-    constexpr auto operator()(_Sender &&__sndr) const -> __well_formed_sender auto
+    constexpr auto operator()(_Sender &&__sndr) const noexcept(__nothrow_decay_copyable<_Sender>)
+      -> __well_formed_sender auto
     {
       return __affine_sender{affine_t(), __(), static_cast<_Sender &&>(__sndr)};
     }
