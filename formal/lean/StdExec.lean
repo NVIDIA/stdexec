@@ -17,3 +17,4 @@ import StdExec.WhenAll
 import StdExec.Bulk
 import StdExec.Affine
 import StdExec.Stop
+import StdExec.Coherent

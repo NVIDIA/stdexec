@@ -122,6 +122,16 @@ models. Core Lean 4 only, no Mathlib.
   concept always accepts it, because the promise's environment can always
   be stopped. Assumes the resolutions of cplusplus/sender-receiver#365,
   #369 and #378.
+- `StdExec/Coherent.lean` — schedulers and domains agree. An environment
+  that names a start scheduler gives that scheduler's domain as
+  `get_domain`, and a sender that has a completion scheduler for a tag has
+  that scheduler's domain as its completion domain for the tag. Every
+  environment an adaptor makes has the first property, and every sender of
+  the model has the second in such an environment. The draft requires
+  neither: an environment that answers `get_domain` itself, with a domain
+  that covers its start scheduler's without being it, is true and not
+  coherent, and `just()` connected there reports a scheduler and a
+  different domain.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
