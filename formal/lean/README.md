@@ -65,6 +65,23 @@ models. Core Lean 4 only, no Mathlib.
   `upon_error` and `upon_stopped` it is never wrong, but it is indeterminate
   when the child's channels complete in unrelated domains
   (cplusplus/sender-receiver#380).
+- `StdExec/Transfer.lean` — `continues_on` with the schedule-sender as a
+  parameter, so that where a scheduling failure is delivered is not fixed.
+  If the schedule-sender says in which domain that is, `continues_on` has a
+  true error completion domain (the second part of
+  cplusplus/sender-receiver#377). The environment `continues_on` gives its
+  schedule operation is not true when the child completes somewhere else.
+  With attributes computed from the schedule-sender's,
+  `continues_on(sndr, inline_scheduler())` then advertises a completion
+  scheduler it does not complete on.
+- `StdExec/On.lean` — both forms of `on`, as `on.transform_sender` lowers
+  them. `on(sch, sndr)` comes back to where it was started if its environment
+  is true, and not otherwise; inside `let` as drafted it returns to the outer
+  receiver's start scheduler. `on(sndr, sch, closure)` comes back to where
+  `sndr` completes with a value, also when `sndr` completed with an error
+  somewhere else. As drafted, customizations of both forms are looked up in
+  the domain where `on` completes, not `sch`'s
+  (cplusplus/sender-receiver#355 for the first form).
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -82,7 +99,7 @@ models. Core Lean 4 only, no Mathlib.
 6. Domain dispatch: `transform_sender` (done); where adaptors complete and
    what they advertise (done for six senders and the `let` family); dispatch
    end to end (done for `then`, `upon_error`, `upon_stopped`, `continues_on`,
-   `let` and `starts_on`); the link from `Where.lean` to the queries of
+   `let`, `starts_on` and `on`); the link from `Where.lean` to the queries of
    `SchedQueries.lean`.
 
 ## Status
