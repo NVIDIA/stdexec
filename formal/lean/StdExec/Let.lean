@@ -192,9 +192,12 @@ def Beh.Sound (p : Places Sch R D) (ct : D → D → Option D) (dfl : Option D)
   b.HasIff ∧ ∀ e x₀, e.TrueAt p ct dfl x₀ → b.OKAt p ct e x₀
 
 /-- `just`, `just_error` or `just_stopped`: completes where it is started.
-Its attributes are `inline-attrs`: the completion scheduler is the start
-scheduler of the environment, and the completion domain is
-`get_domain(env)`. -/
+`[exec.just]` gives it no attributes of its own, so `[exec.snd.general]`/3-4
+decide them: the scheduler it is started on, which its environment names as
+the start scheduler, and the domain of the agent that starts it, which its
+environment gives as `get_domain(env)`. (The schedule-sender of
+`inline_scheduler` completes the same way; its attributes are
+*`inline-attrs`*, which as drafted name `get_scheduler(env)`.) -/
 def Beh.just (p : Places Sch R D) (dfl : Option D) (t' : Tag) :
     Beh Sch R D where
   has _ t := decide (t = t')

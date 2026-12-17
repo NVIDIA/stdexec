@@ -90,6 +90,15 @@ models. Core Lean 4 only, no Mathlib.
   value. Joining every tag that can occur in a run with that outcome is
   true. The `set_value` completion domain covers where the values are
   combined, so the drafted dispatch key is sound for that work.
+- `StdExec/Bulk.lean` — `bulk` over a scheduler whose domain replaces
+  `bulk_chunked`, as `parallel_scheduler`'s does. `transform_sender` picks
+  the replacement, in two steps, exactly when the child's `set_value`
+  completion domain is that domain. The replacement needs a scheduler for
+  its backend, and the draft does not say which: with the child's completion
+  scheduler it is sound, and
+  `when_all(schedule(p1), schedule(p2)) | bulk(...)` has the domain and no
+  completion scheduler. Assumes the resolutions of
+  cplusplus/sender-receiver#365, #378 and #379.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -107,7 +116,8 @@ models. Core Lean 4 only, no Mathlib.
 6. Domain dispatch: `transform_sender` (done); where adaptors complete and
    what they advertise (done for six senders, the `let` family and
    `when_all`); dispatch end to end (done for `then`, `upon_error`,
-   `upon_stopped`, `continues_on`, `let`, `starts_on`, `on` and `when_all`);
+   `upon_stopped`, `continues_on`, `let`, `starts_on`, `on`, `when_all` and
+   `bulk`);
    the link from `Where.lean` to the queries of `SchedQueries.lean`.
 
 ## Status
