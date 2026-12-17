@@ -58,8 +58,9 @@ they are computed from the schedule-sender's.
   environment, as `inline_scheduler`'s does.
   `continues_on(schedule(a), inline_scheduler())` completes on `a`,
   advertises no value completion scheduler, and what it advertises is true
-  if `get_domain` of an environment that says nothing is ill-formed (the
-  open question of cplusplus/sender-receiver#378).
+  if `get_domain` of an environment that says nothing is ill-formed. With
+  the draft's `default_domain` fallback it need not be (the known
+  limitation recorded in cplusplus/sender-receiver#378).
 -/
 
 namespace StdExec

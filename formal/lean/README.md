@@ -54,7 +54,8 @@ models. Core Lean 4 only, no Mathlib.
   predecessor has a completion scheduler or a completion domain for the
   tag, so `starts_on` is always sound. When it has neither, the environment
   is true only if `get_domain` of an environment that says nothing is
-  ill-formed, which is the open question of cplusplus/sender-receiver#378.
+  ill-formed. The draft's `default_domain` fallback stays, so this is a
+  known limitation, recorded in cplusplus/sender-receiver#378.
   Assumes the resolutions of cplusplus/sender-receiver#365, #377, #378 and
   #379.
 - `StdExec/Dispatch.lean` — domain dispatch end to end: `transform_sender`

@@ -19,7 +19,9 @@ which may be ill-formed. `StartEnv.getDomain` is `get_domain(env)`: the
 environment's own answer, else the domain of its start scheduler, else a
 default. The default is a parameter, `dfl`: `some default_domain` is the
 draft's rule, and `none` means that `get_domain(env)` is ill-formed for an
-environment that says nothing.
+environment that says nothing. The draft's rule stays: making the query
+ill-formed would reject too many programs. The `dfl = none` results below
+say what that rule gives up.
 
 `StartEnv.TrueAt` says an environment is true of the site an operation is
 started on. Its first half is the requirement of
@@ -94,7 +96,10 @@ cplusplus/sender-receiver:
   of `get_domain`. With `sndr = continues_on(just(), a)` for a scheduler
   that does not say where its failures are delivered, `just_stopped()`
   advertises `default_domain` for a completion on an agent whose domain is
-  not known. This is the open question of cplusplus/sender-receiver#378.
+  not known. This is a known limitation, recorded in
+  cplusplus/sender-receiver#378: the design makes the domain a static
+  property, and it is not always one. The cost is a customization that is
+  not selected.
 
 ## Not modeled
 
