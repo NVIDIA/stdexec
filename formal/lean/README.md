@@ -82,6 +82,14 @@ models. Core Lean 4 only, no Mathlib.
   somewhere else. As drafted, customizations of both forms are looked up in
   the domain where `on` completes, not `sch`'s
   (cplusplus/sender-receiver#355 for the first form).
+- `StdExec/WhenAll.lean` — `when_all`, which completes inside the completion
+  of whichever child arrives last. Its completion signatures; the sites it
+  completes on. Joining the children's completion domains tag by tag is
+  right for `set_value` and false for `set_error` and `set_stopped`: an
+  error from one child can be delivered where another completed with a
+  value. Joining every tag that can occur in a run with that outcome is
+  true. The `set_value` completion domain covers where the values are
+  combined, so the drafted dispatch key is sound for that work.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -97,10 +105,10 @@ models. Core Lean 4 only, no Mathlib.
 5. Stop tokens, cancellation and the other concurrent protocols: in TLA+, in
    `../tla`.
 6. Domain dispatch: `transform_sender` (done); where adaptors complete and
-   what they advertise (done for six senders and the `let` family); dispatch
-   end to end (done for `then`, `upon_error`, `upon_stopped`, `continues_on`,
-   `let`, `starts_on` and `on`); the link from `Where.lean` to the queries of
-   `SchedQueries.lean`.
+   what they advertise (done for six senders, the `let` family and
+   `when_all`); dispatch end to end (done for `then`, `upon_error`,
+   `upon_stopped`, `continues_on`, `let`, `starts_on`, `on` and `when_all`);
+   the link from `Where.lean` to the queries of `SchedQueries.lean`.
 
 ## Status
 

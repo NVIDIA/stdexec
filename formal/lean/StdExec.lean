@@ -13,3 +13,4 @@ import StdExec.Let
 import StdExec.Dispatch
 import StdExec.Transfer
 import StdExec.On
+import StdExec.WhenAll
