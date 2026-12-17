@@ -43,6 +43,11 @@ models. Core Lean 4 only, no Mathlib.
   on a domain that covers the actual one is sound; the start pass is final,
   so `transform_sender` is not idempotent; termination as a stated
   requirement, with a sufficient condition.
+- `StdExec/Where.lean` — where the completions of `just`, `schedule`, `then`,
+  `continues_on`, `starts_on` and `on` happen, and what each advertises as
+  its completion scheduler and completion domain; what is advertised is true
+  of what happens; a completion on "an unspecified execution agent" has no
+  completion domain that could be right (cplusplus/sender-receiver#377).
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -55,9 +60,11 @@ models. Core Lean 4 only, no Mathlib.
 3. Completion-signature algebra and `get_completion_signatures` (done).
 4. Environments and queries, including the scheduler and domain queries;
    receivers and `connect` (done).
-5. Stop tokens and cancellation: in TLA+, in `../tla` (started).
-6. Domain dispatch: `transform_sender` (done); the link from a sender's
-   advertised completion domain to the domain its children complete in.
+5. Stop tokens, cancellation and the other concurrent protocols: in TLA+, in
+   `../tla`.
+6. Domain dispatch: `transform_sender` (done); where adaptors complete and
+   what they advertise (done for six senders); the link from `Where.lean` to
+   the queries of `SchedQueries.lean`.
 
 ## Status
 
