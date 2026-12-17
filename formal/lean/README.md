@@ -48,6 +48,13 @@ models. Core Lean 4 only, no Mathlib.
   its completion scheduler and completion domain; what is advertised is true
   of what happens; a completion on "an unspecified execution agent" has no
   completion domain that could be right (cplusplus/sender-receiver#377).
+- `StdExec/Let.lean` — `let_value`, `let_error` and `let_stopped`: the
+  environment (`let-env`) given to the sender the function returns, and
+  whether it is true of where that sender is started. It is when the
+  predecessor has a completion scheduler, which covers `starts_on`; otherwise
+  the draft leaves the outer receiver's start scheduler visible, and the
+  `let` sender can advertise a completion scheduler it does not complete on
+  (cplusplus/sender-receiver#378). Hiding it makes `let` sound.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -63,8 +70,8 @@ models. Core Lean 4 only, no Mathlib.
 5. Stop tokens, cancellation and the other concurrent protocols: in TLA+, in
    `../tla`.
 6. Domain dispatch: `transform_sender` (done); where adaptors complete and
-   what they advertise (done for six senders); the link from `Where.lean` to
-   the queries of `SchedQueries.lean`.
+   what they advertise (done for six senders and the `let` family); the link
+   from `Where.lean` to the queries of `SchedQueries.lean`.
 
 ## Status
 
