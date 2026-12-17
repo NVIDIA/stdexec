@@ -52,6 +52,14 @@ namespace STDEXEC
     template <class _AlgoTag, class _SetTag>
     struct __algo : __facade::__defaults
     {
+      // Customizations of the algorithm are found in the domain where the
+      // child completes with _SetTag, which is where the function is called.
+      // (The value completions of upon_error and upon_stopped also include the
+      // child's, passed through from wherever they happen. A customization
+      // does not replace that, so their domain plays no part.)
+      using __dispatch_source =
+        __facade::__via<__facade::__child<0>, _SetTag, __facade::__from_start>;
+
       template <class _State, class _Tag, class... _Args>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __complete(__facade::__child<0>,

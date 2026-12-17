@@ -17,6 +17,7 @@
 
 #include <stdexec/execution.hpp>
 
+#include <exec/sender_for.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -90,5 +91,36 @@ namespace
       auto     snd = ex::just_stopped() | ex::upon_stopped([]() noexcept { return 1; });
       CHECK(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(snd), env) == sch1);
     }
+  }
+
+  // Return a different sender when we invoke this custom defined upon_stopped
+  // implementation
+  struct upon_stopped_test_domain
+  {
+    template <exec::sender_for<ex::upon_stopped_t> Sender, class... Env>
+    static auto transform_sender(STDEXEC::set_value_t, Sender&&, Env&&...)
+    {
+      return ex::just(42);
+    }
+  };
+
+  struct upon_stopped_other_domain
+  {};
+
+  TEST_CASE("upon_stopped is customized in the domain of the child's stopped completions",
+            "[adaptors][upon_stopped]")
+  {
+    // The child completes with a value in one domain and with stopped in
+    // another. The function is called where the child completes with stopped,
+    // so that is the domain in which a customization of upon_stopped is found,
+    // not a common domain of the two.
+    basic_inline_scheduler<upon_stopped_other_domain> sch1;
+    basic_inline_scheduler<upon_stopped_test_domain>  sch2;
+    auto sndr = make_per_channel_scheduler_sender(sch1, sch1, sch2);
+    auto snd  = sndr | ex::upon_stopped([]() noexcept { return 0; });
+
+    using domain_t = decltype(ex::get_completion_domain<>(ex::get_env(snd), ex::env<>{}));
+    STATIC_REQUIRE(std::same_as<domain_t, upon_stopped_test_domain>);
+    wait_for_value(std::move(snd), 42);
   }
 }  // namespace

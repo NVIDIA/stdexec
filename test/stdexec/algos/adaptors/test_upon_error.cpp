@@ -17,6 +17,7 @@
 
 #include <stdexec/execution.hpp>
 
+#include <exec/sender_for.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -196,5 +197,36 @@ namespace
       auto     snd = ex::just_error(-1) | ex::upon_error([](int i) noexcept { return i; });
       CHECK(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(snd), env) == sch1);
     }
+  }
+
+  // Return a different sender when we invoke this custom defined upon_error
+  // implementation
+  struct upon_error_test_domain
+  {
+    template <exec::sender_for<ex::upon_error_t> Sender, class... Env>
+    static auto transform_sender(STDEXEC::set_value_t, Sender&&, Env&&...)
+    {
+      return ex::just(42);
+    }
+  };
+
+  struct upon_error_other_domain
+  {};
+
+  TEST_CASE("upon_error is customized in the domain of the child's error completions",
+            "[adaptors][upon_error]")
+  {
+    // The child completes with a value in one domain and with an error in
+    // another. The function is called where the child completes with an
+    // error, so that is the domain in which a customization of upon_error is
+    // found, not a common domain of the two.
+    basic_inline_scheduler<upon_error_other_domain> sch1;
+    basic_inline_scheduler<upon_error_test_domain>  sch2;
+    auto sndr = make_per_channel_scheduler_sender(sch1, sch2, sch1);
+    auto snd  = sndr | ex::upon_error([](int) noexcept { return 0; });
+
+    using domain_t = decltype(ex::get_completion_domain<>(ex::get_env(snd), ex::env<>{}));
+    STATIC_REQUIRE(std::same_as<domain_t, upon_error_test_domain>);
+    wait_for_value(std::move(snd), 42);
   }
 }  // namespace
