@@ -383,6 +383,7 @@ namespace STDEXEC::__std
 #define STDEXEC_ATTRIBUTE_SWITCH_musttail                STDEXEC_PP_CASE(MUSTTAIL)
 #define STDEXEC_ATTRIBUTE_SWITCH___musttail__            STDEXEC_PP_CASE(MUSTTAIL)
 #define STDEXEC_ATTRIBUTE_SWITCH_lifetimebound           STDEXEC_PP_CASE(LIFETIMEBOUND)
+#define STDEXEC_ATTRIBUTE_SWITCH_indeterminate           STDEXEC_PP_CASE(INDETERMINATE)
 #define STDEXEC_ATTRIBUTE_SWITCH_host                    STDEXEC_PP_CASE(HOST)
 #define STDEXEC_ATTRIBUTE_SWITCH___host__                STDEXEC_PP_CASE(HOST)
 #define STDEXEC_ATTRIBUTE_SWITCH_device                  STDEXEC_PP_CASE(DEVICE)
@@ -464,6 +465,13 @@ namespace STDEXEC::__std
 #  define STDEXEC_ATTRIBUTE_CASE_LIFETIMEBOUND           [[clang::lifetimebound]]
 #else
 #  define STDEXEC_ATTRIBUTE_CASE_LIFETIMEBOUND
+#endif
+
+// [[indeterminate]]
+#if STDEXEC_HAS_CPP_ATTRIBUTE(clang::indeterminate)
+#  define STDEXEC_ATTRIBUTE_CASE_INDETERMINATE           [[indeterminate]]
+#else
+#  define STDEXEC_ATTRIBUTE_CASE_INDETERMINATE
 #endif
 
 // __host__ and __device__

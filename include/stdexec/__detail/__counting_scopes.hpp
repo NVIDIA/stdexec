@@ -486,7 +486,8 @@ namespace STDEXEC
         // relaxed is sufficient here because the CAS loop we're about to run
         // won't complete until we've synchronized with acquire-release
         // semantics
-        auto        __old_bits = __bits_.load(__std::memory_order_relaxed);
+        auto __old_bits = __bits_.load(__std::memory_order_relaxed);
+        STDEXEC_ATTRIBUTE(indeterminate)
         std::size_t __new_bits;  // intentionally uninitialized
 
         // [exec.simple.counting.mem] paragraph 7
@@ -537,10 +538,6 @@ namespace STDEXEC
         {
           // [exec.simple.counting.mem] para (9.1)
           // unused, unused-and-closed, or joined -> joined
-          //
-          // @note there's a spec bug; we need to move to the joined
-          //       state and return true when count is zero, regardless
-          //       of state
           if (__count(__old_bits) == 0ul)
           {
             if (__is_joining(__old_bits))
