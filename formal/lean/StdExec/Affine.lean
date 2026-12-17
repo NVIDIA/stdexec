@@ -73,13 +73,13 @@ body, so it completes on a site in `Reach`.
   `schedule(sch)` in `Env`. A scheduler whose schedule-sender has a stopped
   completion whatever the stop token satisfies the concept for an `Env`
   that can be stopped, and then `affine` can complete away from the start
-  scheduler.
+  scheduler. Filed as cplusplus/sender-receiver#385.
 * `exOwn_env_false`, `exOwn_unsound`: when the task constructs `SCHED`
   without the receiver's start scheduler, the body starts on the site the
   task is started on, and the promise's environment names `SCHED`. Until
   the first sender that completes elsewhere, the awaited senders are given
   an environment that is false, and `just()` reports a completion scheduler
-  it does not complete on.
+  it does not complete on. Filed as cplusplus/sender-receiver#386.
 
 ## Not modeled
 
