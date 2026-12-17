@@ -143,6 +143,21 @@ namespace STDEXEC
   using env_of_t = decltype(STDEXEC::get_env(__declval<_EnvProvider>()));
 
   //////////////////////////////////////////////////////////////////////////////
+  //! @brief The forward progress guarantee that a scheduler's execution agents
+  //!        provide [exec.sched].
+  //!
+  //! Returned by @ref stdexec::get_forward_progress_guarantee. The
+  //! enumerators are ordered from strongest to weakest:
+  //!
+  //! - @c concurrent: once an execution agent has started, it is guaranteed
+  //!   to make progress eventually, and a thread of execution is guaranteed
+  //!   to be created for it.
+  //! - @c parallel: once an execution agent has started, it is guaranteed to
+  //!   make progress eventually.
+  //! - @c weakly_parallel: an execution agent that has started is not
+  //!   guaranteed to make progress eventually unless it is given a chance to
+  //!   run by some other mechanism, such as the caller of the scheduler
+  //!   driving a run loop.
   STDEXEC_MODULE_EXPORT
   enum class forward_progress_guarantee
   {
