@@ -55,6 +55,14 @@ models. Core Lean 4 only, no Mathlib.
   the draft leaves the outer receiver's start scheduler visible, and the
   `let` sender can advertise a completion scheduler it does not complete on
   (cplusplus/sender-receiver#378). Hiding it makes `let` sound.
+- `StdExec/Dispatch.lean` — domain dispatch end to end: `transform_sender`
+  over the senders of `Let.lean`. Each pass dispatches soundly if the domain
+  it dispatches on covers the domain of the resource the work is done on.
+  The start pass does when the environment is true. The set-value pass
+  dispatches on the sender's value completion domain, which is right for
+  `then`, and is not where the work of `let_value` or `starts_on` is done
+  when the second sender or the child completes somewhere else
+  (cplusplus/sender-receiver#380).
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -70,8 +78,9 @@ models. Core Lean 4 only, no Mathlib.
 5. Stop tokens, cancellation and the other concurrent protocols: in TLA+, in
    `../tla`.
 6. Domain dispatch: `transform_sender` (done); where adaptors complete and
-   what they advertise (done for six senders and the `let` family); the link
-   from `Where.lean` to the queries of `SchedQueries.lean`.
+   what they advertise (done for six senders and the `let` family); dispatch
+   end to end (done for `then`, `continues_on`, `let` and `starts_on`); the
+   link from `Where.lean` to the queries of `SchedQueries.lean`.
 
 ## Status
 
