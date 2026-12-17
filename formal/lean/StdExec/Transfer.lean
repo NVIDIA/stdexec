@@ -18,16 +18,30 @@ import StdExec.Let
 # `continues_on` over any schedule-sender
 
 `Beh.continuesOn` fixes what `schedule(sch)` does when it fails: the
-completion is on an unspecified agent, as `[exec.continues.on]`/12 says. Here
-the schedule-sender is a parameter. `Beh.transfer c ss` is
-`continues_on(c, sch)` where `ss` is `schedule(sch)`: `c`'s results are
-delivered where `ss` completes with a value, and if `ss` completes with an
-error or with stopped, that completion is delivered where `ss` evaluated it.
+completion is on an agent that nothing names. Here the schedule-sender is a
+parameter. `Beh.transfer c ss` is `continues_on(c, sch)` where `ss` is
+`schedule(sch)`: `c`'s results are delivered where `ss` completes with a
+value, and if `ss` completes with an error or with stopped, that completion
+is delivered where `ss` evaluated it.
 
-The schedule operation is started where `c` completes. It is connected to
-the exposition-only *receiver-type*, whose environment is `FWD-ENV` of the
-outer receiver's (`[exec.continues.on]`/9), so it is given the same
-environment as `continues_on` itself.
+The schedule operation is started where `c` completes, which can be any of
+several places. It is connected to the exposition-only *receiver-type*,
+whose environment says nothing about where the operation is started
+(`StartEnv.hidden`).
+
+## Baseline
+
+The draft is read with the resolutions proposed in these issues of
+cplusplus/sender-receiver, besides those `Let.lean` assumes:
+
+* #377, second part: a scheduling failure is delivered where the schedule
+  operation completed, so `continues_on` forwards the schedule-sender's
+  error and stopped completions and attributes.
+* #378, as extended to `continues_on`: *`receiver-type`*`::get_env` returns
+  `HIDE-SCHED` of the outer receiver's environment.
+
+The draft does not say how `continues_on` computes its attributes. Here
+they are computed from the schedule-sender's.
 
 ## What is proved
 
@@ -36,21 +50,16 @@ environment as `continues_on` itself.
   assumed about what `c` advertises.
 * `Beh.transfer_sites_schedule`: with `Beh.schedule` it completes where
   `Beh.continuesOn` does.
-* `exVia_dom`, `exVia_okAt`: **the second part of the resolution proposed in
-  cplusplus/sender-receiver#377.** If a scheduling failure is delivered where
-  the schedule operation completed, and the schedule-sender says in which
-  domain that is, `continues_on` has an error completion domain, and it is
-  true. `exVia_none`: if the schedule-sender does not say, `continues_on` has
-  none, which is the first part.
-* `exInline_unsound`: **the environment *receiver-type* gives the schedule
-  operation is not true** when `c` does not complete where it was started:
-  it names the outer receiver's start scheduler. A schedule-sender that reads
-  its environment, as `inline_scheduler`'s does, then advertises a completion
-  scheduler it does not complete on. So does
-  `continues_on(c, inline_scheduler())`, if its attributes are computed from
-  the schedule-sender's, as they are here; the draft does not say how they
-  are computed. This is cplusplus/sender-receiver#378 again, in
-  `continues_on`.
+* `exVia_dom`, `exVia_okAt`: if the schedule-sender says in which domain a
+  failure is delivered, `continues_on` has an error completion domain, and
+  it is true. `exVia_none`: if the schedule-sender does not say,
+  `continues_on` has none.
+* `exInline_sched`, `exInline_okAt`: a schedule-sender that reads its
+  environment, as `inline_scheduler`'s does.
+  `continues_on(schedule(a), inline_scheduler())` completes on `a`,
+  advertises no value completion scheduler, and what it advertises is true
+  if `get_domain` of an environment that says nothing is ill-formed (the
+  open question of cplusplus/sender-receiver#378).
 -/
 
 namespace StdExec
@@ -75,18 +84,19 @@ theorem Has.any_iff (h : Has) : h.any = true ↔ ∃ t, h t = true := by
 /-- The two places a completion of `continues_on(c, sch)` with tag `t` comes
 from, for `ss` the sender `schedule(sch)`: a result of `c` with that tag,
 delivered where `ss` completes with a value; and, for an error or stopped,
-`ss`'s own completion with that tag, after any completion of `c`. -/
+`ss`'s own completion with that tag, after any completion of `c`. `ss` is
+given an environment that says nothing about where it is started. -/
 def transferSrcs (c ss : Beh Sch R D) (e : StartEnv Sch D) (t : Tag) :
     List (Src Sch R D) :=
-  [ { live := c.has e t && ss.has e .value
-      sites := fun x₀ x => ∃ y, c.sites e x₀ t y ∧ ss.sites e y .value x
-      sched := ss.sched e .value
-      dom := ss.dom e .value },
-    { live := decide (t ≠ .value) && (c.has e).any && ss.has e t
+  [ { live := c.has e t && ss.has .hidden .value
+      sites := fun x₀ x => ∃ y, c.sites e x₀ t y ∧ ss.sites .hidden y .value x
+      sched := ss.sched .hidden .value
+      dom := ss.dom .hidden .value },
+    { live := decide (t ≠ .value) && (c.has e).any && ss.has .hidden t
       sites := fun x₀ x =>
-        t ≠ .value ∧ ∃ t' y, c.sites e x₀ t' y ∧ ss.sites e y t x
-      sched := ss.sched e t
-      dom := ss.dom e t } ]
+        t ≠ .value ∧ ∃ t' y, c.sites e x₀ t' y ∧ ss.sites .hidden y t x
+      sched := ss.sched .hidden t
+      dom := ss.dom .hidden t } ]
 
 /-- `continues_on(c, sch)`, for `ss` the sender `schedule(sch)`. -/
 def Beh.transfer [DecidableEq D] (ct : D → D → Option D)
@@ -107,32 +117,32 @@ theorem Beh.transfer_hasIff [DecidableEq D] (ct : D → D → Option D)
     constructor
     · rintro ⟨h1, h2⟩
       obtain ⟨y, hy⟩ := (hc e x₀ t).1 h1
-      obtain ⟨x, hx⟩ := (hs e y .value).1 h2
+      obtain ⟨x, hx⟩ := (hs _ y .value).1 h2
       exact ⟨x, y, hy, hx⟩
     · rintro ⟨x, y, hy, hx⟩
-      exact ⟨(hc e x₀ t).2 ⟨y, hy⟩, (hs e y .value).2 ⟨x, hx⟩⟩
+      exact ⟨(hc e x₀ t).2 ⟨y, hy⟩, (hs _ y .value).2 ⟨x, hx⟩⟩
   · simp only [Bool.and_eq_true, decide_eq_true_eq, Has.any_iff]
     constructor
     · rintro ⟨⟨hne, t', ht'⟩, h2⟩
       obtain ⟨y, hy⟩ := (hc e x₀ t').1 ht'
-      obtain ⟨x, hx⟩ := (hs e y t).1 h2
+      obtain ⟨x, hx⟩ := (hs _ y t).1 h2
       exact ⟨x, hne, t', y, hy, hx⟩
     · rintro ⟨x, hne, t', y, hy, hx⟩
-      exact ⟨⟨hne, t', (hc e x₀ t').2 ⟨y, hy⟩⟩, (hs e y t).2 ⟨x, hx⟩⟩
+      exact ⟨⟨hne, t', (hc e x₀ t').2 ⟨y, hy⟩⟩, (hs _ y t).2 ⟨x, hx⟩⟩
 
 /-- What is known about each source is true, if what the schedule-sender
 advertises is true wherever `c` completes. -/
 theorem transferSrcs_ok {p : Places Sch R D} {ct : D → D → Option D}
     {c ss : Beh Sch R D} {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff)
-    (hs : ss.HasIff) (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct e y)
-    (t : Tag) :
+    (hs : ss.HasIff)
+    (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct .hidden y) (t : Tag) :
     ∀ s, s ∈ transferSrcs c ss e t → s.OK p.resource ct p.domainOf x₀ := by
   intro s hsrc
   simp only [transferSrcs, List.mem_cons, List.not_mem_nil, or_false] at hsrc
   rcases hsrc with rfl | rfl
   · refine ⟨?_, ?_, ?_⟩
     · rintro x ⟨y, hy, hx⟩
-      simp [(hc e x₀ t).2 ⟨y, hy⟩, (hs e y .value).2 ⟨x, hx⟩]
+      simp [(hc e x₀ t).2 ⟨y, hy⟩, (hs _ y .value).2 ⟨x, hx⟩]
     · rintro sc h x ⟨y, hy, hx⟩
       exact ((oks t y hy).1 .value sc h).2 x hx
     · rintro d h x ⟨y, hy, hx⟩
@@ -141,7 +151,7 @@ theorem transferSrcs_ok {p : Places Sch R D} {ct : D → D → Option D}
     · rintro x ⟨hne, t', y, hy, hx⟩
       have hany : (c.has e).any = true :=
         (Has.any_iff _).2 ⟨t', (hc e x₀ t').2 ⟨y, hy⟩⟩
-      simp [hne, hany, (hs e y t).2 ⟨x, hx⟩]
+      simp [hne, hany, (hs _ y t).2 ⟨x, hx⟩]
     · rintro sc h x ⟨_, t', y, hy, hx⟩
       exact ((oks t' y hy).1 t sc h).2 x hx
     · rintro d h x ⟨_, t', y, hy, hx⟩
@@ -152,7 +162,7 @@ advertises is true wherever `c` completes.** -/
 theorem Beh.transfer_okAt [DecidableEq D] {p : Places Sch R D}
     {ct : D → D → Option D} {c ss : Beh Sch R D} {e : StartEnv Sch D}
     {x₀ : Site R} (hc : c.HasIff) (hs : ss.HasIff)
-    (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct e y) :
+    (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct .hidden y) :
     (Beh.transfer ct c ss).OKAt p ct e x₀ :=
   ⟨fun t _ hk => joinSched_ok (transferSrcs_ok hc hs oks t) hk,
     fun t _ hk => joinDom_ok (transferSrcs_ok hc hs oks t) hk⟩
@@ -166,8 +176,7 @@ theorem Beh.schedule_okAt [DecidableEq D] (p : Places Sch R D)
     (Beh.schedule p s).OKAt p ct e x₀ :=
   ⟨schedOK_sched _ _ _ _, domOK_sched ct _ _ _ _⟩
 
-/-- **With the draft's schedule-sender, it completes where `Beh.continuesOn`
-does.** -/
+/-- **With `Beh.schedule`, it completes where `Beh.continuesOn` does.** -/
 theorem Beh.transfer_sites_schedule [DecidableEq D] (p : Places Sch R D)
     (ct : D → D → Option D) {c : Beh Sch R D} (hc : c.HasIff) (s : Sch)
     (e : StartEnv Sch D) (x₀ x : Site R) (t : Tag) :
@@ -284,27 +293,21 @@ theorem exVia_okAt (x₀ : Site Bool) :
         (fun d hd => by
           cases hd
           exact ⟨false, rfl, Dom.Covers.tag_self ct _⟩)
-        ex2Env y
+        _ y
 
 /-- If the schedule-sender does not say, `continues_on` has no error
 completion domain. -/
 theorem exVia_none : (exVia ct dfl none).dom ex2Env .error = none :=
   rfl
 
-/-- As drafted, it has none either way. -/
-theorem exVia_draft :
-    (Beh.continuesOn failingPlaces (Beh.just failingPlaces dfl .value)
-      true).dom ex2Env .error = none :=
-  rfl
-
 end ExVia
 
 /-! ### Example: `continues_on(schedule(a), inline_scheduler())`
 
-`schedule(inline_scheduler())` completes where it is started, and its
-attributes are `inline-attrs`: the same sender, to this model, as `just()`.
-Inside `continues_on` it is started where `schedule(a)` completes, on `a`,
-and its environment names the outer receiver's start scheduler, `o`. -/
+`schedule(inline_scheduler())` completes where it is started, and reports
+the start scheduler of its environment: the same sender, to this model, as
+`just()`. Inside `continues_on` it is started where `schedule(a)` completes,
+on `a`, and its environment names no start scheduler. -/
 
 section ExInline
 
@@ -315,22 +318,23 @@ def exInline : Beh Bool Bool Unit :=
   Beh.transfer ct (Beh.schedule twoPlaces true)
     (Beh.just twoPlaces dfl .value)
 
-/-- It advertises `o` as its value completion scheduler. -/
-theorem exInline_sched : (exInline ct dfl).sched ex2Env .value = some false :=
-  rfl
-
 /-- It completes with a value on `a`. -/
 theorem exInline_site :
     (exInline ct dfl).sites ex2Env (.on false) .value (.on true) :=
   ⟨_, .head _, .on true, .inl ⟨rfl, rfl⟩, rfl, rfl⟩
 
-/-- **So what it advertises is false**, though the outer environment is
-true. -/
-theorem exInline_unsound :
-    ¬ (exInline ct dfl).OKAt twoPlaces ct ex2Env (.on false) := by
-  intro h
-  have := (h.1 .value false (exInline_sched ct dfl)).2 _ (exInline_site ct dfl)
-  simp [twoPlaces] at this
+/-- It advertises no value completion scheduler. -/
+theorem exInline_sched : (exInline ct dfl).sched ex2Env .value = none :=
+  rfl
+
+/-- **What it advertises is true**, if `get_domain` of an environment that
+says nothing is ill-formed. -/
+theorem exInline_okAt (x₀ : Site Bool) :
+    (exInline ct none).OKAt twoPlaces ct ex2Env x₀ :=
+  Beh.transfer_okAt (Beh.schedule_sound twoPlaces ct none true).1
+    (Beh.just_sound twoPlaces ct none .value).1 fun _ y _ =>
+      (Beh.just_sound twoPlaces ct none .value).2 _ y
+        (StartEnv.trueAt_hidden twoPlaces ct y)
 
 end ExInline
 

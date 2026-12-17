@@ -39,32 +39,37 @@ completions.
   domains are those of the last `continues_on`.
 * `Beh.on1_returns`: **`on(sch, sndr)` comes back to where it was started, if
   its environment is true.** Every completion is on the site the operation was
-  started on, or, if scheduling onto `orig` can fail, on an unspecified agent.
-* `exOnIn_site`, `exOnIn_started`: with an environment that is not true it
-  comes back somewhere else. Inside `let_error` as drafted
-  (cplusplus/sender-receiver#378, case 2), `on` is started where the
-  predecessor completed and returns to the start scheduler of the outer
-  receiver. `exOnIn_hide`: with the outer start scheduler hidden, `on` there is
-  ill-formed: there is no scheduler to return to.
+  started on, or, if scheduling onto `orig` can fail, on an agent that
+  nothing names.
+* `exOnIn_illformed`: `on` needs a start scheduler to return to. Inside
+  `let_error(pred, f)` where `pred` has no error completion scheduler, the
+  sender `f` returns is given none, so `on(o, just())` there is ill-formed.
 * `Beh.on2_returns`: `on(sndr, sch, closure)` comes back to where `sndr`
-  completes **with a value**. `exOn2_error`: when `sndr` completes with an
-  error somewhere else, the error is delivered where `sndr` would have
-  completed with a value, and not, as `[exec.on]`/1 says, on the resource on
-  which `sndr` completed.
-* `ex_on1_key_wrong`, `ex_on2_key_wrong`: as drafted, the set-value pass
-  looks for a customization of either form in the domain where `on` completes,
-  which is `orig`'s. The work is done on `sch`. `Algo.on1_keyOK_own`,
-  `Algo.on2_keyOK_own`: with the sender answering
-  `get_completion_domain<void>` with `sch`'s domain, the key is right.
-  cplusplus/sender-receiver#355 proposes that for the first form.
-  `exOn1_child_dom`: reading the draft as giving the `on` sender its child's
-  completion domain does not change the conclusion.
+  completes with a value. `exOn2_error`: when `sndr` completes with an error
+  somewhere else, the error is still delivered where `sndr` completes with a
+  value.
+* `Algo.on1_keyOK`, `Algo.on2_keyOK`: the set-value pass looks for a
+  customization of either form in `sch`'s domain, where the work is done.
+  `Algo.on1_key_eq_startsOn`: that is also where `starts_on(sch, sndr)`, the
+  inner sender of what `on(sch, sndr)` is replaced with, is looked up.
+  `exOn1_*`, `exOn2_*`: the value completion domain is `orig`'s, which can
+  be unrelated.
+
+## Baseline
+
+The draft is read with the resolutions proposed in these issues of
+cplusplus/sender-receiver, besides those `Dispatch.lean` assumes:
+
+* #355, and the comment on it for the second form: both forms answer
+  `get_completion_domain<>` with `sch`'s `set_value` completion domain.
+* #382: `[exec.on]`/1 and /8 say the second form returns to `sndr`'s
+  `set_value` completion scheduler.
 
 ## Not modeled
 
 The closure of the second form is any function from senders to senders;
-nothing is assumed about it. Scheduling failures are on an unspecified agent,
-as in `Where.lean`.
+nothing is assumed about it. Scheduling failures are on an agent that
+nothing names, as in `Where.lean`.
 -/
 
 namespace StdExec
@@ -130,8 +135,8 @@ theorem Beh.withSched_sites_of {o : StartEnv Sch D → Option Sch}
   exact h
 
 /-- **Where a sender that ends in `continues_on(…, orig)` completes**: on
-`orig`'s resource, or, if scheduling onto `orig` can fail, on an unspecified
-agent. -/
+`orig`'s resource, or, if scheduling onto `orig` can fail, on an agent that
+nothing names. -/
 theorem Beh.withSched_continuesOn_sites {p : Places Sch R D}
     {o : StartEnv Sch D → Option Sch} {g : Sch → Beh Sch R D}
     {e : StartEnv Sch D} {x₀ x : Site R} {t : Tag}
@@ -160,27 +165,27 @@ variable {Sch R D : Type} [DecidableEq D]
 /-- `on(sch, c)`: `continues_on(starts_on(sch, c), orig)`, where `orig` is
 `get_start_scheduler(env)`. -/
 def Beh.on1 (p : Places Sch R D) (ct : D → D → Option D) (dfl : Option D)
-    (le : LetEnv Sch D) (thr : Bool) (s : Sch) (c : Beh Sch R D) :
-    Beh Sch R D :=
+    (thr : Bool) (s : Sch) (c : Beh Sch R D) : Beh Sch R D :=
   Beh.withSched (·.start) fun o =>
-    Beh.continuesOn p (Beh.startsOn p ct dfl le thr s c) o
+    Beh.continuesOn p (Beh.startsOn p ct dfl thr s c) o
 
 variable {p : Places Sch R D} {ct : D → D → Option D} {dfl : Option D}
-  {le : LetEnv Sch D} {thr : Bool} {s : Sch} {c : Beh Sch R D}
+  {thr : Bool} {s : Sch} {c : Beh Sch R D}
 
 /-- **What `on(sch, c)` advertises is true**, whatever `c` and the
 environment are. -/
-theorem Beh.on1_sound : (Beh.on1 p ct dfl le thr s c).Sound p ct dfl :=
+theorem Beh.on1_sound : (Beh.on1 p ct dfl thr s c).Sound p ct dfl :=
   ⟨Beh.withSched_hasIff fun o => (Beh.continuesOn_sound p ct dfl _ o).1,
     fun e x₀ _ =>
       Beh.withSched_okAt fun o _ => Beh.continuesOn_okAt p ct _ o e x₀⟩
 
 /-- **`on(sch, c)` comes back to where it was started, if its environment is
 true.** Every completion is on the site the operation was started on, or, if
-scheduling onto the start scheduler can fail, on an unspecified agent. -/
+scheduling onto the start scheduler can fail, on an agent that nothing
+names. -/
 theorem Beh.on1_returns {e : StartEnv Sch D} {x₀ x : Site R} {t : Tag}
     (he : e.TrueAt p ct dfl x₀)
-    (h : (Beh.on1 p ct dfl le thr s c).sites e x₀ t x) :
+    (h : (Beh.on1 p ct dfl thr s c).sites e x₀ t x) :
     ∃ o, e.start = some o ∧
       (x = x₀ ∨ (x = .unspecified ∧ (p.fails o = true ∨ p.stops o = true)))
       := by
@@ -216,7 +221,7 @@ theorem Beh.on2_sound (dfl : Option D) : (Beh.on2 p c s k).Sound p ct dfl :=
 
 /-- **`on(c, sch, k)` comes back to where `c` completes with a value**, if
 what `c` advertises is true. Every completion, with any tag, is on that site,
-or, if scheduling onto `orig` can fail, on an unspecified agent. -/
+or, if scheduling onto `orig` can fail, on an agent that nothing names. -/
 theorem Beh.on2_returns {e : StartEnv Sch D} {x₀ x y : Site R} {t : Tag}
     (okc : c.OKAt p ct e x₀) (hy : c.sites e x₀ .value y)
     (h : (Beh.on2 p c s k).sites e x₀ t x) :
@@ -237,65 +242,61 @@ section Algo
 variable {Sch R D : Type} [DecidableEq D]
 
 /-- `on(sch, c)` for `transform_sender`: `c` is started on `sch`'s resource.
-`own` says the sender answers `get_completion_domain<void>` with `sch`'s
-domain; the draft's does not. -/
+It answers `get_completion_domain<void>` with `sch`'s domain. -/
 def Algo.on1 (p : Places Sch R D) (ct : D → D → Option D) (dfl : Option D)
-    (le : LetEnv Sch D) (thr : Bool) (own : Bool) (s : Sch)
-    (c : Beh Sch R D) : Algo Sch R D where
-  beh := Beh.on1 p ct dfl le thr s c
+    (thr : Bool) (s : Sch) (c : Beh Sch R D) : Algo Sch R D where
+  beh := Beh.on1 p ct dfl thr s c
   work _ _ x := x = .on (p.resource s)
-  key _ := if own then some (.tag (p.dom s)) else none
+  key _ := some (.tag (p.dom s))
 
-/-- If `on(sch, c)` answers with `sch`'s domain, the key is right. -/
-theorem Algo.on1_keyOK_own (p : Places Sch R D) (ct : D → D → Option D)
-    (dfl : Option D) (le : LetEnv Sch D) (thr : Bool) (s : Sch)
-    (c : Beh Sch R D) (e : StartEnv Sch D) (x₀ : Site R) :
-    (Algo.on1 p ct dfl le thr true s c).KeyOK p ct e x₀ := by
+/-- **For `on(sch, c)`, the key is right.** -/
+theorem Algo.on1_keyOK (p : Places Sch R D) (ct : D → D → Option D)
+    (dfl : Option D) (thr : Bool) (s : Sch) (c : Beh Sch R D)
+    (e : StartEnv Sch D) (x₀ : Site R) :
+    (Algo.on1 p ct dfl thr s c).KeyOK p ct e x₀ := by
   intro d hd x hx
-  simp only [Algo.completionDomain, Algo.on1, ite_true] at hd
+  simp only [Algo.completionDomain, Algo.on1] at hd
   cases hd
   exact ⟨_, hx, Dom.Covers.tag_self ct _⟩
 
 /-- That is also the domain in which `starts_on(sch, c)`, the inner sender
-of what `on(sch, c)` is replaced with, is looked up when it answers with its
-scheduler's domain. -/
+of what `on(sch, c)` is replaced with, is looked up. -/
 theorem Algo.on1_key_eq_startsOn (p : Places Sch R D)
-    (ct : D → D → Option D) (dfl : Option D) (le : LetEnv Sch D)
-    (thr : Bool) (s : Sch) (c : Beh Sch R D) (e : StartEnv Sch D) :
-    (Algo.on1 p ct dfl le thr true s c).key e
-      = (Algo.startsOn p ct dfl thr true s c).key e :=
+    (ct : D → D → Option D) (dfl : Option D) (thr : Bool) (s : Sch)
+    (c : Beh Sch R D) (e : StartEnv Sch D) :
+    (Algo.on1 p ct dfl thr s c).key e
+      = (Algo.startsOn p ct dfl thr s c).key e :=
   rfl
 
 /-- `on(c, sch, k)` for `transform_sender`: the results of `c` are
-transferred to `sch`'s resource, and `k`'s sender is started there. `own`
-says the sender answers `get_completion_domain<void>` with `sch`'s domain;
-the draft's does not. -/
-def Algo.on2 (p : Places Sch R D) (own : Bool) (c : Beh Sch R D) (s : Sch)
+transferred to `sch`'s resource, and `k`'s sender is started there. It
+answers `get_completion_domain<void>` with `sch`'s domain. -/
+def Algo.on2 (p : Places Sch R D) (c : Beh Sch R D) (s : Sch)
     (k : Beh Sch R D → Beh Sch R D) : Algo Sch R D where
   beh := Beh.on2 p c s k
   work _ _ x := x = .on (p.resource s)
-  key _ := if own then some (.tag (p.dom s)) else none
+  key _ := some (.tag (p.dom s))
 
 omit [DecidableEq D] in
-/-- If `on(c, sch, k)` answers with `sch`'s domain, the key is right. -/
-theorem Algo.on2_keyOK_own (p : Places Sch R D) (ct : D → D → Option D)
+/-- **For `on(c, sch, k)`, the key is right.** -/
+theorem Algo.on2_keyOK (p : Places Sch R D) (ct : D → D → Option D)
     (c : Beh Sch R D) (s : Sch) (k : Beh Sch R D → Beh Sch R D)
     (e : StartEnv Sch D) (x₀ : Site R) :
-    (Algo.on2 p true c s k).KeyOK p ct e x₀ := by
+    (Algo.on2 p c s k).KeyOK p ct e x₀ := by
   intro d hd x hx
-  simp only [Algo.completionDomain, Algo.on2, ite_true] at hd
+  simp only [Algo.completionDomain, Algo.on2] at hd
   cases hd
   exact ⟨_, hx, Dom.Covers.tag_self ct _⟩
 
 end Algo
 
-/-! ### Example: `on` with an environment that is not true
+/-! ### Example: `on` with no scheduler to return to
 
 `let_error(pred, [](auto) { return on(o, just()); })` over the places of
 `Let.lean`'s second example: two schedulers `o` (`false`) and `a` (`true`).
 The predecessor completes with an error on `a` and has no error completion
-scheduler, so as drafted the outer receiver's start scheduler, `o`, is
-visible to the sender the function returns. -/
+scheduler, so the sender the function returns is not told on which scheduler
+it is started. -/
 
 section ExIn
 
@@ -303,32 +304,18 @@ variable (ct : Unit → Unit → Option Unit) (dfl : Option Unit)
 
 /-- `on(o, just())`. -/
 def exOnNested : Beh Bool Bool Unit :=
-  Beh.on1 twoPlaces ct dfl letEnvDraft false false
-    (Beh.just twoPlaces dfl .value)
-
-/-- `let_error(pred, [](auto) { return on(o, just()); })`. -/
-def exOnIn (le : LetEnv Bool Unit) : Beh Bool Bool Unit :=
-  Beh.let_ ct le .error false (ex2Pred ct) (exOnNested ct dfl)
+  Beh.on1 twoPlaces ct dfl false false (Beh.just twoPlaces dfl .value)
 
 /-- The nested `on` is started on `a`, where the predecessor completes. -/
 theorem exOnIn_started :
     (ex2Pred ct).sites ex2Env (.on false) .error (.on true) :=
   ex2_pred_site ct
 
-/-- **As drafted, it completes on `o`**: it returns to the start scheduler of
-the outer receiver, and not to `a`, where it was started. -/
-theorem exOnIn_site :
-    (exOnIn ct dfl letEnvDraft).sites ex2Env (.on false) .value (.on false)
-    := by
-  refine ⟨_, .tail _ (.head _), .on true, ex2_pred_site ct, ?_⟩
-  exact Beh.withSched_sites_of (s := false) rfl (.inl ⟨rfl, rfl⟩)
-
-/-- **With the outer start scheduler hidden, the nested `on` is ill-formed**:
-it has no scheduler to return to. -/
-theorem exOnIn_hide (t : Tag) :
+/-- **The nested `on` is ill-formed**: it has no scheduler to return to. -/
+theorem exOnIn_illformed (t : Tag) :
     (exOnNested ct dfl).has
-      (letEnvHide ((ex2Pred ct).sched ex2Env .error)
-        ((ex2Pred ct).dom ex2Env .error) ex2Env) t = false :=
+      (letEnv ((ex2Pred ct).sched ex2Env .error)
+        ((ex2Pred ct).dom ex2Env .error)) t = false :=
   rfl
 
 end ExIn
@@ -343,45 +330,32 @@ section ExDom
 
 variable (dfl : Option Bool)
 
-/-- `on(a, c)` as drafted, where `c` is `continues_on(just(), b)`. -/
+/-- `on(a, c)`, where `c` is `continues_on(just(), b)`. -/
 def exOn1 : Algo Bool Bool Bool :=
-  Algo.on1 domPlaces discreteCt dfl letEnvDraft false false true (onB dfl)
+  Algo.on1 domPlaces discreteCt dfl false true (onB dfl)
 
-/-- The set-value pass dispatches on `b`'s domain, where `on` completes. -/
+/-- The set-value pass dispatches on `a`'s domain, where `c` is started. -/
 theorem exOn1_key :
-    (exOn1 dfl).completionDomain domEnv = some (.tag false) :=
+    (exOn1 dfl).completionDomain domEnv = some (.tag true) :=
   rfl
 
-/-- The completion domain of the child, started on `a`, is also `b`'s. -/
-theorem exOn1_child_dom :
-    (onB dfl).dom (.ofSched true) .value = some (.tag false) :=
+/-- Its value completion domain is `b`'s, where `on` completes. -/
+theorem exOn1_value_dom :
+    (exOn1 dfl).beh.dom domEnv .value = some (.tag false) :=
   rfl
 
-/-- **For `on(sch, c)` as drafted, the key is wrong.** The child is started
-on `a`, and the set-value pass dispatches on `b`'s domain. -/
-theorem ex_on1_key_wrong :
-    ¬ (exOn1 dfl).KeyOK domPlaces discreteCt domEnv (.on false) := by
-  intro h
-  obtain ⟨r, hr, hc⟩ := h _ (exOn1_key dfl) (.on true) rfl
-  cases hr
-  exact not_covers_tag (by decide) hc
-
-/-- `on(schedule(b), a, k)` as drafted, where `k` does nothing. -/
+/-- `on(schedule(b), a, k)`, where `k` does nothing. -/
 def exOn2 : Algo Bool Bool Bool :=
-  Algo.on2 domPlaces false (Beh.schedule domPlaces false) true id
+  Algo.on2 domPlaces (Beh.schedule domPlaces false) true id
 
-/-- The set-value pass dispatches on `b`'s domain, where `on` completes. -/
-theorem exOn2_key : exOn2.completionDomain domEnv = some (.tag false) :=
+/-- The set-value pass dispatches on `a`'s domain, where `k`'s sender is
+started. -/
+theorem exOn2_key : exOn2.completionDomain domEnv = some (.tag true) :=
   rfl
 
-/-- **For `on(c, sch, k)` as drafted, the key is wrong.** `k`'s sender is
-started on `a`, and the set-value pass dispatches on `b`'s domain. -/
-theorem ex_on2_key_wrong :
-    ¬ exOn2.KeyOK domPlaces discreteCt domEnv (.on false) := by
-  intro h
-  obtain ⟨r, hr, hc⟩ := h _ exOn2_key (.on true) rfl
-  cases hr
-  exact not_covers_tag (by decide) hc
+/-- Its value completion domain is `b`'s, where `on` completes. -/
+theorem exOn2_value_dom : exOn2.beh.dom domEnv .value = some (.tag false) :=
+  rfl
 
 /-- `on(c, a, k)`, where `c` completes with a value on `b` and with an error
 on `a`, and `k` does nothing. -/
@@ -393,8 +367,8 @@ theorem exOn2_child_error :
     perChannel.sites domEnv (.on false) .error (.on true) :=
   rfl
 
-/-- **The error is delivered on `b`**, where `c` would have completed with a
-value, and not on `a`, where `c` completed. -/
+/-- **The error is delivered on `b`**, the resource of `c`'s value
+completion scheduler, and not on `a`, where `c` completed. -/
 theorem exOn2_error :
     exOn2Err.sites domEnv (.on false) .error (.on false) := by
   simp [exOn2Err, Beh.on2, Beh.withSched, Beh.pick, perChannel,

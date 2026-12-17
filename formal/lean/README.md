@@ -50,38 +50,38 @@ models. Core Lean 4 only, no Mathlib.
   completion domain that could be right (cplusplus/sender-receiver#377).
 - `StdExec/Let.lean` — `let_value`, `let_error` and `let_stopped`: the
   environment (`let-env`) given to the sender the function returns, and
-  whether it is true of where that sender is started. It is when the
-  predecessor has a completion scheduler, which covers `starts_on`; otherwise
-  the draft leaves the outer receiver's start scheduler visible, and the
-  `let` sender can advertise a completion scheduler it does not complete on
-  (cplusplus/sender-receiver#378). Hiding it makes `let` sound.
+  whether it is true of where that sender is started. It is whenever the
+  predecessor has a completion scheduler or a completion domain for the
+  tag, so `starts_on` is always sound. When it has neither, the environment
+  is true only if `get_domain` of an environment that says nothing is
+  ill-formed, which is the open question of cplusplus/sender-receiver#378.
+  Assumes the resolutions of cplusplus/sender-receiver#365, #377, #378 and
+  #379.
 - `StdExec/Dispatch.lean` — domain dispatch end to end: `transform_sender`
   over the senders of `Let.lean`. Each pass dispatches soundly if the domain
   it dispatches on covers the domain of the resource the work is done on.
-  The start pass does when the environment is true. The set-value pass
-  dispatches on the sender's value completion domain, which is right for
-  `then`, and is not where the work of `let_value` or `starts_on` is done
-  when the second sender or the child completes somewhere else. For
-  `upon_error` and `upon_stopped` it is never wrong, but it is indeterminate
-  when the child's channels complete in unrelated domains
-  (cplusplus/sender-receiver#380).
+  The start pass does when the environment is true. The set-value pass does
+  for `then`, the `let` algorithms, `upon_error`, `upon_stopped`,
+  `starts_on` and `continues_on`; for all but `then` the domain it uses is
+  not the value completion domain. Also assumes the resolutions of
+  cplusplus/sender-receiver#368 and #380.
 - `StdExec/Transfer.lean` — `continues_on` with the schedule-sender as a
   parameter, so that where a scheduling failure is delivered is not fixed.
   If the schedule-sender says in which domain that is, `continues_on` has a
-  true error completion domain (the second part of
-  cplusplus/sender-receiver#377). The environment `continues_on` gives its
-  schedule operation is not true when the child completes somewhere else.
-  With attributes computed from the schedule-sender's,
-  `continues_on(sndr, inline_scheduler())` then advertises a completion
-  scheduler it does not complete on.
+  true error completion domain. The schedule operation is given an
+  environment that says nothing about where it is started, so
+  `continues_on(sndr, inline_scheduler())` advertises no completion
+  scheduler. Assumes the resolutions of cplusplus/sender-receiver#377 and
+  #378, the latter as extended to `continues_on` in a comment there.
 - `StdExec/On.lean` — both forms of `on`, as `on.transform_sender` lowers
-  them. `on(sch, sndr)` comes back to where it was started if its environment
-  is true, and not otherwise; inside `let` as drafted it returns to the outer
-  receiver's start scheduler. `on(sndr, sch, closure)` comes back to where
-  `sndr` completes with a value, also when `sndr` completed with an error
-  somewhere else. As drafted, customizations of both forms are looked up in
-  the domain where `on` completes, not `sch`'s
-  (cplusplus/sender-receiver#355 for the first form).
+  them. `on(sch, sndr)` comes back to where it was started if its
+  environment is true; with no start scheduler in its environment, as
+  inside a `let` whose predecessor has no completion scheduler, it is
+  ill-formed. `on(sndr, sch, closure)` comes back to where `sndr` completes
+  with a value, also when `sndr` completed with an error somewhere else.
+  Customizations of both forms are looked up in `sch`'s domain, where the
+  work is done. Also assumes the resolutions of
+  cplusplus/sender-receiver#355 and #382.
 - `StdExec/WhenAll.lean` — `when_all`, which completes inside the completion
   of whichever child arrives last. Its completion signatures; the sites it
   completes on. Joining the children's completion domains tag by tag is

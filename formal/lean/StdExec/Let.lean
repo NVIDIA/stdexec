@@ -17,10 +17,9 @@ asks whether what that environment says is true.
 `get_start_scheduler(env)` and the environment's own `get_domain`, each of
 which may be ill-formed. `StartEnv.getDomain` is `get_domain(env)`: the
 environment's own answer, else the domain of its start scheduler, else a
-default. (The draft's second case goes through `get_scheduler`; this follows
-the resolution proposed in cplusplus/sender-receiver#365.) The default is a
-parameter, `dfl`: `some default_domain` is the draft's rule, and `none` means
-that `get_domain(env)` is ill-formed for an environment that says nothing.
+default. The default is a parameter, `dfl`: `some default_domain` is the
+draft's rule, and `none` means that `get_domain(env)` is ill-formed for an
+environment that says nothing.
 
 `StartEnv.TrueAt` says an environment is true of the site an operation is
 started on. Its first half is the requirement of
@@ -54,15 +53,24 @@ scheduler for a tag when exactly one of these can produce it and has one, and
 a completion domain when each that can produce it has one (`joinSched`,
 `joinDom`).
 
-`letEnvDraft` is `let-env` as drafted, joined with the outer environment:
+`letEnv` is `let-env`. The outer receiver's start scheduler and domain are
+not visible in it:
 
 1. `sndr` has a completion scheduler for *set-cpo*: `SCHED-ENV` of it.
-2. Otherwise it has a completion domain: that domain, and **the outer
-   receiver's start scheduler**.
-3. Otherwise: **the outer receiver's environment**, unchanged.
+2. Otherwise it has a completion domain: that domain, and no start
+   scheduler.
+3. Otherwise: nothing about where the operation is started.
 
-`letEnvHide` hides the outer receiver's start scheduler and domain in cases 2
-and 3.
+## Baseline
+
+The draft is read with the resolutions proposed in these issues of
+cplusplus/sender-receiver:
+
+* #365: `get_domain(env)` falls back to the start scheduler's domain.
+* #377: a completion domain is ill-formed when it cannot be determined. A
+  `Site.unspecified` is an agent that nothing names.
+* #378: `let-env` is the whole environment of the second sender, as above.
+* #379: `SCHED-ENV(sch)` has `sch`'s own completion domain.
 
 ## Results
 
@@ -70,37 +78,29 @@ and 3.
   it is started, and the sender `f` returns is sound wherever `sndr` completes
   with *set-cpo*, in the environment `let` gives it, then what `let`
   advertises is true.
-* `letEnv_trueAt_of_sched`: in case 1 the environment is true.
-* `Beh.let_draft_okAt_of_sched`: so `let` as drafted is sound when `sndr` has
-  a completion scheduler for *set-cpo*.
-* `Beh.startsOn_sound`: `starts_on(sch, sndr)`, which the draft defines as
-  `let_value(continues_on(just(), sch), ...)`, is always in case 1. `sndr` is
-  started with a true environment.
-* `ex2_*`: case 2 as drafted. For `sndr = then(then(schedule(a), f1), f2)`
-  with `f1`, `f2` throwing, `let_error(sndr, [](auto) { return
-  just_stopped(); })` connected to a receiver whose start scheduler is `o`
-  gives `just_stopped()` an environment that says it is started on `o`. It is
-  started on `a`. The `let` sender advertises `o` as its `set_stopped`
-  completion scheduler and completes on `a`.
-* `ex3_*`: case 3 as drafted. With `sndr = continues_on(just(), a)` for a
-  scheduler that can fail, the sender `f` returns is started on an unspecified
-  agent and told it is on `o`, in `o`'s domain.
-  Cases 2 and 3 are reported as cplusplus/sender-receiver#378.
-* `letEnvHide_trueAt`, `Beh.let_hide_sound`: with the outer start scheduler
-  and domain hidden, the environment is true in cases 1 and 2. In case 3 it
-  is true if `get_domain` of an environment that says nothing is ill-formed
-  (`dfl = none`); then `let` is sound for all sound `sndr` and `f`.
-* `ex3_hide_default_unsound`: with the draft's `default_domain` fallback,
-  case 3 still goes wrong after hiding: `just_stopped()` advertises
-  `default_domain` for a completion on an unspecified agent.
+* `letEnv_trueAt`: the environment is true in cases 1 and 2. In case 3 it is
+  true if `get_domain` of an environment that says nothing is ill-formed
+  (`dfl = none`).
+* `Beh.let_sound`: then `let` is sound for all sound `sndr` and `f`.
+* `Beh.let_okAt_of_sched`, `Beh.startsOn_sound`: when `sndr` has a completion
+  scheduler for *set-cpo*, `let` is sound whatever `dfl` is.
+  `starts_on(sch, sndr)`, which the draft defines as
+  `let_value(continues_on(just(), sch), ...)`, always is.
+* `ex2_*`: case 2. For `sndr = then(then(schedule(a), f1), f2)` with `f1`,
+  `f2` throwing, `let_error(sndr, [](auto) { return just_stopped(); })`
+  completes with stopped on `a`, advertises no stopped completion scheduler,
+  and what it advertises is true.
+* `ex3_default_unsound`: case 3 with the draft's `default_domain` fallback
+  of `get_domain`. With `sndr = continues_on(just(), a)` for a scheduler
+  that does not say where its failures are delivered, `just_stopped()`
+  advertises `default_domain` for a completion on an agent whose domain is
+  not known. This is the open question of cplusplus/sender-receiver#378.
 
 ## Not modeled
 
 One sender stands for everything `f` can return; `f` returning senders of
 different types for different result datums is a further join of the same
-kind. `SCHED-ENV(sch)` is given the domain of `sch`, which is what the draft
-means; its wording asks `sch.query(get_domain)`, and nothing else in the
-draft gives a scheduler that query except `parallel_scheduler`.
+kind.
 -/
 
 namespace StdExec
@@ -151,6 +151,16 @@ theorem StartEnv.trueAt_ofSched (p : Places Sch R D) (ct : D → D → Option D)
     cases h
     exact ⟨_, rfl, Dom.Covers.tag_self ct _⟩
 
+/-- `HIDE-SCHED(env)`, as far as this model sees: an environment that says
+nothing about where its operation is started. -/
+def StartEnv.hidden : StartEnv Sch D := ⟨none, none⟩
+
+/-- It is true of any site, if `get_domain` of such an environment is
+ill-formed. -/
+theorem StartEnv.trueAt_hidden (p : Places Sch R D) (ct : D → D → Option D)
+    (x : Site R) : (StartEnv.hidden : StartEnv Sch D).TrueAt p ct none x :=
+  ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩
+
 end Envs
 
 /-! ### Senders, with the start site apart from the environment -/
@@ -195,9 +205,8 @@ def Beh.Sound (p : Places Sch R D) (ct : D → D → Option D) (dfl : Option D)
 `[exec.just]` gives it no attributes of its own, so `[exec.snd.general]`/3-4
 decide them: the scheduler it is started on, which its environment names as
 the start scheduler, and the domain of the agent that starts it, which its
-environment gives as `get_domain(env)`. (The schedule-sender of
-`inline_scheduler` completes the same way; its attributes are
-*`inline-attrs`*, which as drafted name `get_scheduler(env)`.) -/
+environment gives as `get_domain(env)`. The schedule-sender of
+`inline_scheduler` is the same sender to this model. -/
 def Beh.just (p : Places Sch R D) (dfl : Option D) (t' : Tag) :
     Beh Sch R D where
   has _ t := decide (t = t')
@@ -396,30 +405,17 @@ end Join
 
 /-! ### `let_value`, `let_error`, `let_stopped` -/
 
-/-- A choice of `let-env`: from the completion scheduler and the completion
-domain of the predecessor for *set-cpo* (each of which may be ill-formed) and
-the environment of the outer receiver, the environment of the receiver that
-the second sender is connected to. -/
-abbrev LetEnv (Sch D : Type) :=
-  Option Sch → Option (Dom D) → StartEnv Sch D → StartEnv Sch D
-
 section Let
 
 variable {Sch R D : Type}
 
-/-- `[exec.let]`/2 as drafted, joined with the outer receiver's environment
-as `receiver2::get_env` does. -/
-def letEnvDraft : LetEnv Sch D
-  | some s, _, _ => .ofSched s
-  | none, some d, e => ⟨e.start, some d⟩
-  | none, none, e => e
-
-/-- The same, but the outer receiver's start scheduler and domain are hidden
-when the predecessor does not say on which scheduler it completes. -/
-def letEnvHide : LetEnv Sch D
-  | some s, _, _ => .ofSched s
-  | none, some d, _ => ⟨none, some d⟩
-  | none, none, _ => ⟨none, none⟩
+/-- `let-env`: from the completion scheduler and the completion domain of
+the predecessor for *set-cpo*, each of which may be ill-formed, the
+environment of the receiver that the second sender is connected to. The
+outer receiver's start scheduler and domain are not visible in it. -/
+def letEnv : Option Sch → Option (Dom D) → StartEnv Sch D
+  | some s, _ => .ofSched s
+  | none, d => ⟨none, d⟩
 
 /-- The three places a completion of `let-cpo(c, f)` with tag `t` comes from.
 `t₀` is *set-cpo*, `n` is the sender `f` returns, `ne` is the environment it
@@ -442,24 +438,24 @@ def letSrcs (t₀ : Tag) (thr : Bool) (c n : Beh Sch R D)
 
 /-- `let_value(c, f)`, `let_error(c, f)` or `let_stopped(c, f)`, for `t₀` the
 value, error or stopped tag. -/
-def Beh.let_ [DecidableEq D] (ct : D → D → Option D) (le : LetEnv Sch D)
-    (t₀ : Tag) (thr : Bool) (c n : Beh Sch R D) : Beh Sch R D where
+def Beh.let_ [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag)
+    (thr : Bool) (c n : Beh Sch R D) : Beh Sch R D where
   has e t :=
-    joinHas (letSrcs t₀ thr c n e (le (c.sched e t₀) (c.dom e t₀) e) t)
+    joinHas (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
   sites e x₀ t x :=
-    joinSites (letSrcs t₀ thr c n e (le (c.sched e t₀) (c.dom e t₀) e) t) x₀ x
+    joinSites (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
+      x₀ x
   sched e t :=
-    joinSched (letSrcs t₀ thr c n e (le (c.sched e t₀) (c.dom e t₀) e) t)
+    joinSched (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
   dom e t :=
-    joinDom ct (letSrcs t₀ thr c n e (le (c.sched e t₀) (c.dom e t₀) e) t)
+    joinDom ct (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
 
 variable [DecidableEq D] {p : Places Sch R D} {ct : D → D → Option D}
 
 /-- **`let` has a completion signature for a tag exactly when it can complete
 with that tag somewhere.** -/
-theorem Beh.let_hasIff (le : LetEnv Sch D) (t₀ : Tag) (thr : Bool)
-    {c n : Beh Sch R D} (hc : c.HasIff) (hn : n.HasIff) :
-    (Beh.let_ ct le t₀ thr c n).HasIff := by
+theorem Beh.let_hasIff (t₀ : Tag) (thr : Bool) {c n : Beh Sch R D}
+    (hc : c.HasIff) (hn : n.HasIff) : (Beh.let_ ct t₀ thr c n).HasIff := by
   intro e x₀ t
   refine joinHas_iff fun s hs => ?_
   simp only [letSrcs, List.mem_cons, List.not_mem_nil, or_false] at hs
@@ -515,12 +511,12 @@ theorem letSrcs_ok (t₀ : Tag) (thr : Bool) {c n : Beh Sch R D}
 is started, and what the second sender advertises is true wherever the
 predecessor completes with *set-cpo*, in the environment `let` gives it, then
 what `let` advertises is true. -/
-theorem Beh.let_okAt (le : LetEnv Sch D) (t₀ : Tag) (thr : Bool)
-    {c n : Beh Sch R D} {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff)
-    (hn : n.HasIff) (okc : c.OKAt p ct e x₀)
+theorem Beh.let_okAt (t₀ : Tag) (thr : Bool) {c n : Beh Sch R D}
+    {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff) (hn : n.HasIff)
+    (okc : c.OKAt p ct e x₀)
     (okn : ∀ y, c.sites e x₀ t₀ y →
-      n.OKAt p ct (le (c.sched e t₀) (c.dom e t₀) e) y) :
-    (Beh.let_ ct le t₀ thr c n).OKAt p ct e x₀ :=
+      n.OKAt p ct (letEnv (c.sched e t₀) (c.dom e t₀)) y) :
+    (Beh.let_ ct t₀ thr c n).OKAt p ct e x₀ :=
   ⟨fun t _ hk => joinSched_ok (letSrcs_ok t₀ thr hc hn okc okn t) hk,
     fun t _ hk => joinDom_ok (letSrcs_ok t₀ thr hc hn okc okn t) hk⟩
 
@@ -538,71 +534,70 @@ theorem letEnv_trueAt_of_sched (dfl : Option D) {c : Beh Sch R D}
   rw [(okc.1 t₀ s hs).2 y hy]
   exact StartEnv.trueAt_ofSched p ct dfl s
 
-/-- **`let` as drafted is sound when the predecessor has a completion
-scheduler for *set-cpo*.** -/
-theorem Beh.let_draft_okAt_of_sched {dfl : Option D} (t₀ : Tag) (thr : Bool)
+/-- **`let` is sound when the predecessor has a completion scheduler for
+*set-cpo*.** -/
+theorem Beh.let_okAt_of_sched {dfl : Option D} (t₀ : Tag) (thr : Bool)
     {c n : Beh Sch R D} {e : StartEnv Sch D} {x₀ : Site R} {s : Sch}
     (hc : c.Sound p ct dfl) (hn : n.Sound p ct dfl)
     (he : e.TrueAt p ct dfl x₀) (hs : c.sched e t₀ = some s) :
-    (Beh.let_ ct letEnvDraft t₀ thr c n).OKAt p ct e x₀ := by
-  refine Beh.let_okAt _ t₀ thr hc.1 hn.1 (hc.2 e x₀ he) fun y hy => ?_
+    (Beh.let_ ct t₀ thr c n).OKAt p ct e x₀ := by
+  refine Beh.let_okAt t₀ thr hc.1 hn.1 (hc.2 e x₀ he) fun y hy => ?_
   rw [hs]
   exact hn.2 _ y (letEnv_trueAt_of_sched dfl (hc.2 e x₀ he) hs hy)
 
 omit [DecidableEq D] in
-/-- **With the outer start scheduler and domain hidden, the environment is
-true**: always in cases 1 and 2, and in case 3 if `get_domain` of an
-environment that says nothing is ill-formed. -/
-theorem letEnvHide_trueAt {dfl : Option D} {c : Beh Sch R D}
+/-- **The environment is true**: always in cases 1 and 2, and in case 3 if
+`get_domain` of an environment that says nothing is ill-formed. -/
+theorem letEnv_trueAt {dfl : Option D} {c : Beh Sch R D}
     {e : StartEnv Sch D} {x₀ y : Site R} {t₀ : Tag}
     (okc : c.OKAt p ct e x₀) (hy : c.sites e x₀ t₀ y)
     (h : c.sched e t₀ = none → c.dom e t₀ = none → dfl = none) :
-    (letEnvHide (c.sched e t₀) (c.dom e t₀) e).TrueAt p ct dfl y := by
+    (letEnv (c.sched e t₀) (c.dom e t₀)).TrueAt p ct dfl y := by
   cases hs : c.sched e t₀ with
   | some s => exact letEnv_trueAt_of_sched dfl okc hs hy
   | none =>
     cases hd : c.dom e t₀ with
     | some d =>
       refine ⟨fun s h' => (by cases h'), fun d' h' => ?_⟩
-      simp only [letEnvHide, StartEnv.getDomain] at h'
+      simp only [letEnv, StartEnv.getDomain] at h'
       cases h'
       exact (okc.2 t₀ d hd).2 y hy
     | none =>
       refine ⟨fun s h' => (by cases h'), fun d' h' => ?_⟩
-      simp [letEnvHide, StartEnv.getDomain, h hs hd] at h'
+      simp [letEnv, StartEnv.getDomain, h hs hd] at h'
 
-/-- **`let` is sound with the outer start scheduler and domain hidden**, if
-`get_domain` of an environment that says nothing is ill-formed. -/
-theorem Beh.let_hide_sound (t₀ : Tag) (thr : Bool) {c n : Beh Sch R D}
+/-- **`let` is sound**, if `get_domain` of an environment that says nothing
+is ill-formed. -/
+theorem Beh.let_sound (t₀ : Tag) (thr : Bool) {c n : Beh Sch R D}
     (hc : c.Sound p ct none) (hn : n.Sound p ct none) :
-    (Beh.let_ ct letEnvHide t₀ thr c n).Sound p ct none :=
-  ⟨Beh.let_hasIff _ t₀ thr hc.1 hn.1, fun e x₀ he =>
-    Beh.let_okAt _ t₀ thr hc.1 hn.1 (hc.2 e x₀ he) fun y hy =>
-      hn.2 _ y (letEnvHide_trueAt (hc.2 e x₀ he) hy fun _ _ => rfl)⟩
+    (Beh.let_ ct t₀ thr c n).Sound p ct none :=
+  ⟨Beh.let_hasIff t₀ thr hc.1 hn.1, fun e x₀ he =>
+    Beh.let_okAt t₀ thr hc.1 hn.1 (hc.2 e x₀ he) fun y hy =>
+      hn.2 _ y (letEnv_trueAt (hc.2 e x₀ he) hy fun _ _ => rfl)⟩
 
 /-! ### `starts_on` -/
 
 /-- `starts_on(sch, c)`, as `[exec.starts.on]` defines it:
 `let_value(continues_on(just(), sch), [c] { return c; })`. -/
 def Beh.startsOn (p : Places Sch R D) (ct : D → D → Option D)
-    (dfl : Option D) (le : LetEnv Sch D) (thr : Bool) (s : Sch)
-    (c : Beh Sch R D) : Beh Sch R D :=
-  Beh.let_ ct le .value thr (Beh.continuesOn p (Beh.just p dfl .value) s) c
+    (dfl : Option D) (thr : Bool) (s : Sch) (c : Beh Sch R D) :
+    Beh Sch R D :=
+  Beh.let_ ct .value thr (Beh.continuesOn p (Beh.just p dfl .value) s) c
 
-/-- **`starts_on` as drafted is sound.** Its predecessor always has a value
-completion scheduler, so `let-env` is `SCHED-ENV(sch)`, which is true of
-where the child is started. -/
+/-- **`starts_on` is sound.** Its predecessor always has a value completion
+scheduler, so `let-env` is `SCHED-ENV(sch)`, which is true of where the
+child is started. -/
 theorem Beh.startsOn_sound {dfl : Option D} (thr : Bool) (s : Sch)
     {c : Beh Sch R D} (hc : c.Sound p ct dfl) :
-    (Beh.startsOn p ct dfl letEnvDraft thr s c).Sound p ct dfl := by
+    (Beh.startsOn p ct dfl thr s c).Sound p ct dfl := by
   have hp := Beh.continuesOn_sound p ct dfl (Beh.just p dfl .value) s
-  refine ⟨Beh.let_hasIff _ _ thr hp.1 hc.1, fun e x₀ he => ?_⟩
-  exact Beh.let_draft_okAt_of_sched (s := s) .value thr hp hc he
+  refine ⟨Beh.let_hasIff _ thr hp.1 hc.1, fun e x₀ he => ?_⟩
+  exact Beh.let_okAt_of_sched (s := s) .value thr hp hc he
     (by simp [Beh.continuesOn, schedCO, Beh.just])
 
 end Let
 
-/-! ### Example: case 2 as drafted
+/-! ### Example: case 2
 
 Two schedulers, `o` (`false`) and `a` (`true`), on two resources in one
 domain. Scheduling cannot fail. -/
@@ -625,8 +620,8 @@ def ex2Pred : Beh Bool Bool Unit :=
   Beh.then_ ct true (Beh.then_ ct true (Beh.schedule twoPlaces true))
 
 /-- `let_error(ex2Pred, [](auto) { return just_stopped(); })`. -/
-def ex2 (le : LetEnv Bool Unit) : Beh Bool Bool Unit :=
-  Beh.let_ ct le .error false (ex2Pred ct) (Beh.just twoPlaces dfl .stopped)
+def ex2 : Beh Bool Bool Unit :=
+  Beh.let_ ct .error false (ex2Pred ct) (Beh.just twoPlaces dfl .stopped)
 
 /-- The outer receiver's environment: the start scheduler is `o`. -/
 def ex2Env : StartEnv Bool Unit := .ofSched false
@@ -642,46 +637,37 @@ theorem ex2_pred_site :
     (ex2Pred ct).sites ex2Env (.on false) .error (.on true) := by
   simp [ex2Pred, Beh.then_, Beh.schedule, atThen, atSched, twoPlaces]
 
-/-- **As drafted, `just_stopped()` is told it is started on `o`.** It is
-started on `a`, where the predecessor completed, so
-`[exec.get.start.scheduler]`/4 does not hold for it. -/
-theorem ex2_env_false :
-    ¬ (letEnvDraft ((ex2Pred ct).sched ex2Env .error)
-        ((ex2Pred ct).dom ex2Env .error) ex2Env).TrueAt twoPlaces ct dfl
-        (.on true) := by
-  intro h
-  have := h.1 false rfl
-  simp [twoPlaces] at this
-
-/-- **As drafted, the `let` sender advertises `o` as its stopped completion
-scheduler.** -/
-theorem ex2_sched :
-    (ex2 ct dfl letEnvDraft).sched ex2Env .stopped = some false := rfl
-
-/-- **It completes with stopped on `a`.** -/
+/-- `just_stopped()` is started on `a`, where the predecessor completed, and
+the `let` sender completes with stopped there. -/
 theorem ex2_site :
-    (ex2 ct dfl letEnvDraft).sites ex2Env (.on false) .stopped (.on true) :=
+    (ex2 ct dfl).sites ex2Env (.on false) .stopped (.on true) :=
   ⟨_, .tail _ (.head _), .on true, ex2_pred_site ct, rfl, rfl⟩
 
-/-- So what it advertises is false, though the outer environment is true. -/
-theorem ex2_unsound :
-    ¬ (ex2 ct dfl letEnvDraft).OKAt twoPlaces ct ex2Env (.on false) := by
-  intro h
-  have := (h.1 .stopped false (ex2_sched ct dfl)).2 _ (ex2_site ct dfl)
-  simp [twoPlaces] at this
+/-- `just_stopped()` is not told on which scheduler it is started, so the
+`let` sender advertises no stopped completion scheduler. -/
+theorem ex2_sched : (ex2 ct dfl).sched ex2Env .stopped = none := rfl
 
-/-- With the outer start scheduler hidden, it advertises no stopped
-completion scheduler. -/
-theorem ex2_hide_sched :
-    (ex2 ct dfl letEnvHide).sched ex2Env .stopped = none := rfl
+/-- **What it advertises is true.** -/
+theorem ex2_okAt : (ex2 ct dfl).OKAt twoPlaces ct ex2Env (.on false) := by
+  have hp : (ex2Pred ct).Sound twoPlaces ct dfl :=
+    Beh.then_sound true
+      (Beh.then_sound true (Beh.schedule_sound twoPlaces ct dfl true))
+  have hn := Beh.just_sound twoPlaces ct dfl .stopped
+  have he : ex2Env.TrueAt twoPlaces ct dfl (.on false) :=
+    StartEnv.trueAt_ofSched twoPlaces ct dfl false
+  refine Beh.let_okAt .error false hp.1 hn.1 (hp.2 _ _ he) fun y hy => ?_
+  refine hn.2 _ y (letEnv_trueAt (hp.2 _ _ he) hy fun _ h => ?_)
+  have := ex2_pred_dom ct
+  rw [h] at this
+  cases this
 
 end Ex2
 
-/-! ### Example: case 3 as drafted
+/-! ### Example: case 3
 
-`continues_on(just(), a)` with a scheduler that can fail: the error
-completion is on an unspecified agent, and the sender has neither a
-completion scheduler nor a completion domain for it. -/
+`continues_on(just(), a)` with a scheduler that can fail and does not say
+where its failures are delivered: the sender has neither a completion
+scheduler nor a completion domain for its error completion. -/
 
 section Ex3
 
@@ -692,49 +678,35 @@ def ex3Pred : Beh Bool Bool Unit :=
   Beh.continuesOn failingPlaces (Beh.just failingPlaces dfl .value) true
 
 /-- `let_error(ex3Pred, [](auto) { return just_stopped(); })`. -/
-def ex3 (le : LetEnv Bool Unit) : Beh Bool Bool Unit :=
-  Beh.let_ ct le .error false (ex3Pred dfl)
+def ex3 : Beh Bool Bool Unit :=
+  Beh.let_ ct .error false (ex3Pred dfl)
     (Beh.just failingPlaces dfl .stopped)
 
-/-- Its error completion is on an unspecified agent. -/
+/-- Its error completion is on an agent that nothing names. -/
 theorem ex3_pred_site :
     (ex3Pred dfl).sites ex2Env (.on false) .error .unspecified := by
   simp [ex3Pred, Beh.continuesOn, Beh.just, atCO, Has.any, failingPlaces]
 
-/-- **As drafted, the `let` sender advertises `o` as its stopped completion
-scheduler.** -/
-theorem ex3_sched :
-    (ex3 ct dfl letEnvDraft).sched ex2Env .stopped = some false := rfl
-
-/-- **As drafted, it advertises `o`'s domain as its stopped completion
-domain.** -/
-theorem ex3_dom :
-    ((ex3 ct dfl letEnvDraft).dom ex2Env .stopped).isSome = true := rfl
-
-/-- **It completes with stopped on an unspecified agent.** -/
-theorem ex3_site (le : LetEnv Bool Unit) :
-    (ex3 ct dfl le).sites ex2Env (.on false) .stopped .unspecified :=
+/-- The `let` sender completes with stopped there. -/
+theorem ex3_site :
+    (ex3 ct dfl).sites ex2Env (.on false) .stopped .unspecified :=
   ⟨_, .tail _ (.head _), .unspecified, ex3_pred_site dfl, rfl, rfl⟩
 
-/-- So what it advertises is false. -/
-theorem ex3_unsound :
-    ¬ (ex3 ct dfl letEnvDraft).OKAt failingPlaces ct ex2Env (.on false) := by
-  intro h
-  have := (h.1 .stopped false (ex3_sched ct dfl)).2 _ (ex3_site ct dfl _)
-  cases this
-
-/-- **Hiding is not enough when `get_domain` falls back to
-`default_domain`.** `just_stopped()` then advertises `default_domain` for a
-completion on an unspecified agent. -/
-theorem ex3_hide_default_unsound :
-    ¬ (ex3 ct (some ()) letEnvHide).OKAt failingPlaces ct ex2Env
-        (.on false) := by
+/-- **When `get_domain` falls back to `default_domain`, what it advertises
+is false.** `just_stopped()` is given an environment that says nothing, and
+advertises `default_domain` for a completion on an agent whose domain is not
+known. -/
+theorem ex3_default_unsound :
+    ¬ (ex3 ct (some ())).OKAt failingPlaces ct ex2Env (.on false) := by
   intro h
   obtain ⟨d, hd⟩ := Option.isSome_iff_exists.1
-    (show ((ex3 ct (some ()) letEnvHide).dom ex2Env .stopped).isSome = true
-      from rfl)
-  obtain ⟨r, hr, _⟩ := (h.2 .stopped d hd).2 _ (ex3_site ct _ _)
+    (show ((ex3 ct (some ())).dom ex2Env .stopped).isSome = true from rfl)
+  obtain ⟨r, hr, _⟩ := (h.2 .stopped d hd).2 _ (ex3_site ct _)
   cases hr
+
+/-- With `get_domain` of such an environment ill-formed, it advertises no
+stopped completion domain. -/
+theorem ex3_dom : (ex3 ct none).dom ex2Env .stopped = none := rfl
 
 end Ex3
 
