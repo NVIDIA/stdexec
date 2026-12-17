@@ -150,7 +150,7 @@ namespace nv::execution::_strm
 
     // Launches the kernel on the state's stream
     template <class State, class... Args>
-    void _launch(State& state, Args&... args) noexcept
+    auto _launch(State& state, Args&... args) noexcept -> cudaError_t
     {
       auto const shape = state.data_.__shape_;
       if (shape)
@@ -164,16 +164,19 @@ namespace nv::execution::_strm
           <<<grid_blocks, block_threads, 0, stream>>>(shape,
                                                       std::move(state.data_.__fun_),
                                                       args...);
+        return STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
       }
+      return cudaSuccess;
     }
 
     // Launches the kernel on each device, sharing the shape among them
     template <class Data, class Receiver, class... Args>
-    void _launch(multi_gpu_state<Data, Receiver>& state, Args&... args) noexcept
+    auto _launch(multi_gpu_state<Data, Receiver>& state, Args&... args) noexcept -> cudaError_t
     {
-      // TODO Manage errors
-      auto const shape             = state.data_.__shape_;
-      auto&      fun               = state.data_.__fun_;
+      // Preserve the first launch error while joining all the streams.
+      cudaError_t status           = cudaSuccess;
+      auto const  shape            = state.data_.__shape_;
+      auto&       fun              = state.data_.__fun_;
       using shape_t                = decltype(state.data_.__shape_);
       using fun_t                  = decltype(state.data_.__fun_);
       cudaStream_t baseline_stream = state.get_stream();
@@ -197,6 +200,9 @@ namespace nv::execution::_strm
               cudaStreamWaitEvent(stream, state.ready_to_launch_, 0);
               _multi_bulk_kernel<block_threads, shape_t, fun_t, Args&...>
                 <<<grid_size, block_threads, 0, stream>>>(begin, end, fun, args...);
+              cudaError_t launch_status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
+              if (status == cudaSuccess)
+                status = launch_status;
               cudaEventRecord(state.ready_to_complete_[dev], state.streams_[dev]);
             }
           }
@@ -213,6 +219,9 @@ namespace nv::execution::_strm
           {
             _multi_bulk_kernel<block_threads, shape_t, fun_t, Args&...>
               <<<grid_size, block_threads, 0, baseline_stream>>>(begin, end, fun, args...);
+            cudaError_t launch_status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
+            if (status == cudaSuccess)
+              status = launch_status;
           }
         }
 
@@ -224,6 +233,7 @@ namespace nv::execution::_strm
           }
         }
       }
+      return status;
     }
 
     // bulk(sndr, pol, shape, fn): when the child completes with values, fn is called with
@@ -273,8 +283,7 @@ namespace nv::execution::_strm
         }
         else
         {
-          _bulk::_launch(state, args...);
-          cudaError_t status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
+          cudaError_t status = _bulk::_launch(state, args...);
           return STDEXEC::__facade::__choose(
             status == cudaSuccess,
             [&]() noexcept

@@ -177,11 +177,10 @@ namespace nv::execution::_strm
         auto* d_result = static_cast<stored_t*>(storage);
         _strm::_invoke_kernel_with_result<result_t, Fun, Args&&...>
           <<<1, 1, 0, stream>>>(std::move(fun), d_result, args...);
-        state.defer_temp_storage_destruction(d_result);
-
         cudaError_t status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
         if (status == cudaSuccess)
         {
+          state.defer_temp_storage_destruction(d_result);
           status = _wait_for_result<result_t>(stream);
         }
         return STDEXEC::__facade::__choose(

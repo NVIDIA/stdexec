@@ -99,8 +99,10 @@ namespace nv::execution::_strm
           sh_state_.index_    = __mapply<__mfind_i<tuple_t>, variant_t>::value;
           copy_kernel<Tag, variant_t, Args&&...>
             <<<1, 1, 0, stream>>>(sh_state_.data_.get(), args...);
-          sh_state_.stream_provider_.status_ = STDEXEC_LOG_CUDA_API(
-            cudaEventRecord(sh_state_.event_, stream));
+          auto const launch_status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
+          auto const event_status = STDEXEC_LOG_CUDA_API(cudaEventRecord(sh_state_.event_, stream));
+          sh_state_.stream_provider_.status_ = launch_status == cudaSuccess ? event_status
+                                                                            : launch_status;
         }
         else
         {

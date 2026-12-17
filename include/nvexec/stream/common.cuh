@@ -636,7 +636,7 @@ namespace nv::execution
         producer_(task_);
       }
 
-      void complete_launch_error(cudaError_t status) noexcept
+      inline void complete_launch_error(cudaError_t status) noexcept
       {
         // No device thread enqueued the task, so the poller cannot run or free it.
         auto* task    = task_;
@@ -665,6 +665,30 @@ namespace nv::execution
     {
       static_assert(trivially_copyable<Receiver, Tag, Args...>);
       Tag()(::cuda::std::move(rcvr), static_cast<Args&&>(args)...);
+    }
+
+    template <class Receiver, class Tag, class... Args>
+    inline void
+    launch_continuation(cudaStream_t stream, Receiver& rcvr, _kernel_param_t<Args>... args) noexcept
+    {
+      constexpr bool enqueues = __is_instance_of<Receiver, stream_enqueue_receiver>;
+      // A failed launch outside nvexec can leave a stale error even if this kernel runs.
+      if constexpr (enqueues)
+        (void) cudaGetLastError();
+
+      continuation_kernel<Receiver, Tag, Args...>
+        <<<1, 1, 0, stream>>>(static_cast<Receiver&&>(rcvr), Tag(), args...);
+
+      if constexpr (enqueues)
+      {
+        if (cudaError_t status = cudaGetLastError(); status != cudaSuccess)
+          rcvr.complete_launch_error(status);
+      }
+      else
+      {
+        // A device-only receiver cannot be completed on the host.
+        STDEXEC_ASSERT_CUDA_API(cudaGetLastError());
+      }
     }
 
     template <class Receiver, class Variant>
@@ -840,6 +864,7 @@ namespace nv::execution
               else
               {
                 destructor_kernel<<<1, 1, 0, stream>>>(ptr);
+                STDEXEC_ASSERT_CUDA_API(cudaGetLastError());
 
                 // TODO Bury all the memory associated with the stream provider and then
                 //      deallocate the memory
@@ -857,24 +882,6 @@ namespace nv::execution
         return make_stream_env(get_env(rcvr_), get_stream_provider());
       }
 
-      template <class Tag, class... Args>
-      void launch_continuation(_kernel_param_t<Args>... args) noexcept
-      {
-        constexpr bool enqueues = __is_instance_of<OuterReceiver, stream_enqueue_receiver>;
-        // A stale launch error must not cause a second completion of an enqueued task.
-        if constexpr (enqueues)
-          (void) cudaGetLastError();
-
-        continuation_kernel<OuterReceiver, Tag, Args...>
-          <<<1, 1, 0, get_stream()>>>(static_cast<OuterReceiver&&>(rcvr_), Tag(), args...);
-
-        if constexpr (enqueues)
-        {
-          if (cudaError_t status = cudaGetLastError(); status != cudaSuccess)
-            rcvr_.complete_launch_error(status);
-        }
-      }
-
       template <__decays_to<cudaError_t> Error>
       void propagate_completion_signal(set_error_t, Error&& status) noexcept
       {
@@ -884,7 +891,7 @@ namespace nv::execution
         }
         else
         {
-          launch_continuation<set_error_t, cudaError_t>(status);
+          launch_continuation<OuterReceiver, set_error_t, cudaError_t>(get_stream(), rcvr_, status);
         }
       }
 
@@ -897,7 +904,7 @@ namespace nv::execution
         }
         else
         {
-          launch_continuation<Tag, Args&&...>(args...);
+          launch_continuation<OuterReceiver, Tag, Args&&...>(get_stream(), rcvr_, args...);
         }
       }
 
