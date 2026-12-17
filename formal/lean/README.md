@@ -100,6 +100,15 @@ models. Core Lean 4 only, no Mathlib.
   `when_all(schedule(p1), schedule(p2)) | bulk(...)` has the domain and no
   completion scheduler. Assumes the resolutions of
   cplusplus/sender-receiver#365, #378 and #379.
+- `StdExec/Affine.lean` — `affine`, and the scheduler affinity of `task`.
+  With an infallible schedule-sender, `affine(sndr)` completes on its start
+  scheduler. A task that takes its scheduler from a true environment, and
+  awaits through `affine`, never leaves the site it is started on, and what
+  it advertises is true. Two things that rests on: the schedule-sender must
+  be infallible when it cannot be stopped, which *infallible-scheduler* does
+  not test; and a task that constructs its own scheduler gives its body a
+  false environment until the first transfer. Assumes the resolutions of
+  cplusplus/sender-receiver#365 and #378.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
