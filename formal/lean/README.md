@@ -110,6 +110,18 @@ models. Core Lean 4 only, no Mathlib.
   own scheduler gives its body a false environment until the first transfer
   (#386). Assumes the resolutions of
   cplusplus/sender-receiver#365 and #378.
+- `StdExec/Stop.lean` — stop tokens. Whether stop can be requested is part
+  of the environment (`StartEnv.stop`), and every environment an adaptor
+  makes is derived from the one it is given, so the token is forwarded
+  unless the adaptor replaces it, as `unstoppable`, `task` and `when_all`
+  do. States *infallible-scheduler* as drafted and the test proposed in
+  cplusplus/sender-receiver#385. With the test, `affine` and `task` keep
+  their affinity whatever the stop token. The two agree on schedulers
+  specified as `run_loop`'s is, and differ on one that can always stop: the
+  concept accepts it and `affine` then leaves its scheduler. In a task the
+  concept always accepts it, because the promise's environment can always
+  be stopped. Assumes the resolutions of cplusplus/sender-receiver#365,
+  #369 and #378.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the

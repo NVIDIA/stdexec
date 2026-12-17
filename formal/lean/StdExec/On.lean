@@ -314,7 +314,7 @@ theorem exOnIn_started :
 /-- **The nested `on` is ill-formed**: it has no scheduler to return to. -/
 theorem exOnIn_illformed (t : Tag) :
     (exOnNested ct dfl).has
-      (letEnv ((ex2Pred ct).sched ex2Env .error)
+      (letEnv ex2Env ((ex2Pred ct).sched ex2Env .error)
         ((ex2Pred ct).dom ex2Env .error)) t = false :=
   rfl
 

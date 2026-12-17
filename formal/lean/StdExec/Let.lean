@@ -15,7 +15,10 @@ asks whether what that environment says is true.
 
 `StartEnv` is what an environment says about where an operation is started:
 `get_start_scheduler(env)` and the environment's own `get_domain`, each of
-which may be ill-formed. `StartEnv.getDomain` is `get_domain(env)`: the
+which may be ill-formed. It also says whether stop can be requested. An
+adaptor makes the environment of a child from the one it is given
+(`withSched`, `hide`, `letEnv`, `unstoppable`, `stoppable`), so what it does
+not replace is forwarded. `StartEnv.getDomain` is `get_domain(env)`: the
 environment's own answer, else the domain of its start scheduler, else a
 default. The default is a parameter, `dfl`: `some default_domain` is the
 draft's rule, and `none` means that `get_domain(env)` is ill-formed for an
@@ -117,6 +120,9 @@ structure StartEnv (Sch D : Type) where
   start : Option Sch
   /-- `env.query(get_domain)`, if it is well-formed. -/
   dom : Option (Dom D)
+  /-- Stop can be requested: the type of `get_stop_token(env)` does not
+  model `unstoppable_token`. -/
+  stop : Bool
 
 section Envs
 
@@ -140,14 +146,35 @@ def StartEnv.TrueAt (p : Places Sch R D) (ct : D → D → Option D)
     (∀ d, e.getDomain p dfl = some d →
       ∃ r, x = .on r ∧ d.Covers ct (p.domainOf r))
 
-/-- `SCHED-ENV(sch)`: the start scheduler is `sch`, and the domain is
-`sch`'s. It shadows both in an environment it is joined with. -/
-def StartEnv.ofSched (s : Sch) : StartEnv Sch D := ⟨some s, none⟩
+/-- An environment whose start scheduler is `sch`, whose domain is `sch`'s,
+and whose stop token can be stopped unless `st` says otherwise. -/
+def StartEnv.ofSched (s : Sch) (st : Bool := true) : StartEnv Sch D :=
+  ⟨some s, none, st⟩
 
-/-- `SCHED-ENV(sch)` is true of an operation started on `sch`'s resource. -/
+/-- `JOIN-ENV(SCHED-ENV(sch), FWD-ENV(env))`: the start scheduler is `sch`,
+and the domain is `sch`'s. The rest of `env` is forwarded. -/
+def StartEnv.withSched (e : StartEnv Sch D) (s : Sch) : StartEnv Sch D :=
+  ⟨some s, none, e.stop⟩
+
+/-- `HIDE-SCHED(FWD-ENV(env))`: `env` without what it says about where its
+operation is started. The rest is forwarded. -/
+def StartEnv.hide (e : StartEnv Sch D) : StartEnv Sch D :=
+  ⟨none, none, e.stop⟩
+
+/-- `env` with `never_stop_token` as its stop token, as `unstoppable` gives
+its child. -/
+def StartEnv.unstoppable (e : StartEnv Sch D) : StartEnv Sch D :=
+  ⟨e.start, e.dom, false⟩
+
+/-- `env` with a stop token that can be stopped, as an adaptor with its own
+stop source gives its children. -/
+def StartEnv.stoppable (e : StartEnv Sch D) : StartEnv Sch D :=
+  ⟨e.start, e.dom, true⟩
+
+/-- It is true of an operation started on `sch`'s resource. -/
 theorem StartEnv.trueAt_ofSched (p : Places Sch R D) (ct : D → D → Option D)
-    (dfl : Option D) (s : Sch) :
-    (StartEnv.ofSched s : StartEnv Sch D).TrueAt p ct dfl
+    (dfl : Option D) (s : Sch) (st : Bool := true) :
+    (StartEnv.ofSched s st : StartEnv Sch D).TrueAt p ct dfl
       (.on (p.resource s)) := by
   refine ⟨fun s' h => ?_, fun d h => ?_⟩
   · cases h
@@ -156,15 +183,30 @@ theorem StartEnv.trueAt_ofSched (p : Places Sch R D) (ct : D → D → Option D)
     cases h
     exact ⟨_, rfl, Dom.Covers.tag_self ct _⟩
 
-/-- `HIDE-SCHED(env)`, as far as this model sees: an environment that says
-nothing about where its operation is started. -/
-def StartEnv.hidden : StartEnv Sch D := ⟨none, none⟩
+/-- `SCHED-ENV(sch)`, joined with any environment, is true of an operation
+started on `sch`'s resource. -/
+theorem StartEnv.trueAt_withSched (p : Places Sch R D)
+    (ct : D → D → Option D) (dfl : Option D) (e : StartEnv Sch D) (s : Sch) :
+    (e.withSched s).TrueAt p ct dfl (.on (p.resource s)) :=
+  StartEnv.trueAt_ofSched p ct dfl s e.stop
 
-/-- It is true of any site, if `get_domain` of such an environment is
-ill-formed. -/
-theorem StartEnv.trueAt_hidden (p : Places Sch R D) (ct : D → D → Option D)
-    (x : Site R) : (StartEnv.hidden : StartEnv Sch D).TrueAt p ct none x :=
+/-- An environment with its start scheduler and domain hidden is true of any
+site, if `get_domain` of such an environment is ill-formed. -/
+theorem StartEnv.trueAt_hide (p : Places Sch R D) (ct : D → D → Option D)
+    (e : StartEnv Sch D) (x : Site R) : e.hide.TrueAt p ct none x :=
   ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩
+
+/-- Whether an environment is true does not depend on its stop token. -/
+theorem StartEnv.trueAt_unstoppable {p : Places Sch R D}
+    {ct : D → D → Option D} {dfl : Option D} {e : StartEnv Sch D}
+    {x : Site R} (h : e.TrueAt p ct dfl x) : e.unstoppable.TrueAt p ct dfl x :=
+  h
+
+/-- Likewise. -/
+theorem StartEnv.trueAt_stoppable {p : Places Sch R D}
+    {ct : D → D → Option D} {dfl : Option D} {e : StartEnv Sch D}
+    {x : Site R} (h : e.TrueAt p ct dfl x) : e.stoppable.TrueAt p ct dfl x :=
+  h
 
 end Envs
 
@@ -417,10 +459,12 @@ variable {Sch R D : Type}
 /-- `let-env`: from the completion scheduler and the completion domain of
 the predecessor for *set-cpo*, each of which may be ill-formed, the
 environment of the receiver that the second sender is connected to. The
-outer receiver's start scheduler and domain are not visible in it. -/
-def letEnv : Option Sch → Option (Dom D) → StartEnv Sch D
-  | some s, _ => .ofSched s
-  | none, d => ⟨none, d⟩
+outer receiver's start scheduler and domain are not visible in it; the
+rest of its environment, here the stop token, is forwarded. -/
+def letEnv (e : StartEnv Sch D) : Option Sch → Option (Dom D) →
+    StartEnv Sch D
+  | some s, _ => e.withSched s
+  | none, d => ⟨none, d, e.stop⟩
 
 /-- The three places a completion of `let-cpo(c, f)` with tag `t` comes from.
 `t₀` is *set-cpo*, `n` is the sender `f` returns, `ne` is the environment it
@@ -446,14 +490,14 @@ value, error or stopped tag. -/
 def Beh.let_ [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag)
     (thr : Bool) (c n : Beh Sch R D) : Beh Sch R D where
   has e t :=
-    joinHas (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
+    joinHas (letSrcs t₀ thr c n e (letEnv e (c.sched e t₀) (c.dom e t₀)) t)
   sites e x₀ t x :=
-    joinSites (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
+    joinSites (letSrcs t₀ thr c n e (letEnv e (c.sched e t₀) (c.dom e t₀)) t)
       x₀ x
   sched e t :=
-    joinSched (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
+    joinSched (letSrcs t₀ thr c n e (letEnv e (c.sched e t₀) (c.dom e t₀)) t)
   dom e t :=
-    joinDom ct (letSrcs t₀ thr c n e (letEnv (c.sched e t₀) (c.dom e t₀)) t)
+    joinDom ct (letSrcs t₀ thr c n e (letEnv e (c.sched e t₀) (c.dom e t₀)) t)
 
 variable [DecidableEq D] {p : Places Sch R D} {ct : D → D → Option D}
 
@@ -520,7 +564,7 @@ theorem Beh.let_okAt (t₀ : Tag) (thr : Bool) {c n : Beh Sch R D}
     {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff) (hn : n.HasIff)
     (okc : c.OKAt p ct e x₀)
     (okn : ∀ y, c.sites e x₀ t₀ y →
-      n.OKAt p ct (letEnv (c.sched e t₀) (c.dom e t₀)) y) :
+      n.OKAt p ct (letEnv e (c.sched e t₀) (c.dom e t₀)) y) :
     (Beh.let_ ct t₀ thr c n).OKAt p ct e x₀ :=
   ⟨fun t _ hk => joinSched_ok (letSrcs_ok t₀ thr hc hn okc okn t) hk,
     fun t _ hk => joinDom_ok (letSrcs_ok t₀ thr hc hn okc okn t) hk⟩
@@ -535,9 +579,9 @@ theorem letEnv_trueAt_of_sched (dfl : Option D) {c : Beh Sch R D}
     {e : StartEnv Sch D} {x₀ y : Site R} {t₀ : Tag} {s : Sch}
     (okc : c.OKAt p ct e x₀) (hs : c.sched e t₀ = some s)
     (hy : c.sites e x₀ t₀ y) :
-    (StartEnv.ofSched s : StartEnv Sch D).TrueAt p ct dfl y := by
+    (e.withSched s).TrueAt p ct dfl y := by
   rw [(okc.1 t₀ s hs).2 y hy]
-  exact StartEnv.trueAt_ofSched p ct dfl s
+  exact StartEnv.trueAt_withSched p ct dfl e s
 
 /-- **`let` is sound when the predecessor has a completion scheduler for
 *set-cpo*.** -/
@@ -557,7 +601,7 @@ theorem letEnv_trueAt {dfl : Option D} {c : Beh Sch R D}
     {e : StartEnv Sch D} {x₀ y : Site R} {t₀ : Tag}
     (okc : c.OKAt p ct e x₀) (hy : c.sites e x₀ t₀ y)
     (h : c.sched e t₀ = none → c.dom e t₀ = none → dfl = none) :
-    (letEnv (c.sched e t₀) (c.dom e t₀)).TrueAt p ct dfl y := by
+    (letEnv e (c.sched e t₀) (c.dom e t₀)).TrueAt p ct dfl y := by
   cases hs : c.sched e t₀ with
   | some s => exact letEnv_trueAt_of_sched dfl okc hs hy
   | none =>

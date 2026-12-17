@@ -21,9 +21,12 @@ import StdExec.Transfer
 
 `when_all(sndrs...)` starts every child where it is started, with the
 environment of its receiver (apart from the stop token), and waits for all of
-them. It completes its receiver inside the completion of **whichever child
-arrives last** (`[exec.when.all]`/11, `arrive`). What it completes with is
-decided by all the children together (/15, /17):
+them. The stop token the children see is that of `when_all`'s own stop
+source, which can be stopped whatever the outer receiver says: a child `c`
+is `c.stoppable` here (`Stop.lean`). It completes its receiver inside the
+completion of **whichever child arrives last** (`[exec.when.all]`/11,
+`arrive`). What it completes with is decided by all the children together
+(/15, /17):
 
 * a value, if every child completed with a value;
 * an error, if some child completed with an error, or decay-copying some

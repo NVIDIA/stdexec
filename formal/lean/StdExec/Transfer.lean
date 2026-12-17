@@ -27,7 +27,7 @@ is delivered where `ss` evaluated it.
 The schedule operation is started where `c` completes, which can be any of
 several places. It is connected to the exposition-only *receiver-type*,
 whose environment says nothing about where the operation is started
-(`StartEnv.hidden`).
+(`StartEnv.hide`). The rest of the outer environment is forwarded.
 
 ## Baseline
 
@@ -89,15 +89,15 @@ delivered where `ss` completes with a value; and, for an error or stopped,
 given an environment that says nothing about where it is started. -/
 def transferSrcs (c ss : Beh Sch R D) (e : StartEnv Sch D) (t : Tag) :
     List (Src Sch R D) :=
-  [ { live := c.has e t && ss.has .hidden .value
-      sites := fun x₀ x => ∃ y, c.sites e x₀ t y ∧ ss.sites .hidden y .value x
-      sched := ss.sched .hidden .value
-      dom := ss.dom .hidden .value },
-    { live := decide (t ≠ .value) && (c.has e).any && ss.has .hidden t
+  [ { live := c.has e t && ss.has e.hide .value
+      sites := fun x₀ x => ∃ y, c.sites e x₀ t y ∧ ss.sites e.hide y .value x
+      sched := ss.sched e.hide .value
+      dom := ss.dom e.hide .value },
+    { live := decide (t ≠ .value) && (c.has e).any && ss.has e.hide t
       sites := fun x₀ x =>
-        t ≠ .value ∧ ∃ t' y, c.sites e x₀ t' y ∧ ss.sites .hidden y t x
-      sched := ss.sched .hidden t
-      dom := ss.dom .hidden t } ]
+        t ≠ .value ∧ ∃ t' y, c.sites e x₀ t' y ∧ ss.sites e.hide y t x
+      sched := ss.sched e.hide t
+      dom := ss.dom e.hide t } ]
 
 /-- `continues_on(c, sch)`, for `ss` the sender `schedule(sch)`. -/
 def Beh.transfer [DecidableEq D] (ct : D → D → Option D)
@@ -136,7 +136,7 @@ advertises is true wherever `c` completes. -/
 theorem transferSrcs_ok {p : Places Sch R D} {ct : D → D → Option D}
     {c ss : Beh Sch R D} {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff)
     (hs : ss.HasIff)
-    (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct .hidden y) (t : Tag) :
+    (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct e.hide y) (t : Tag) :
     ∀ s, s ∈ transferSrcs c ss e t → s.OK p.resource ct p.domainOf x₀ := by
   intro s hsrc
   simp only [transferSrcs, List.mem_cons, List.not_mem_nil, or_false] at hsrc
@@ -163,7 +163,7 @@ advertises is true wherever `c` completes.** -/
 theorem Beh.transfer_okAt [DecidableEq D] {p : Places Sch R D}
     {ct : D → D → Option D} {c ss : Beh Sch R D} {e : StartEnv Sch D}
     {x₀ : Site R} (hc : c.HasIff) (hs : ss.HasIff)
-    (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct .hidden y) :
+    (oks : ∀ t y, c.sites e x₀ t y → ss.OKAt p ct e.hide y) :
     (Beh.transfer ct c ss).OKAt p ct e x₀ :=
   ⟨fun t _ hk => joinSched_ok (transferSrcs_ok hc hs oks t) hk,
     fun t _ hk => joinDom_ok (transferSrcs_ok hc hs oks t) hk⟩
@@ -335,7 +335,7 @@ theorem exInline_okAt (x₀ : Site Bool) :
   Beh.transfer_okAt (Beh.schedule_sound twoPlaces ct none true).1
     (Beh.just_sound twoPlaces ct none .value).1 fun _ y _ =>
       (Beh.just_sound twoPlaces ct none .value).2 _ y
-        (StartEnv.trueAt_hidden twoPlaces ct y)
+        (StartEnv.trueAt_hide twoPlaces ct _ y)
 
 end ExInline
 

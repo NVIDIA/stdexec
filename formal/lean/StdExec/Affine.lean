@@ -25,12 +25,14 @@ true of where it is started.
   requirements of `affine` (`[exec.snd.expos]`). `just` is the example: it
   is its own result.
 * `continues_on(sndr, UNSTOPPABLE-SCHEDULER(get_start_scheduler(env)))`.
-  `Beh.affine` is this sender, for `us s` the sender
-  `unstoppable(schedule(s))`. Without a start scheduler it is ill-formed.
+  `Beh.affine` is this sender, for `ss s` the sender `schedule(s)`, which
+  it connects through `unstoppable` (`Beh.unstoppable`). Without a start
+  scheduler it is ill-formed.
 
 `Infallible` says a schedule-sender completes only with a value, on its
-scheduler's resource. `[exec.affine]`/7 asks for it through
-*infallible-scheduler*.
+scheduler's resource. `affine` needs it of `unstoppable(schedule(s))`.
+`[exec.affine]`/7 asks for it through *infallible-scheduler*, which
+`Stop.lean` states and compares with this.
 
 ## `task`
 
@@ -43,7 +45,8 @@ when `start_scheduler_type` cannot be made from the environment's.
 `Reach` is the set of sites the body can be running on: the site the task is
 started on, and every site an awaited sender completes on. Each awaited
 sender is given the promise's environment, which names `SCHED` as the start
-scheduler (`[task.promise]`/12). The task completes its receiver from the
+scheduler and has a stop token that can be stopped (`[task.promise]`/12,
+`[task.state]`/7). The task completes its receiver from the
 body, so it completes on a site in `Reach`.
 
 ## Results
@@ -83,8 +86,8 @@ body, so it completes on a site in `Reach`.
 
 ## Not modeled
 
-Stop tokens, so *infallible-scheduler* is not stated; a task whose
-`start_scheduler_type` is `inline_scheduler`, which awaits without `affine`;
+A task whose `start_scheduler_type` is `inline_scheduler`, which awaits
+without `affine`;
 allocators; the dispatch of `affine`.
 -/
 
@@ -103,35 +106,47 @@ def Infallible (p : Places Sch R D) (ss : Beh Sch R D) (s : Sch) : Prop :=
 def Beh.AffineAt (c : Beh Sch R D) (e : StartEnv Sch D) (y : Site R) : Prop :=
   ∀ t x, c.sites e y t x → x = y
 
+/-- `unstoppable(c)`: `c`, connected to a receiver whose environment is the
+outer one with `never_stop_token`. -/
+def Beh.unstoppable (c : Beh Sch R D) : Beh Sch R D where
+  has e := c.has e.unstoppable
+  sites e := c.sites e.unstoppable
+  sched e := c.sched e.unstoppable
+  dom e := c.dom e.unstoppable
+
+theorem Beh.unstoppable_hasIff {c : Beh Sch R D} (hc : c.HasIff) :
+    c.unstoppable.HasIff :=
+  fun e x₀ t => hc e.unstoppable x₀ t
+
 /-- `affine(c)`, lowered to
-`continues_on(c, UNSTOPPABLE-SCHEDULER(get_start_scheduler(env)))`. `us s`
-is `unstoppable(schedule(s))`. -/
+`continues_on(c, UNSTOPPABLE-SCHEDULER(get_start_scheduler(env)))`. `ss s`
+is `schedule(s)`. -/
 def Beh.affine [DecidableEq D] (ct : D → D → Option D) (c : Beh Sch R D)
-    (us : Sch → Beh Sch R D) : Beh Sch R D where
+    (ss : Sch → Beh Sch R D) : Beh Sch R D where
   has e :=
     match e.start with
-    | some s => (Beh.transfer ct c (us s)).has e
+    | some s => (Beh.transfer ct c (ss s).unstoppable).has e
     | none => fun _ => false
   sites e :=
     match e.start with
-    | some s => (Beh.transfer ct c (us s)).sites e
+    | some s => (Beh.transfer ct c (ss s).unstoppable).sites e
     | none => fun _ _ _ => False
   sched e :=
     match e.start with
-    | some s => (Beh.transfer ct c (us s)).sched e
+    | some s => (Beh.transfer ct c (ss s).unstoppable).sched e
     | none => fun _ => none
   dom e :=
     match e.start with
-    | some s => (Beh.transfer ct c (us s)).dom e
+    | some s => (Beh.transfer ct c (ss s).unstoppable).dom e
     | none => fun _ => none
 
 /-- **`affine(c)` completes on the resource of the start scheduler its
 environment names.** -/
 theorem Beh.affine_home [DecidableEq D] {p : Places Sch R D}
-    {ct : D → D → Option D} {c : Beh Sch R D} {us : Sch → Beh Sch R D}
+    {ct : D → D → Option D} {c : Beh Sch R D} {ss : Sch → Beh Sch R D}
     {e : StartEnv Sch D} {s : Sch} (he : e.start = some s)
-    (hinf : Infallible p (us s) s) {x₀ x : Site R} {t : Tag}
-    (h : (Beh.affine ct c us).sites e x₀ t x) : x = .on (p.resource s) := by
+    (hinf : Infallible p (ss s).unstoppable s) {x₀ x : Site R} {t : Tag}
+    (h : (Beh.affine ct c ss).sites e x₀ t x) : x = .on (p.resource s) := by
   simp only [Beh.affine, he, Beh.transfer, joinSites, transferSrcs,
     List.mem_cons, List.not_mem_nil, or_false] at h
   obtain ⟨src, rfl | rfl, h⟩ := h
@@ -142,10 +157,10 @@ theorem Beh.affine_home [DecidableEq D] {p : Places Sch R D}
 
 /-- Started on that resource, it completes where it is started. -/
 theorem Beh.affine_affineAt [DecidableEq D] {p : Places Sch R D}
-    {ct : D → D → Option D} {c : Beh Sch R D} {us : Sch → Beh Sch R D}
+    {ct : D → D → Option D} {c : Beh Sch R D} {ss : Sch → Beh Sch R D}
     {e : StartEnv Sch D} {s : Sch} (he : e.start = some s)
-    (hinf : Infallible p (us s) s) :
-    (Beh.affine ct c us).AffineAt e (.on (p.resource s)) :=
+    (hinf : Infallible p (ss s).unstoppable s) :
+    (Beh.affine ct c ss).AffineAt e (.on (p.resource s)) :=
   fun _ _ h => Beh.affine_home he hinf h
 
 /-- `just` completes where it is started, whatever its environment. -/
@@ -156,18 +171,20 @@ theorem Beh.just_affineAt (p : Places Sch R D) (dfl : Option D) (t' : Tag)
 /-- **What `affine(c)` advertises is true**, if what the schedule-sender
 advertises is true wherever `c` completes. -/
 theorem Beh.affine_okAt [DecidableEq D] {p : Places Sch R D}
-    {ct : D → D → Option D} {c : Beh Sch R D} {us : Sch → Beh Sch R D}
+    {ct : D → D → Option D} {c : Beh Sch R D} {ss : Sch → Beh Sch R D}
     {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff)
-    (hs : ∀ s, (us s).HasIff)
-    (oks : ∀ s t y, c.sites e x₀ t y → (us s).OKAt p ct .hidden y) :
-    (Beh.affine ct c us).OKAt p ct e x₀ := by
+    (hs : ∀ s, (ss s).HasIff)
+    (oks : ∀ s t y, c.sites e x₀ t y →
+      (ss s).OKAt p ct e.hide.unstoppable y) :
+    (Beh.affine ct c ss).OKAt p ct e x₀ := by
   cases he : e.start with
   | none =>
     refine ⟨fun t s hk => ?_, fun t d hk => ?_⟩
     · simp [Beh.affine, he] at hk
     · simp [Beh.affine, he] at hk
   | some s =>
-    have h := Beh.transfer_okAt (x₀ := x₀) hc (hs s) (oks s)
+    have h := Beh.transfer_okAt (x₀ := x₀) hc
+      (Beh.unstoppable_hasIff (hs s)) (oks s)
     simp only [Beh.OKAt, Beh.affine, he]
     exact h
 
@@ -279,9 +296,9 @@ variable (ct : Unit → Unit → Option Unit) (dfl : Option Unit)
 
 /-- The schedule-senders of `twoPlaces` complete only with a value. -/
 theorem twoPlaces_infallible (s : Bool) :
-    Infallible twoPlaces (Beh.schedule twoPlaces s) s := by
+    Infallible twoPlaces (Beh.schedule twoPlaces s).unstoppable s := by
   intro e y t x h
-  simp only [Beh.schedule, atSched, twoPlaces] at h
+  simp only [Beh.unstoppable, Beh.schedule, atSched, twoPlaces] at h
   rcases h with h | ⟨_, h, _⟩ | ⟨_, h, _⟩
   · exact h
   · cases h
@@ -321,7 +338,8 @@ away from the start scheduler.** -/
 theorem exStop_away :
     (exStop ct dfl).sites (.ofSched false) (.on false) .stopped
       .unspecified := by
-  simp only [exStop, Beh.affine, StartEnv.ofSched, Beh.transfer, joinSites,
+  simp only [exStop, Beh.affine, Beh.unstoppable, StartEnv.ofSched,
+    Beh.transfer, joinSites,
     transferSrcs, List.mem_cons, List.not_mem_nil, or_false]
   exact ⟨_, .inr rfl, by decide, .value, .on false, ⟨rfl, rfl⟩, rfl, rfl⟩
 
