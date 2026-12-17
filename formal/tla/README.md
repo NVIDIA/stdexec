@@ -20,9 +20,9 @@ The TLA+ extension for VS Code runs the same checks from the editor.
 When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
-`WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla`, `RunLoop.tla`, `Task.tla` and
-`Associate.tla` are
-written in PlusCal. After changing an algorithm, regenerate the TLA+ between the
+`WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla`, `RunLoop.tla`,
+`Task.tla`, `Associate.tla` and `ParallelScheduler.tla` are written in
+PlusCal. After changing an algorithm, regenerate the TLA+ between the
 `BEGIN TRANSLATION` and `END TRANSLATION` lines:
 
 ```sh
@@ -529,3 +529,78 @@ Not modeled: the allocator of `spawn`, `wrap`, an exception from
 resources without having been started. `spawn` connects the sender before
 it calls `try_associate`, so an operation state can exist with no
 association; the model takes that to be harmless.
+
+## `ParallelScheduler.tla`: the `bulk` replacement and its backend
+
+*`parallel-scheduler-domain`* replaces `bulk_chunked` with a sender that,
+once its child has completed with values, calls
+`b.schedule_bulk_chunked(n, r, s)` (`[exec.par.scheduler]`/11). `r` is a
+proxy for the receiver and `s` is storage the backend may use. The backend
+calls `r.execute(b, e)` on its own threads, and then exactly one of
+`r.set_value()`, `r.set_error(e)` and `r.set_stopped()`.
+
+The model has one such operation and a backend that does anything
+`[exec.parschedrepl.psb]` allows: a chunk is executed at most once,
+`set_value` is called only after every chunk was executed, `set_error` and
+`set_stopped` may be called at any time, and every call to `execute`
+happens before the completion call. The threads are the backend's workers.
+
+The operation state holds the child's values, the proxy and the storage,
+and the receiver destroys it when it is completed. The *Preconditions* of
+`schedule_bulk_chunked` allow that: the proxy, the storage and the backend
+need only last until the completion call begins. The backend keeps its
+record of the chunks in the storage.
+
+### Properties
+
+- `NoUseAfterDestroy`: nothing is used after it is destroyed.
+- `AtMostOnce`, `Finishes`: the receiver is completed exactly once.
+- `ExecutedAtMostOnce`: `f` is called at most once for each chunk.
+- `ValueMeansAll`: a value completion means `f` was called for every chunk
+  and did not throw.
+- `NoTerminate`: no exception leaves a `noexcept` function.
+
+### Results
+
+Two workers and two chunks. Results are from TLC version 2026.12.16.
+
+| Configuration | Result | Distinct states |
+|---|---|---|
+| `ParallelScheduler.cfg` | no error | 491 |
+| `ParallelSchedulerThrows.cfg` | `NoTerminate` violated | stops at first error |
+| `ParallelSchedulerCapture.cfg` | no error | 1,773 |
+| `ParallelSchedulerUnordered.cfg` | `NoUseAfterDestroy` violated | stops at first error |
+| `ParallelSchedulerDropLastRef.cfg` | `NoUseAfterDestroy` violated | stops at first error |
+
+The two configurations without an error were also run with three workers
+and three chunks (9,763 and 84,325 distinct states).
+
+What they show:
+
+- **The contract is enough when `f` does not throw.** With a backend that
+  keeps to `[exec.parschedrepl.psb]`, `f` runs only while the operation
+  state exists, the receiver is completed once, and a value completion
+  means every chunk ran.
+- **An exception from `f` leaves a `noexcept` function.** `execute` is
+  `noexcept`, and `[exec.par.scheduler]`/11 gives it the effects of
+  `f(i, j, args...)`. `[exec.bulk]`/9 says an exception from `f` is
+  reported with `set_error`.
+- **Catching it in the proxy works** (`Capture`), as stdexec does:
+  `execute` keeps the first exception, with an atomic flag to decide which
+  is first, and `set_value` on the proxy completes the receiver with
+  `set_error`. The plain write and read of the exception do not race,
+  because every `execute` happens before the completion call.
+- **That ordering is necessary** (`Unordered`). Without it the backend
+  touches the storage after the receiver has destroyed it.
+- **A backend can be destroyed inside its own completion call**
+  (`DropLastRef`). The backend need only last until the completion call
+  begins. If the receiver drops the last `shared_ptr` to it there, its
+  destructor runs on the worker that made the call, and that worker then
+  returns into a destroyed object. A backend that the replacement function
+  also keeps alive is not affected.
+
+Not modeled: `schedule` and `schedule_bulk_unchunked`, which have the same
+shape; chunks of more than one index; `try_query` and the stop token; how a
+real backend would wait for its workers; `task_scheduler`'s
+*`backend-for`*, which implements the same interface on top of another
+scheduler.
