@@ -7,7 +7,7 @@ import StdExec.Let
 
 `Transform.lean` proves that dispatching on a domain that *covers* the domain
 the work is in is as good as dispatching on that domain
-(`transformed_of_covers`). `Where.lean` and `Let.lean` prove that the
+(`transformed_of_covers`). `Let.lean` and the modules after it prove that the
 completion domain a sender advertises covers the domains of the resources it
 completes on, and that a true environment's domain covers the domain of the
 resource the operation is started on. This module joins them, and asks

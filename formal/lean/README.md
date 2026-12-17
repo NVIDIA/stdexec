@@ -43,11 +43,12 @@ models. Core Lean 4 only, no Mathlib.
   on a domain that covers the actual one is sound; the start pass is final,
   so `transform_sender` is not idempotent; termination as a stated
   requirement, with a sufficient condition.
-- `StdExec/Where.lean` — where the completions of `just`, `schedule`, `then`,
-  `continues_on`, `starts_on` and `on` happen, and what each advertises as
-  its completion scheduler and completion domain; what is advertised is true
-  of what happens; a completion on "an unspecified execution agent" has no
-  completion domain that could be right (cplusplus/sender-receiver#377).
+- `StdExec/Where.lean` — the vocabulary for where completions happen (sites,
+  places) and the tables of `schedule`, `then`, `continues_on` and
+  `starts_on`: their completion signatures, the sites of their completions,
+  and the completion schedulers and domains they advertise, with the proof
+  that what is advertised is true of what happens. The senders themselves
+  are in `Let.lean` and later.
 - `StdExec/Let.lean` — `let_value`, `let_error` and `let_stopped`: the
   environment (`let-env`) given to the sender the function returns, and
   whether it is true of where that sender is started. It is whenever the
@@ -132,6 +133,16 @@ models. Core Lean 4 only, no Mathlib.
   that covers its start scheduler's without being it, is true and not
   coherent, and `just()` connected there reports a scheduler and a
   different domain.
+- `StdExec/Lookup.lean` — the modeled senders and environments, run through
+  the query lookups of `SchedQueries.lean`. The queries return the senders'
+  tables, and `get_domain(env)` is the model's. A sender has to answer
+  `get_completion_domain<Tag>` only for the tags it has no completion
+  scheduler for, and `schedule(sch)` has to answer one query. The two
+  *Mandates* proposed in cplusplus/sender-receiver#387 are exactly
+  coherence, so every sender of the model passes them. The queries meet
+  `CompletionLaws`. A scheduler that relies on the `default_domain` default
+  disagrees with a schedule-sender that names it and does not answer the
+  domain query itself.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -150,8 +161,8 @@ models. Core Lean 4 only, no Mathlib.
    what they advertise (done for six senders, the `let` family and
    `when_all`); dispatch end to end (done for `then`, `upon_error`,
    `upon_stopped`, `continues_on`, `let`, `starts_on`, `on`, `when_all` and
-   `bulk`);
-   the link from `Where.lean` to the queries of `SchedQueries.lean`.
+   `bulk`); the senders run through the queries of `SchedQueries.lean`
+   (done).
 
 ## Status
 

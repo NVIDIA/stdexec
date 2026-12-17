@@ -32,15 +32,20 @@ started on. Its first half is the requirement of
 
 ## Senders
 
-`Where.lean` identifies the scheduler an operation is started on with the
-start scheduler of its environment. Here they are separate, because the
-question is whether they agree. A `Beh` gives, for an environment and a start
-site, a sender's completion signatures, where it completes, and the
-completion schedulers and domains it advertises. `Beh.Sound` says that what
-it advertises is true whenever it is started with a true environment.
+The site an operation is started on is kept apart from the start scheduler
+of its environment, because the question is whether they agree. A `Beh`
+gives, for an environment and a start site, a sender's completion
+signatures, where it completes, and the completion schedulers and domains
+it advertises. `Beh.Sound` says that what it advertises is true whenever it
+is started with a true environment.
 
-`just`, `schedule`, `then` and `continues_on` are rebuilt on `Beh` from the
-tables of `Where.lean`. `Beh.let_` is the `let` family.
+`just`, `schedule`, `then` and `continues_on` are built from the tables of
+`Where.lean`. `Beh.let_` is the `let` family.
+
+A completion on "an unspecified execution agent" has no completion
+scheduler, and no completion domain could be right for it
+(`Beh.sched_none_of_unspecified`, `Beh.dom_none_of_unspecified`,
+`Beh.no_sound_domain`).
 
 ## `let`
 
@@ -331,6 +336,52 @@ theorem Beh.continuesOn_sound (p : Places Sch R D) (ct : D → D → Option D)
     (Beh.continuesOn p c s).Sound p ct dfl :=
   ⟨fun _ _ t => hasCO_iff _ _ _ _ t,
     fun e x₀ _ => Beh.continuesOn_okAt p ct c s e x₀⟩
+
+/-! ### Completions on an unspecified agent -/
+
+/-- A tag with a completion on an unspecified agent has no completion
+scheduler, if what the sender advertises is true. -/
+theorem Beh.sched_none_of_unspecified {p : Places Sch R D}
+    {ct : D → D → Option D} {b : Beh Sch R D} {e : StartEnv Sch D}
+    {x₀ : Site R} {t : Tag} (ok : b.OKAt p ct e x₀)
+    (h : b.sites e x₀ t .unspecified) : b.sched e t = none := by
+  cases hs : b.sched e t with
+  | none => rfl
+  | some s => cases (ok.1 t s hs).2 _ h
+
+/-- Nor a completion domain. -/
+theorem Beh.dom_none_of_unspecified {p : Places Sch R D}
+    {ct : D → D → Option D} {b : Beh Sch R D} {e : StartEnv Sch D}
+    {x₀ : Site R} {t : Tag} (ok : b.OKAt p ct e x₀)
+    (h : b.sites e x₀ t .unspecified) : b.dom e t = none := by
+  cases hd : b.dom e t with
+  | none => rfl
+  | some d =>
+    obtain ⟨r, hr, _⟩ := (ok.2 t d hd).2 _ h
+    cases hr
+
+/-- **No completion domain is right for a tag with a completion on an
+unspecified agent**: the pack of domain tags of `[exec.snd.general]`/3
+cannot be formed for such an agent. -/
+theorem Beh.no_sound_domain (p : Places Sch R D) (ct : D → D → Option D)
+    {b : Beh Sch R D} {e : StartEnv Sch D} {x₀ : Site R} {t : Tag}
+    (h : b.sites e x₀ t .unspecified) :
+    ¬ ∃ d : Dom D, ∀ x, b.sites e x₀ t x →
+        ∃ r, x = Site.on r ∧ d.Covers ct (p.domainOf r) := by
+  rintro ⟨d, hd⟩
+  obtain ⟨r, hr, _⟩ := hd _ h
+  cases hr
+
+/-- **A default that made a scheduler its own error completion scheduler
+would not be true of its schedule-sender**, when that sender does not say
+where its failures are delivered. The draft has such a default; the model
+takes it for the value tag only (cplusplus/sender-receiver#366). -/
+theorem Beh.schedule_default_unsound (p : Places Sch R D) {s : Sch}
+    (e : StartEnv Sch D) (x₀ : Site R) (hf : p.fails s = true) :
+    ¬ ∀ x, (Beh.schedule p s).sites e x₀ .error x →
+        x = Site.on (p.resource s) := by
+  intro h
+  cases h .unspecified (Or.inr (Or.inl ⟨rfl, hf, rfl⟩))
 
 end Beh
 

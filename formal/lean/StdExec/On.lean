@@ -194,6 +194,19 @@ theorem Beh.on1_returns {e : StartEnv Sch D} {x₀ x : Site R} {t : Tag}
   rw [he.1 o ho]
   exact hx
 
+/-- **If the start scheduler can neither fail nor stop, it is the completion
+scheduler of `on(sch, c)` for every tag `on(sch, c)` can complete with**,
+whatever `sch` can do. A failure to reach `sch` is itself delivered on the
+start scheduler. -/
+theorem Beh.on1_sched {e : StartEnv Sch D} {o : Sch} {t : Tag}
+    (ho : e.start = some o) (hf : p.fails o = false)
+    (hs : p.stops o = false)
+    (h : (Beh.on1 p ct dfl thr s c).has e t = true) :
+    (Beh.on1 p ct dfl thr s c).sched e t = some o := by
+  simp only [Beh.on1, Beh.withSched, Beh.pick, ho, Beh.continuesOn] at h ⊢
+  generalize (Beh.startsOn p ct dfl thr s c).has e = g at h ⊢
+  cases t <;> simp_all [hasCO, schedCO]
+
 end On1
 
 /-! ### `on(sndr, sch, closure)` -/
