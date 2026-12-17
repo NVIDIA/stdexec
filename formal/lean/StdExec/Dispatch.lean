@@ -67,6 +67,13 @@ domain of every resource that work is done on. `dispatchSpec` makes a
   answering with `a`'s domain is right.
   The three wrong or missing keys are reported as
   cplusplus/sender-receiver#380; #355 reports the same for `on`.
+* `Algo.upon_keyOK`: for `upon_error(c, f)` and `upon_stopped(c, f)` the key
+  is never wrong. As drafted it is the common domain of where `c`'s values
+  are passed through and where `f` is called. `exUpon_missed`: when those
+  are unrelated domains the key is indeterminate, so a customization in the
+  domain where `f` is called is not selected. `Algo.upon_key_own`,
+  `exUpon_selected`: answering with `c`'s completion domain for *set-cpo*,
+  it is. Also in cplusplus/sender-receiver#380.
 * `scheduleVia_not_okAt`, `ex379_selected`, `ex379_missed`: a scheduler on a
   resource in domain `g` whose completion domain is `default_domain`. Its
   schedule-sender advertises a domain it does not complete in, and a
@@ -198,6 +205,135 @@ theorem Algo.startsOn_keyOK_own [DecidableEq D] (p : Places Sch R D)
   simp only [Algo.completionDomain, Algo.startsOn, ite_true] at hd
   cases hd
   exact ⟨_, hx, Dom.Covers.tag_self ct _⟩
+
+/-! ### `upon_error`, `upon_stopped` -/
+
+/-- The three places a completion of *then-cpo*`(c, f)` with tag `t` comes
+from: `c`'s other completions, passed through; the result of `f`, sent as a
+value where `c` completes with *set-cpo* (`t₀`); and what `f` throws, if it
+can (`thr`), sent as an error from the same place. -/
+def uponSrcs (t₀ : Tag) (thr : Bool) (c : Beh Sch R D) (e : StartEnv Sch D)
+    (t : Tag) : List (Src Sch R D) :=
+  [ { live := decide (t ≠ t₀) && c.has e t
+      sites := fun x₀ x => t ≠ t₀ ∧ c.sites e x₀ t x
+      sched := c.sched e t
+      dom := c.dom e t },
+    { live := decide (t = .value) && c.has e t₀
+      sites := fun x₀ x => t = .value ∧ c.sites e x₀ t₀ x
+      sched := c.sched e t₀
+      dom := c.dom e t₀ },
+    { live := decide (t = .error) && thr && c.has e t₀
+      sites := fun x₀ x => t = .error ∧ thr = true ∧ c.sites e x₀ t₀ x
+      sched := c.sched e t₀
+      dom := c.dom e t₀ } ]
+
+/-- `then(c, f)`, `upon_error(c, f)` or `upon_stopped(c, f)`, for `t₀` the
+value, error or stopped tag. -/
+def Beh.upon [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag) (thr : Bool)
+    (c : Beh Sch R D) : Beh Sch R D where
+  has e t := joinHas (uponSrcs t₀ thr c e t)
+  sites e x₀ t x := joinSites (uponSrcs t₀ thr c e t) x₀ x
+  sched e t := joinSched (uponSrcs t₀ thr c e t)
+  dom e t := joinDom ct (uponSrcs t₀ thr c e t)
+
+/-- It has a completion signature for a tag exactly when it can complete with
+that tag somewhere. -/
+theorem Beh.upon_hasIff [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag)
+    (thr : Bool) {c : Beh Sch R D} (hc : c.HasIff) :
+    (Beh.upon ct t₀ thr c).HasIff := by
+  intro e x₀ t
+  refine joinHas_iff fun s hs => ?_
+  simp only [uponSrcs, List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with rfl | rfl | rfl
+  · simp only [Bool.and_eq_true, decide_eq_true_eq, hc e x₀ t]
+    exact ⟨fun ⟨h, x, hx⟩ => ⟨x, h, hx⟩, fun ⟨x, h, hx⟩ => ⟨h, x, hx⟩⟩
+  · simp only [Bool.and_eq_true, decide_eq_true_eq, hc e x₀ t₀]
+    exact ⟨fun ⟨h, x, hx⟩ => ⟨x, h, hx⟩, fun ⟨x, h, hx⟩ => ⟨h, x, hx⟩⟩
+  · simp only [Bool.and_eq_true, decide_eq_true_eq, hc e x₀ t₀]
+    exact ⟨fun ⟨⟨h, ht⟩, x, hx⟩ => ⟨x, h, ht, hx⟩,
+      fun ⟨x, h, ht, hx⟩ => ⟨⟨h, ht⟩, x, hx⟩⟩
+
+/-- What is known about each of the three sources is true, if it is true of
+the child. -/
+theorem uponSrcs_ok {p : Places Sch R D} {ct : D → D → Option D} (t₀ : Tag)
+    (thr : Bool) {c : Beh Sch R D} {e : StartEnv Sch D} {x₀ : Site R}
+    (hc : c.HasIff) (okc : c.OKAt p ct e x₀) (t : Tag) :
+    ∀ s, s ∈ uponSrcs t₀ thr c e t → s.OK p.resource ct p.domainOf x₀ := by
+  intro s hs
+  simp only [uponSrcs, List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with rfl | rfl | rfl
+  · refine ⟨?_, ?_, ?_⟩
+    · rintro x ⟨hne, hx⟩
+      simp [hne, (hc e x₀ t).2 ⟨x, hx⟩]
+    · rintro sc h x ⟨_, hx⟩
+      exact (okc.1 t sc h).2 x hx
+    · rintro d h x ⟨_, hx⟩
+      exact (okc.2 t d h).2 x hx
+  · refine ⟨?_, ?_, ?_⟩
+    · rintro x ⟨ht, hx⟩
+      simp [ht, (hc e x₀ t₀).2 ⟨x, hx⟩]
+    · rintro sc h x ⟨_, hx⟩
+      exact (okc.1 t₀ sc h).2 x hx
+    · rintro d h x ⟨_, hx⟩
+      exact (okc.2 t₀ d h).2 x hx
+  · refine ⟨?_, ?_, ?_⟩
+    · rintro x ⟨ht, hthr, hx⟩
+      simp [ht, hthr, (hc e x₀ t₀).2 ⟨x, hx⟩]
+    · rintro sc h x ⟨_, _, hx⟩
+      exact (okc.1 t₀ sc h).2 x hx
+    · rintro d h x ⟨_, _, hx⟩
+      exact (okc.2 t₀ d h).2 x hx
+
+/-- What it advertises is true, if what its child advertises is. -/
+theorem Beh.upon_okAt [DecidableEq D] {p : Places Sch R D}
+    {ct : D → D → Option D} (t₀ : Tag) (thr : Bool) {c : Beh Sch R D}
+    {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff)
+    (okc : c.OKAt p ct e x₀) : (Beh.upon ct t₀ thr c).OKAt p ct e x₀ :=
+  ⟨fun t _ hk => joinSched_ok (uponSrcs_ok t₀ thr hc okc t) hk,
+    fun t _ hk => joinDom_ok (uponSrcs_ok t₀ thr hc okc t) hk⟩
+
+/-- *then-cpo*`(c, f)`: `f` is called where `c` completes with *set-cpo*.
+`own` says the sender answers `get_completion_domain<void>` with `c`'s
+completion domain for *set-cpo*; the draft's does not. -/
+def Algo.upon [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag)
+    (thr : Bool) (own : Bool) (c : Beh Sch R D) : Algo Sch R D where
+  beh := Beh.upon ct t₀ thr c
+  work e x₀ x := c.sites e x₀ t₀ x
+  key e := if own then c.dom e t₀ else none
+
+/-- **The key is never wrong.** As drafted, the set-value pass dispatches on
+the common domain of where `c`'s values are passed through and where `f` is
+called, which covers where `f` is called. -/
+theorem Algo.upon_keyOK [DecidableEq D] {p : Places Sch R D}
+    {ct : D → D → Option D} (t₀ : Tag) (thr : Bool) (own : Bool)
+    {c : Beh Sch R D} {e : StartEnv Sch D} {x₀ : Site R} (hc : c.HasIff)
+    (okc : c.OKAt p ct e x₀) :
+    (Algo.upon ct t₀ thr own c).KeyOK p ct e x₀ := by
+  intro d hd x hx
+  have hmem : joinSites (uponSrcs t₀ thr c e .value) x₀ x :=
+    ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, rfl, hx⟩
+  have hval : ∀ d', (Beh.upon ct t₀ thr c).dom e .value = some d' →
+      ∃ r, x = .on r ∧ d'.Covers ct (p.domainOf r) :=
+    fun d' h => (joinDom_ok (uponSrcs_ok t₀ thr hc okc .value) h).2 x hmem
+  unfold Algo.completionDomain at hd
+  split at hd
+  · rename_i d' hk
+    cases hd
+    cases own with
+    | false => simp [Algo.upon] at hk
+    | true =>
+      simp only [Algo.upon, ite_true] at hk
+      exact (okc.2 t₀ d hk).2 x hx
+  · exact hval d hd
+
+/-- **If it answers with its child's completion domain for *set-cpo*, that
+domain is the key**: the domain where `f` is called, and not a common domain
+with where `c`'s values are passed through. -/
+theorem Algo.upon_key_own [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag)
+    (thr : Bool) {c : Beh Sch R D} {e : StartEnv Sch D} {d : Dom D}
+    (h : c.dom e t₀ = some d) :
+    (Algo.upon ct t₀ thr true c).completionDomain e = some d := by
+  simp [Algo.completionDomain, Algo.upon, h]
 
 end Algo
 
@@ -389,6 +525,73 @@ theorem ex_co_no_key : (exCO dfl).completionDomain domEnv = none :=
   rfl
 
 end Examples
+
+/-! ### Example: `upon_error` over a child whose channels complete in
+different domains -/
+
+/-- A sender that completes with a value on `b` and with an error on `a`, and
+says so. -/
+def perChannel : Beh Bool Bool Bool where
+  has _ t :=
+    match t with
+    | .stopped => false
+    | _ => true
+  sites _ _ t x :=
+    match t with
+    | .value => x = .on false
+    | .error => x = .on true
+    | .stopped => False
+  sched _ t :=
+    match t with
+    | .value => some false
+    | .error => some true
+    | .stopped => none
+  dom _ t :=
+    match t with
+    | .value => some (.tag false)
+    | .error => some (.tag true)
+    | .stopped => none
+
+/-- `upon_error(c, f)` for that child. -/
+def exUpon (own : Bool) : Algo Bool Bool Bool :=
+  Algo.upon discreteCt .error false own perChannel
+
+/-- `f` is called on `a`. -/
+theorem exUpon_work (own : Bool) :
+    (exUpon own).work domEnv (.on false) (.on true) :=
+  rfl
+
+/-- As drafted, the set-value pass dispatches on an indeterminate domain. -/
+theorem exUpon_draft_key :
+    (exUpon false).completionDomain domEnv = some (.indet [false, true]) :=
+  rfl
+
+/-- Answering for the child's error completion domain, it dispatches on
+`a`'s domain. -/
+theorem exUpon_own_key :
+    (exUpon true).completionDomain domEnv = some (.tag true) :=
+  rfl
+
+/-- Two sender types: `upon_error(c, f)` (`false`), and the sender that `a`'s
+domain replaces it with (`true`). `b`'s domain is `default_domain`. -/
+def exUponSpec (own : Bool) : TransformSpec Bool Bool (StartEnv Bool Bool) :=
+  dispatchSpec domPlaces none false (fun _ => exUpon own)
+    (fun d pass s _ =>
+      match d, pass, s with
+      | true, .setValue, false => some true
+      | _, _, _ => none)
+    (fun _ _ _ => none)
+
+/-- **As drafted, the customization in the domain where `f` is called is not
+selected.** -/
+theorem exUpon_missed :
+    (exUponSpec false).step .setValue false domEnv = false := by
+  decide
+
+/-- Answering for the child's error completion domain, it is selected. -/
+theorem exUpon_selected :
+    (exUponSpec true).step .setValue false domEnv = true := by
+  decide
 
 /-! ### Example: a scheduler whose completion domain is not its resource's
 

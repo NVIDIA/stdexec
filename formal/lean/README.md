@@ -61,7 +61,9 @@ models. Core Lean 4 only, no Mathlib.
   The start pass does when the environment is true. The set-value pass
   dispatches on the sender's value completion domain, which is right for
   `then`, and is not where the work of `let_value` or `starts_on` is done
-  when the second sender or the child completes somewhere else
+  when the second sender or the child completes somewhere else. For
+  `upon_error` and `upon_stopped` it is never wrong, but it is indeterminate
+  when the child's channels complete in unrelated domains
   (cplusplus/sender-receiver#380).
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
@@ -79,8 +81,9 @@ models. Core Lean 4 only, no Mathlib.
    `../tla`.
 6. Domain dispatch: `transform_sender` (done); where adaptors complete and
    what they advertise (done for six senders and the `let` family); dispatch
-   end to end (done for `then`, `continues_on`, `let` and `starts_on`); the
-   link from `Where.lean` to the queries of `SchedQueries.lean`.
+   end to end (done for `then`, `upon_error`, `upon_stopped`, `continues_on`,
+   `let` and `starts_on`); the link from `Where.lean` to the queries of
+   `SchedQueries.lean`.
 
 ## Status
 
