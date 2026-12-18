@@ -1316,13 +1316,11 @@ namespace
         co_return;
       };
       std::pmr::polymorphic_allocator<> null_alloc{std::pmr::null_memory_resource()};
-      REQUIRE_THROWS_AS(
-        ex::sync_wait(make_tsk(destruction_probe{
-                        destroyed
-      })
-                      | ex::write_env(ex::env{ex::prop{ex::get_start_scheduler, large_scheduler{}},
-                                              ex::prop{ex::get_scheduler_allocator, null_alloc}})),
-        std::bad_alloc);
+      auto sched_prop = ex::prop{ex::get_start_scheduler, large_scheduler{}};
+      auto alloc_prop = ex::prop{ex::get_scheduler_allocator, null_alloc};
+      REQUIRE_THROWS_AS(ex::sync_wait(make_tsk(destruction_probe{destroyed})
+                                      | ex::write_env(ex::env{sched_prop, alloc_prop})),
+                        std::bad_alloc);
       CHECK(destroyed);
     }
 
@@ -1337,11 +1335,10 @@ namespace
         try
         {
           std::pmr::polymorphic_allocator<> null_alloc{std::pmr::null_memory_resource()};
-          co_await (make_tsk(destruction_probe{
-                      destroyed
-          })
-                    | ex::write_env(ex::env{ex::prop{ex::get_start_scheduler, large_scheduler{}},
-                                            ex::prop{ex::get_scheduler_allocator, null_alloc}}));
+          auto sched_prop = ex::prop{ex::get_start_scheduler, large_scheduler{}};
+          auto alloc_prop = ex::prop{ex::get_scheduler_allocator, null_alloc};
+          co_await (make_tsk(destruction_probe{destroyed})
+                    | ex::write_env(ex::env{sched_prop, alloc_prop}));
         }
         catch (std::bad_alloc const &)
         {
@@ -1355,12 +1352,13 @@ namespace
     }
 
     {
-      bool destroyed = false;
-      auto make_tsk  = [](destruction_probe) -> ex::task<void, throwing_scheduler_env>
+      bool                  destroyed = false;
+      static constexpr auto make_tsk =
+        [](destruction_probe) -> ex::task<void, throwing_scheduler_env>
       {
         co_return;
       };
-      auto outer = [&]() -> ex::task<bool>
+      static constexpr auto outer = [](bool &destroyed) -> ex::task<bool>
       {
         try
         {
@@ -1372,18 +1370,18 @@ namespace
         }
         co_return false;
       };
-      auto [caught] = ex::sync_wait(outer()).value();
+      auto [caught] = ex::sync_wait(outer(destroyed)).value();
       CHECK(caught);
       CHECK(destroyed);
     }
 
     {
-      bool destroyed = false;
-      auto make_tsk  = [](destruction_probe) -> ex::task<void, throwing_task_env>
+      bool                  destroyed = false;
+      static constexpr auto make_tsk  = [](destruction_probe) -> ex::task<void, throwing_task_env>
       {
         co_return;
       };
-      auto outer = [&]() -> ex::task<bool>
+      static constexpr auto outer = [](bool &destroyed) -> ex::task<bool>
       {
         try
         {
@@ -1395,7 +1393,7 @@ namespace
         }
         co_return false;
       };
-      auto [caught] = ex::sync_wait(outer()).value();
+      auto [caught] = ex::sync_wait(outer(destroyed)).value();
       CHECK(caught);
       CHECK(destroyed);
     }
