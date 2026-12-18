@@ -172,6 +172,15 @@ models. Core Lean 4 only, no Mathlib.
   value part, which `upon_stopped` breaks. `when_all` with a child that has
   no value completion has the signature `set_value_t()`, and declares its
   value storage in the wrong environment.
+- `StdExec/SigTransform.lean` — joins the signatures to `transform_sender`,
+  which `connect` and `get_completion_signatures` both apply first. If each
+  step keeps the completion operations, the transformation can be ignored,
+  which is the case `AlgoSigs.lean` models. With an environment the
+  signatures describe the sender transformed twice, which is the operation
+  `connect` makes only where `transform_sender` is idempotent. Without an
+  environment a lowered algorithm is asked before it is lowered:
+  `on(sch, just())` is not a dependent sender and has no signatures. A
+  customization that changes the signatures breaks the superset rule.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the

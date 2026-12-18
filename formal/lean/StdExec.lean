@@ -21,3 +21,4 @@ import StdExec.Coherent
 import StdExec.Lookup
 import StdExec.Program
 import StdExec.AlgoSigs
+import StdExec.SigTransform
