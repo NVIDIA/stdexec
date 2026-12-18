@@ -33,6 +33,10 @@ is not assumed: its requirement is the coherence that is checked here.
 * `StartEnv.join_trueAt_of_harmless`, `StartEnv.join_coherent`: writing
   neither a start scheduler nor a domain keeps a true environment true and a
   coherent one coherent.
+* `StartEnv.joinHiding`, `StartEnv.joinHiding_coherent`: a join that drops
+  the receiver's answer to `get_domain` when a start scheduler is written
+  alone. It is not the draft's. With it an environment stays coherent
+  whenever no domain is written.
 * `syncWaitEnv`, `syncWaitEnv_trueAt`, `syncWaitEnv_coherent`: the
   environment of `sync_wait`'s receiver is true of an operation started on
   the `run_loop`'s resource, and coherent. That site is this module's
@@ -74,6 +78,14 @@ is not assumed: its requirement is the coherence that is checked here.
 * `Prog.lawful`: **every clean program is lawful**: what it advertises is
   true whenever it is started with a true environment, and it advertises
   nothing for a tag it has no signature for.
+* `Prog.coherent`: **every clean program is coherent**: its completion
+  domain for a tag is the domain of its completion scheduler for that tag.
+  `Prog.syncWait_attrsMandate`: so under `sync_wait` it passes the second
+  *Mandates* proposed in cplusplus/sender-receiver#387.
+* `Prog.NoDomain`, `Prog.coherent_hiding`: **with the hiding join, a
+  program is coherent whenever no `write_env` in it writes a domain**,
+  whatever start schedulers it writes. With the draft's join it need not
+  be (`exProg_start`).
 * `Prog.syncWait_okAt`: **for a clean program `P`, everything `P`
   advertises under `sync_wait(P)` is true**, with no assumption left about
   the environment. Each subexpression of a clean program is clean, so the
@@ -94,6 +106,8 @@ each with its own resource and domain tag.
   in cplusplus/sender-receiver#387 rejects.
 * `exWrite_dom_incoherent`: writing a domain alone does the same over an
   environment that names a start scheduler.
+* `exProg_start`: the program `write_env(just(), prop(get_start_scheduler,
+  b))` is not coherent with the draft's join and is with the hiding one.
 * `exWrite_start_true`: writing the scheduler the operation really is
   started on is true.
 * `exSyncWait_key_elsewhere`: for `sync_wait(schedule(b))` the dispatch
@@ -196,6 +210,38 @@ theorem StartEnv.join_coherent {p : Places Sch R D} {e : StartEnv Sch D}
   subst h1 h2
   exact he
 
+/-- A *`join-env`* that also drops the receiver's answer to `get_domain`
+when a start scheduler is written and a domain is not, so that the domain
+of the joined environment is the written scheduler's. This is not the
+draft's; it is the second option of the comment on
+cplusplus/sender-receiver#387. -/
+def StartEnv.joinHiding (e : StartEnv Sch D) (w : Write Sch D) :
+    StartEnv Sch D :=
+  match w.start, w.dom with
+  | some s, none => ⟨some s, none, w.stop.getD e.stop⟩
+  | _, _ => e.join w
+
+/-- It is the draft's when neither is written. -/
+theorem StartEnv.joinHiding_of_harmless {e : StartEnv Sch D}
+    {w : Write Sch D} (hw : w.Harmless) : e.joinHiding w = e.join w := by
+  obtain ⟨ws, wd, wst⟩ := w
+  obtain ⟨h1, h2⟩ := hw
+  simp only at h1 h2
+  subst h1 h2
+  rfl
+
+/-- **With it, an environment stays coherent whenever no domain is
+written.** -/
+theorem StartEnv.joinHiding_coherent {p : Places Sch R D}
+    {e : StartEnv Sch D} {w : Write Sch D} (hw : w.dom = none)
+    (he : e.Coherent p) : (e.joinHiding w).Coherent p := by
+  obtain ⟨ws, wd, wst⟩ := w
+  simp only at hw
+  subst hw
+  cases ws with
+  | none => exact StartEnv.join_coherent ⟨rfl, rfl⟩ he
+  | some s => exact fun _ _ => .inl rfl
+
 /-- The environment of `sync_wait`'s receiver (`[exec.sync.wait]`/2): the
 start scheduler is the `run_loop`'s, it does not answer `get_domain`, and
 its stop token cannot be stopped. -/
@@ -261,6 +307,18 @@ theorem Beh.readEnv_lawful (p : Places Sch R D) (ct : D → D → Option D)
     (Beh.readEnv p dfl thr).Lawful p ct dfl :=
   ⟨Beh.readEnv_sound p ct dfl thr, Beh.readEnv_static p dfl thr⟩
 
+/-- `read_env` reports what its environment says. -/
+theorem Beh.readEnv_coherentAt (p : Places Sch R D) (dfl : Option D)
+    (thr : Bool) {e : StartEnv Sch D} (he : e.Coherent p) :
+    (Beh.readEnv p dfl thr).CoherentAt p e := by
+  intro t s hk
+  simp only [Beh.readEnv] at hk ⊢
+  split at hk
+  · rename_i ht
+    simp only [ht, ite_true]
+    exact he.getDomain dfl hk
+  · cases hk
+
 /-- **The start scheduler that `read_env(get_start_scheduler)` reads in a
 true environment is the one whose resource it runs on.** -/
 theorem StartEnv.TrueAt.read_start {p : Places Sch R D}
@@ -315,6 +373,33 @@ theorem Beh.writeEnv_lawful {p : Places Sch R D} {ct : D → D → Option D}
     {dfl : Option D} {c : Beh Sch R D} {w : Write Sch D} (hw : w.Harmless)
     (hc : c.Lawful p ct dfl) : (Beh.writeEnv w c).Lawful p ct dfl :=
   ⟨Beh.writeEnv_sound hw hc.sound, Beh.writeEnv_static w hc.static⟩
+
+/-- `write_env` of anything but a start scheduler or a domain is coherent
+if its child is. -/
+theorem Beh.writeEnv_coherent {p : Places Sch R D} {c : Beh Sch R D}
+    {w : Write Sch D} (hw : w.Harmless) (hc : c.Coherent p) :
+    (Beh.writeEnv w c).Coherent p :=
+  fun e he => hc (e.join w) (StartEnv.join_coherent hw he)
+
+/-- `write_env` with the *`join-env`* that hides the receiver's domain when
+a start scheduler is written alone. -/
+def Beh.writeEnvHiding (w : Write Sch D) (c : Beh Sch R D) : Beh Sch R D where
+  has e := c.has (e.joinHiding w)
+  sites e := c.sites (e.joinHiding w)
+  sched e := c.sched (e.joinHiding w)
+  dom e := c.dom (e.joinHiding w)
+
+/-- It is the draft's `write_env` when neither is written. -/
+theorem Beh.writeEnvHiding_of_harmless {w : Write Sch D} (hw : w.Harmless)
+    (c : Beh Sch R D) : Beh.writeEnvHiding w c = Beh.writeEnv w c := by
+  simp only [Beh.writeEnvHiding, Beh.writeEnv,
+    StartEnv.joinHiding_of_harmless hw]
+
+/-- **It is coherent whenever no domain is written**, if its child is. -/
+theorem Beh.writeEnvHiding_coherent {p : Places Sch R D} {c : Beh Sch R D}
+    {w : Write Sch D} (hw : w.dom = none) (hc : c.Coherent p) :
+    (Beh.writeEnvHiding w c).Coherent p :=
+  fun e he => hc (e.joinHiding w) (StartEnv.joinHiding_coherent hw he)
 
 /-! ### `sync_wait` -/
 
@@ -388,20 +473,24 @@ section Prog
 variable {Sch R D : Type} [DecidableEq D]
 
 /-- The sender an expression denotes, where `get_domain` of an environment
-that says nothing is ill-formed. -/
-def Prog.beh (p : Places Sch R D) (ct : D → D → Option D) :
+that says nothing is ill-formed. `hide`: `write_env` uses the *`join-env`*
+that hides the receiver's domain (`StartEnv.joinHiding`), not the draft's. -/
+def Prog.beh (p : Places Sch R D) (ct : D → D → Option D) (hide : Bool) :
     Prog Sch D → Beh Sch R D
   | .just t => Beh.just p none t
   | .readEnv thr => Beh.readEnv p none thr
   | .schedule s => Beh.schedule p s
-  | .then_ thr c => Beh.then_ ct thr (c.beh p ct)
-  | .continuesOn c s => Beh.continuesOn p (c.beh p ct) s
-  | .let_ t₀ thr c n => Beh.let_ ct t₀ thr (c.beh p ct) (n.beh p ct)
-  | .startsOn thr s c => Beh.startsOn p ct none thr s (c.beh p ct)
-  | .on1 thr s c => Beh.on1 p ct none thr s (c.beh p ct)
-  | .whenAll thr c₁ c₂ => Beh.whenAll ct feeds thr [c₁.beh p ct, c₂.beh p ct]
-  | .unstoppable c => (c.beh p ct).unstoppable
-  | .writeEnv w c => Beh.writeEnv w (c.beh p ct)
+  | .then_ thr c => Beh.then_ ct thr (c.beh p ct hide)
+  | .continuesOn c s => Beh.continuesOn p (c.beh p ct hide) s
+  | .let_ t₀ thr c n => Beh.let_ ct t₀ thr (c.beh p ct hide) (n.beh p ct hide)
+  | .startsOn thr s c => Beh.startsOn p ct none thr s (c.beh p ct hide)
+  | .on1 thr s c => Beh.on1 p ct none thr s (c.beh p ct hide)
+  | .whenAll thr c₁ c₂ =>
+    Beh.whenAll ct feeds thr [c₁.beh p ct hide, c₂.beh p ct hide]
+  | .unstoppable c => (c.beh p ct hide).unstoppable
+  | .writeEnv w c =>
+    if hide then Beh.writeEnvHiding w (c.beh p ct hide)
+    else Beh.writeEnv w (c.beh p ct hide)
 
 /-- No `write_env` in the expression writes a start scheduler or a
 domain. -/
@@ -418,33 +507,136 @@ def Prog.Clean : Prog Sch D → Prop
   | .unstoppable c => c.Clean
   | .writeEnv w c => w.Harmless ∧ c.Clean
 
+/-- No `write_env` in the expression writes a domain. -/
+def Prog.NoDomain : Prog Sch D → Prop
+  | .just _ => True
+  | .readEnv _ => True
+  | .schedule _ => True
+  | .then_ _ c => c.NoDomain
+  | .continuesOn c _ => c.NoDomain
+  | .let_ _ _ c n => c.NoDomain ∧ n.NoDomain
+  | .startsOn _ _ c => c.NoDomain
+  | .on1 _ _ c => c.NoDomain
+  | .whenAll _ c₁ c₂ => c₁.NoDomain ∧ c₂.NoDomain
+  | .unstoppable c => c.NoDomain
+  | .writeEnv w c => w.dom = none ∧ c.NoDomain
+
 /-- **Every clean program is lawful.** -/
-theorem Prog.lawful (p : Places Sch R D) (ct : D → D → Option D) :
-    ∀ P : Prog Sch D, P.Clean → (P.beh p ct).Lawful p ct none
+theorem Prog.lawful (p : Places Sch R D) (ct : D → D → Option D)
+    (hide : Bool) :
+    ∀ P : Prog Sch D, P.Clean → (P.beh p ct hide).Lawful p ct none
   | .just t, _ => Beh.just_lawful p ct none t
   | .readEnv thr, _ => Beh.readEnv_lawful p ct none thr
   | .schedule s, _ => Beh.schedule_lawful p ct none s
-  | .then_ thr c, h => Beh.then_lawful thr (Prog.lawful p ct c h)
-  | .continuesOn c s, _ => Beh.continuesOn_lawful p ct none (c.beh p ct) s
+  | .then_ thr c, h => Beh.then_lawful thr (Prog.lawful p ct hide c h)
+  | .continuesOn c s, _ =>
+    Beh.continuesOn_lawful p ct none (c.beh p ct hide) s
   | .let_ t₀ thr c n, h =>
-    Beh.let_lawful t₀ thr (Prog.lawful p ct c h.1) (Prog.lawful p ct n h.2)
-  | .startsOn thr s c, h => Beh.startsOn_lawful thr s (Prog.lawful p ct c h)
-  | .on1 thr s c, _ => Beh.on1_lawful thr s (c.beh p ct)
+    Beh.let_lawful t₀ thr (Prog.lawful p ct hide c h.1)
+      (Prog.lawful p ct hide n h.2)
+  | .startsOn thr s c, h =>
+    Beh.startsOn_lawful thr s (Prog.lawful p ct hide c h)
+  | .on1 thr s c, _ => Beh.on1_lawful thr s (c.beh p ct hide)
   | .whenAll thr c₁ c₂, h =>
     Beh.whenAll_lawful thr fun c hm => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
       rcases hm with rfl | rfl
-      · exact Prog.lawful p ct c₁ h.1
-      · exact Prog.lawful p ct c₂ h.2
-  | .unstoppable c, h => Beh.unstoppable_lawful (Prog.lawful p ct c h)
-  | .writeEnv w c, h => Beh.writeEnv_lawful h.1 (Prog.lawful p ct c h.2)
+      · exact Prog.lawful p ct hide c₁ h.1
+      · exact Prog.lawful p ct hide c₂ h.2
+  | .unstoppable c, h =>
+    Beh.unstoppable_lawful (Prog.lawful p ct hide c h)
+  | .writeEnv w c, h => by
+    have hl := Beh.writeEnv_lawful h.1 (Prog.lawful p ct hide c h.2)
+    cases hide
+    · exact hl
+    · simp only [Prog.beh, ite_true]
+      rw [Beh.writeEnvHiding_of_harmless h.1]
+      exact hl
 
 /-- **For a clean program, everything it advertises under `sync_wait` is
 true.** -/
 theorem Prog.syncWait_okAt (p : Places Sch R D) (ct : D → D → Option D)
-    {P : Prog Sch D} (h : P.Clean) (loop : Sch) :
-    (P.beh p ct).OKAt p ct (syncWaitEnv loop) (.on (p.resource loop)) :=
-  Beh.syncWait_okAt (Prog.lawful p ct P h).sound loop
+    (hide : Bool) {P : Prog Sch D} (h : P.Clean) (loop : Sch) :
+    (P.beh p ct hide).OKAt p ct (syncWaitEnv loop)
+      (.on (p.resource loop)) :=
+  Beh.syncWait_okAt (Prog.lawful p ct hide P h).sound loop
+
+/-- The induction behind the two coherence theorems: a program is coherent
+if each `write_env` in it keeps coherent environments coherent. -/
+theorem Prog.coherent_of (p : Places Sch R D) (ct : D → D → Option D)
+    (hide : Bool) (Ok : Write Sch D → Prop)
+    (hw : ∀ w, Ok w → ∀ c : Beh Sch R D, c.Coherent p →
+      (if hide then Beh.writeEnvHiding w c else Beh.writeEnv w c).Coherent p)
+    (All : Prog Sch D → Prop)
+    (hAll : ∀ P, All P → match P with
+      | .then_ _ c => All c
+      | .continuesOn c _ => All c
+      | .let_ _ _ c n => All c ∧ All n
+      | .startsOn _ _ c => All c
+      | .on1 _ _ c => All c
+      | .whenAll _ c₁ c₂ => All c₁ ∧ All c₂
+      | .unstoppable c => All c
+      | .writeEnv w c => Ok w ∧ All c
+      | _ => True) :
+    ∀ P : Prog Sch D, All P → (P.beh p ct hide).Coherent p
+  | .just t, _ => Beh.just_coherent p none t
+  | .readEnv thr, _ => fun _ he => Beh.readEnv_coherentAt p none thr he
+  | .schedule s, _ => fun e _ => Beh.schedule_coherentAt p s e
+  | .then_ thr c, h => fun e he =>
+    Beh.then_coherentAt p ct thr
+      (Prog.coherent_of p ct hide Ok hw All hAll c (hAll _ h) e he)
+  | .continuesOn c s, _ => fun e _ => Beh.continuesOn_coherentAt p _ s e
+  | .let_ t₀ thr c n, h => fun e he =>
+    Beh.let_coherentAt p ct t₀ thr
+      (Prog.coherent_of p ct hide Ok hw All hAll c (hAll _ h).1 e he)
+      (Prog.coherent_of p ct hide Ok hw All hAll n (hAll _ h).2)
+  | .startsOn thr s c, h =>
+    Beh.startsOn_coherent p ct none thr s
+      (Prog.coherent_of p ct hide Ok hw All hAll c (hAll _ h))
+  | .on1 thr s c, _ => Beh.on1_coherent p ct none thr s _
+  | .whenAll thr c₁ c₂, h => fun e he =>
+    Beh.whenAll_coherentAt p ct feeds thr fun c hm => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl
+      · exact Prog.coherent_of p ct hide Ok hw All hAll c₁ (hAll _ h).1 e he
+      · exact Prog.coherent_of p ct hide Ok hw All hAll c₂ (hAll _ h).2 e he
+  | .unstoppable c, h =>
+    Beh.unstoppable_coherent
+      (Prog.coherent_of p ct hide Ok hw All hAll c (hAll _ h))
+  | .writeEnv w c, h =>
+    hw w (hAll _ h).1 _
+      (Prog.coherent_of p ct hide Ok hw All hAll c (hAll _ h).2)
+
+/-- **Every clean program is coherent**: in a coherent environment, its
+completion domain for a tag is the domain of its completion scheduler for
+that tag. -/
+theorem Prog.coherent (p : Places Sch R D) (ct : D → D → Option D)
+    (hide : Bool) {P : Prog Sch D} (h : P.Clean) :
+    (P.beh p ct hide).Coherent p :=
+  Prog.coherent_of p ct hide Write.Harmless
+    (fun w hw c hc => by
+      cases hide
+      · exact Beh.writeEnv_coherent hw hc
+      · exact Beh.writeEnvHiding_coherent hw.2 hc)
+    Prog.Clean (fun P hP => by cases P <;> exact hP) P h
+
+/-- **With the hiding *`join-env`*, every program that writes no domain is
+coherent**, whatever start schedulers it writes. -/
+theorem Prog.coherent_hiding (p : Places Sch R D) (ct : D → D → Option D)
+    {P : Prog Sch D} (h : P.NoDomain) : (P.beh p ct true).Coherent p :=
+  Prog.coherent_of p ct true (fun w => w.dom = none)
+    (fun _ hw _ hc => Beh.writeEnvHiding_coherent hw hc)
+    Prog.NoDomain (fun P hP => by cases P <;> exact hP) P h
+
+/-- **Under `sync_wait`, a clean program passes the second *Mandates*
+proposed in cplusplus/sender-receiver#387.** -/
+theorem Prog.syncWait_attrsMandate (p : Places Sch R D)
+    (ct : D → D → Option D) (dflt : D) (hide : Bool) {P : Prog Sch D}
+    (h : P.Clean) (loop : Sch) :
+    (lookup p dflt).AttrsMandate (.attrs (.full (P.beh p ct hide)))
+      (some (syncWaitEnv loop : StartEnv Sch D).toEnv) :=
+  attrsMandate_of_coherent p dflt (Prog.coherent p ct hide h)
+    (syncWaitEnv_coherent p loop)
 
 end Prog
 
@@ -498,6 +690,18 @@ theorem exWrite_dom_incoherent :
   · cases h
   · simp [exWriteDom, StartEnv.ofSched, StartEnv.join, orOpt, Places.dom,
       domPlaces] at h
+
+/-- **A program that writes a start scheduler alone is not coherent with
+the draft's *`join-env`***, and is with the hiding one. -/
+theorem exProg_start :
+    ¬ ((Prog.writeEnv exWriteStart (.just .value)).beh domPlaces discreteCt
+        false).CoherentAt domPlaces exBoth ∧
+      ((Prog.writeEnv exWriteStart (.just .value)).beh domPlaces discreteCt
+        true).Coherent domPlaces := by
+  refine ⟨fun h => ?_, Prog.coherent_hiding domPlaces discreteCt ⟨rfl, trivial⟩⟩
+  have := h .value true rfl
+  simp [Prog.beh, Beh.writeEnv, Beh.just, exBoth, exWriteStart,
+    StartEnv.join, orOpt, StartEnv.getDomain, Places.dom, domPlaces] at this
 
 /-- Writing the scheduler the operation really is started on is true. -/
 theorem exWrite_start_true :

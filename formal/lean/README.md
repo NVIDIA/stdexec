@@ -153,8 +153,11 @@ models. Core Lean 4 only, no Mathlib.
   What `read_env` reads in a true environment is true. `write_env` is
   believed: a written start scheduler or domain can be false, and writing
   one without the other can fail the *Mandates* proposed in
-  cplusplus/sender-receiver#387. `sync_wait` is dispatched on where its
-  result is delivered, not on where it waits.
+  cplusplus/sender-receiver#387. Every such program is also coherent, so it
+  passes those *Mandates*; and if `write_env` dropped the receiver's domain
+  when a start scheduler is written alone, every program that writes no
+  domain would. `sync_wait` is dispatched on where its result is delivered,
+  not on where it waits.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
