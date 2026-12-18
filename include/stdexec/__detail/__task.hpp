@@ -35,6 +35,7 @@ import stdexec;
 #    include <cstddef>
 #    include <exception>
 #    include <memory>
+#    include <type_traits>
 #    include <utility>
 #  endif
 
@@ -335,8 +336,28 @@ namespace STDEXEC
     } __throw_error{};
 
     template <class _TaskEnv, class _Env>
+    consteval bool __nothrow_mk_alloc() noexcept
+    {
+      using __allocator_t = __allocator_type<_TaskEnv>;
+
+      if constexpr (__task::__has_allocator_compatible_with<_Env, __allocator_t>)
+      {
+        return noexcept(__allocator_t(get_allocator(__declval<_Env const &>())));
+      }
+      else if constexpr (__std::default_initializable<__allocator_t>)
+      {
+        return noexcept(__allocator_t());
+      }
+      else
+      {
+        return false;
+      }
+    }
+
+    template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_alloc(_Env const & __env) noexcept -> __allocator_type<_TaskEnv>
+    auto __mk_alloc(_Env const & __env) noexcept(__nothrow_mk_alloc<_TaskEnv, _Env>())
+      -> __allocator_type<_TaskEnv>
     {
       using __allocator_t = __allocator_type<_TaskEnv>;
 
@@ -346,7 +367,7 @@ namespace STDEXEC
       }
       else if constexpr (__std::default_initializable<__allocator_t>)
       {
-        return __allocator_t{};
+        return __allocator_t();
       }
       else
       {
@@ -357,8 +378,44 @@ namespace STDEXEC
     }
 
     template <class _TaskEnv, class _Env>
+    consteval bool __nothrow_mk_sched() noexcept
+    {
+      using __start_scheduler_t = __start_scheduler_type<_TaskEnv>;
+
+      if constexpr (__task::__same_start_scheduler<__start_scheduler_t, _Env>)
+      {
+        return noexcept(STDEXEC::get_start_scheduler(__declval<_Env const &>()));
+      }
+      else if constexpr (__task::__sched_constructible_from_sched_and_alloc<__start_scheduler_t,
+                                                                            _Env>)
+      {
+        return noexcept(
+          __start_scheduler_t(STDEXEC::get_start_scheduler(__declval<_Env const &>()),
+                              STDEXEC::get_scheduler_allocator(__declval<_Env const &>())));
+      }
+      else if constexpr (__task::__sched_constructible_from_sched<__start_scheduler_t, _Env>)
+      {
+        return noexcept(
+          __start_scheduler_t(STDEXEC::get_start_scheduler(__declval<_Env const &>())));
+      }
+      else if constexpr (__task::__sched_constructible_from_alloc<__start_scheduler_t, _Env>)
+      {
+        return noexcept(
+          __start_scheduler_t(STDEXEC::get_scheduler_allocator(__declval<_Env const &>())));
+      }
+      else if constexpr (__std::default_initializable<__start_scheduler_t>)
+      {
+        return noexcept(__start_scheduler_t());
+      }
+      else
+      {
+        return false;
+      }
+    }
+
+    template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_sched(_Env const & __env) noexcept  //
+    auto __mk_sched(_Env const & __env) noexcept(__nothrow_mk_sched<_TaskEnv, _Env>())
       -> __start_scheduler_type<_TaskEnv>
     {
       using __start_scheduler_t = __start_scheduler_type<_TaskEnv>;
@@ -395,11 +452,30 @@ namespace STDEXEC
     }
 
     template <class _TaskEnv, class _Env>
-    [[nodiscard]]
-    auto __mk_own_env(_Env const & __env) noexcept
+    consteval bool __nothrow_mk_own_env() noexcept
     {
       using __own_env_t = __environment_type<_TaskEnv, _Env>;
-      if constexpr (__std::constructible_from<__own_env_t, _Env>)
+      if constexpr (__std::constructible_from<__own_env_t, _Env const &>)
+      {
+        return noexcept(__own_env_t(__declval<_Env const &>()));
+      }
+      else if constexpr (__std::default_initializable<__own_env_t>)
+      {
+        return noexcept(__own_env_t());
+      }
+      else
+      {
+        return false;
+      }
+    }
+
+    template <class _TaskEnv, class _Env>
+    [[nodiscard]]
+    auto __mk_own_env(_Env const & __env) noexcept(__nothrow_mk_own_env<_TaskEnv, _Env>())
+      -> __environment_type<_TaskEnv, _Env>
+    {
+      using __own_env_t = __environment_type<_TaskEnv, _Env>;
+      if constexpr (__std::constructible_from<__own_env_t, _Env const &>)
       {
         return __own_env_t(__env);
       }
@@ -410,15 +486,36 @@ namespace STDEXEC
     }
 
     template <class _TaskEnv, class _Env>
+    consteval bool __nothrow_mk_env() noexcept
+    {
+      if constexpr (__std::constructible_from<_TaskEnv, __environment_type<_TaskEnv, _Env> const &>)
+      {
+        return noexcept(_TaskEnv(__declval<__environment_type<_TaskEnv, _Env> const &>()));
+      }
+      else if constexpr (__std::constructible_from<_TaskEnv, _Env const &>)
+      {
+        return noexcept(_TaskEnv(__declval<_Env const &>()));
+      }
+      else if constexpr (__std::default_initializable<_TaskEnv>)
+      {
+        return noexcept(_TaskEnv());
+      }
+      else
+      {
+        return false;
+      }
+    }
+
+    template <class _TaskEnv, class _Env>
     [[nodiscard]]
-    auto __mk_env(_Env const & __env, __environment_type<_TaskEnv, _Env> const & __own_env) noexcept
-      -> _TaskEnv
+    auto __mk_env(_Env const & __env, __environment_type<_TaskEnv, _Env> const & __own_env)
+      noexcept(__nothrow_mk_env<_TaskEnv, _Env>()) -> _TaskEnv
     {
       if constexpr (__std::constructible_from<_TaskEnv, __environment_type<_TaskEnv, _Env> const &>)
       {
         return _TaskEnv(__own_env);
       }
-      else if constexpr (__std::constructible_from<_TaskEnv, _Env>)
+      else if constexpr (__std::constructible_from<_TaskEnv, _Env const &>)
       {
         return _TaskEnv(__env);
       }
@@ -426,6 +523,42 @@ namespace STDEXEC
       {
         return _TaskEnv{};
       }
+    }
+
+    template <class _TaskEnv, class _Env>
+    consteval bool __nothrow_stop_source_constructible() noexcept
+    {
+      using __stop_source_t = __stop_source_type<_TaskEnv>;
+      using __stop_token_t  = __stop_token_type<_TaskEnv>;
+      if constexpr (__not_same_as<__stop_token_t, stop_token_of_t<_Env>>)
+      {
+        return noexcept(__stop_source_t());
+      }
+      else
+      {
+        return noexcept(__stop_token_t(STDEXEC::get_stop_token(__declval<_Env const &>())));
+      }
+    }
+
+    template <class _TaskEnv, class _Env>
+    consteval bool __nothrow_opstate_constructible() noexcept
+    {
+      using __env_t = __decay_t<_Env>;
+      return __nothrow_mk_alloc<_TaskEnv, __env_t>() && __nothrow_mk_sched<_TaskEnv, __env_t>()
+          && __nothrow_mk_env<_TaskEnv, __env_t>()
+          && __nothrow_stop_source_constructible<_TaskEnv, __env_t>();
+    }
+
+    template <class _TaskEnv, class _Env>
+    consteval bool __nothrow_connectable() noexcept
+    {
+      using __env_t     = __decay_t<_Env>;
+      using __box_env_t = __environment_type<_TaskEnv, _Env>;
+      using __mk_env_t  = __environment_type<_TaskEnv, __env_t>;
+      return __nothrow_mk_own_env<_TaskEnv, __env_t>()
+          && (__same_as<__box_env_t, __mk_env_t>
+              || __nothrow_constructible_from<__box_env_t, __mk_env_t>)
+          && __nothrow_opstate_constructible<_TaskEnv, __env_t>();
     }
   }  // namespace __task
 
@@ -497,7 +630,9 @@ namespace STDEXEC
     // co_awaited.
     template <class _ParentPromise>
     [[nodiscard]]
-    constexpr auto as_awaitable(_ParentPromise& __parent) && noexcept -> __awaiter<_ParentPromise>
+    constexpr auto as_awaitable(_ParentPromise& __parent) && noexcept(
+      __task::__nothrow_connectable<_TaskEnv, env_of_t<_ParentPromise>>())
+      -> __awaiter<_ParentPromise>
     {
       static_assert(__task::__stoppable_promise<_ParentPromise>,
                     "Cannot await task from this coroutine: the promise type of the parent "
@@ -523,7 +658,9 @@ namespace STDEXEC
     // returned from this member delivers.)
     template <class _Receiver>
     [[nodiscard]]
-    constexpr auto connect(_Receiver __rcvr) && noexcept -> __opstate<_Receiver>
+    constexpr auto connect(_Receiver __rcvr) && noexcept(
+      __task::__nothrow_connectable<_TaskEnv, env_of_t<_Receiver>>()
+      && __nothrow_move_constructible<_Receiver>) -> __opstate<_Receiver>
     {
       static_assert(__task::__has_compatible_allocator<env_of_t<_Receiver>, allocator_type>,
                     "Cannot connect task to receiver: the allocator in the receiver's environment "
@@ -553,7 +690,8 @@ namespace STDEXEC
       template <class _ParentEnv, class _OwnEnv>
       constexpr explicit __awaiter_base(task&&             __task,
                                         _ParentEnv const & __parent_env,
-                                        _OwnEnv const &    __own_env) noexcept
+                                        _OwnEnv const &    __own_env)
+        noexcept(__task::__nothrow_opstate_constructible<_TaskEnv, _ParentEnv>())
         : allocator_type(__task::__mk_alloc<_TaskEnv>(__parent_env))
         , __sch_(__task::__mk_sched<_TaskEnv>(__parent_env))
         , __env_(__task::__mk_env<_TaskEnv>(__parent_env, __own_env))
@@ -614,7 +752,8 @@ namespace STDEXEC
       , __awaiter_base
       , __stop_callback_box_t<env_of_t<_ParentPromise>>
     {
-      constexpr explicit __awaiter(task&& __task, _ParentPromise& __parent) noexcept
+      constexpr explicit __awaiter(task&& __task, _ParentPromise& __parent)
+        noexcept(__task::__nothrow_connectable<_TaskEnv, env_of_t<_ParentPromise>>())
         : __awaiter::__own_env_box{__task::__mk_own_env<_TaskEnv>(STDEXEC::get_env(__parent))}
         , __awaiter_base(static_cast<task&&>(__task), STDEXEC::get_env(__parent), this->__own_env_)
         , __continuation_(__std::coroutine_handle<_ParentPromise>::from_promise(__parent))
@@ -690,7 +829,8 @@ namespace STDEXEC
       , __stop_callback_box_t<env_of_t<_Receiver>>
     {
       constexpr explicit __opstate(task&& __task, _Receiver&& __rcvr)
-        noexcept(__nothrow_move_constructible<_Receiver>)
+        noexcept(__task::__nothrow_connectable<_TaskEnv, env_of_t<_Receiver>>()
+                 && __nothrow_move_constructible<_Receiver>)
         : __opstate::__own_env_box{__task::__mk_own_env<_TaskEnv>(STDEXEC::get_env(__rcvr))}
         , __awaiter_base(static_cast<task&&>(__task), STDEXEC::get_env(__rcvr), this->__own_env_)
         , __rcvr_(static_cast<_Receiver&&>(__rcvr))
@@ -920,7 +1060,7 @@ namespace STDEXEC
     }
 
     template <sender _Sender>
-    constexpr auto await_transform(_Sender&& __sndr) noexcept
+    constexpr auto await_transform(_Sender&& __sndr)
     {
       using __schedule_sndr_t = schedule_result_t<start_scheduler_type>;
       if constexpr (__completes_where_it_starts<set_value_t, env_of_t<__schedule_sndr_t>, __env>)
