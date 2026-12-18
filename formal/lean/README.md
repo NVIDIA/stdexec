@@ -192,6 +192,17 @@ models. Core Lean 4 only, no Mathlib.
   `MATCHING-SIG`. `sync_wait` accepts `when_all` over a child with no value
   completion. `into_variant` requires errors to be decay-copyable and only
   forwards them.
+- `StdExec/StatedSigs.lean` — the senders whose signatures the draft states
+  and whose operation it describes separately: the schedule-senders of
+  `run_loop`, `inline_scheduler`, `parallel_scheduler` and `task_scheduler`,
+  and `task`; plus the `join` sender of the counting scopes. `run_loop`'s
+  `execute` and `task`'s completion name a completion function behind a
+  run-time `if` that the stated signatures may lack. A receiver proxy names
+  `set_error(rcvr, exception_ptr)` for every receiver, which the
+  `task_scheduler` schedule-sender does not advertise. The signatures of
+  the `parallel_scheduler` schedule-sender are not stated; with an error
+  signature it is, as intended, not an *`infallible-scheduler`*. `join` has
+  the problem of `on`.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
