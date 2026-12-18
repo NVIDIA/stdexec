@@ -203,6 +203,14 @@ models. Core Lean 4 only, no Mathlib.
   the `parallel_scheduler` schedule-sender are not stated; with an error
   signature it is, as intended, not an *`infallible-scheduler`*. `join` has
   the problem of `on`.
+- `StdExec/BoundarySigs.lean` — signatures across a boundary: the sender
+  `spawn_future` returns, an awaitable used as a sender
+  (*`connect-awaitable`*), and a sender used as an awaitable
+  (*`sender-awaitable`*). The awaitable's stated signatures and its
+  operation agree. `spawn_future`'s sender has an error signature exactly
+  when the receiver's stop callback can throw, and is not a dependent
+  sender. A reference result does not survive *`sender-awaitable`*:
+  `co_await` of a `task<T&>` yields `T`.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
