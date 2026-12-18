@@ -21,8 +21,8 @@ When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
 `WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla`, `RunLoop.tla`,
-`Task.tla`, `Associate.tla` and `ParallelScheduler.tla` are written in
-PlusCal. After changing an algorithm, regenerate the TLA+ between the
+`Task.tla`, `Associate.tla`, `ParallelScheduler.tla` and `TaskScheduler.tla`
+are written in PlusCal. After changing an algorithm, regenerate the TLA+ between the
 `BEGIN TRANSLATION` and `END TRANSLATION` lines:
 
 ```sh
@@ -670,3 +670,75 @@ cplusplus/sender-receiver#392.
 Not modeled: `schedule_bulk_chunked` and `schedule_bulk_unchunked`, whose
 `os` has the same lifetime; the stop token; the proxies that the
 `task_scheduler` side creates, which are those of `ParallelScheduler.tla`.
+
+## `StopWhen.tla`: the stop token of *`stop-when`*
+
+The exposition-only *`stop-when`*`(sndr, token)` (`[exec.stop.when]`) gives
+`sndr` a stop token that is stopped when `token` or the receiver's token,
+`rtoken`, is. `counting_scope`'s `wrap` and `spawn_future` use it. The draft
+describes the token, *`stoken-t`*, by what it does: `stop_requested()` is
+true if it is for either token, and a callback registered with it is invoked
+when a callback registered with `token` or with `rtoken` would be, at most
+once. It also has to model `stoppable_token`.
+
+Such a token has no stop state of its own. The model is of the one way to
+build it without one: a fused callback object holds the function, one stop
+callback for each underlying token, and an atomic state. The two underlying
+stop states follow `StopToken.tla`. Threads call `request_stop` on either
+state and construct and destroy fused callbacks, from their top level or from
+inside a callback's function. This module is written in TLA+ directly, as
+`StopToken.tla` is.
+
+| Property | Says |
+|---|---|
+| `AtMostOnce` | the function of a fused callback is called at most once |
+| `InvokedOnlyAfterStop` | it is called only if stop was requested on an underlying state |
+| `NoLostCallback` | after a stop request, a fused callback within its lifetime has been called or still has its callback for that state pending |
+| `NotDestroyedInConstructor` | a fused callback is not destroyed while its constructor is executing |
+| `QuietAfterDestroy` | once the destructor has returned, nothing of the callback is registered or running, except on the thread that destroyed it |
+| `Serial` | the functions of two callbacks that were registered before any stop request do not execute at the same time on different threads |
+| `NoCallAfterDestroy` | a function is never called after the destructor has returned |
+| `Termination` | every operation returns; no destructor waits forever |
+
+These results are from TLC version 2026.12.16.
+
+| Configuration | What it is | Distinct states | Result |
+|---|---|---|---|
+| `StopWhen.cfg` | two tokens; the constructor calls the function itself if an underlying callback ran first | 570,834 | no error |
+| `StopWhenNoFlag.cfg` | each underlying callback calls the function | stops at the first error | `AtMostOnce` violated |
+| `StopWhenPair.cfg` | each underlying callback tests and sets a flag, and the one that set it calls the function | stops at the first error | `NotDestroyedInConstructor` violated |
+| `StopWhenSerial.cfg` | as `StopWhen.cfg`, with `Serial` | stops at the first error | `Serial` violated |
+| `StopWhenCross.cfg` | as `StopWhen.cfg`; a function may destroy another callback | 638,514 | `Termination` violated |
+| `StopWhenOne.cfg` | one token: the control. A function may destroy another callback; `Serial` is checked | 7,540 | no error |
+
+What the failures say:
+
+- **A flag is not enough.** With `token` and `rtoken` stopped on two
+  threads, both underlying callbacks run, so "at most once" needs an atomic
+  test. But the fused constructor registers with `token` and then with
+  `rtoken`. A stop request on `token` in between calls the function on
+  another thread, and a function may destroy its own callback object: that
+  is how an operation that completes with stopped behaves. The constructor
+  is then still building the second callback in an object that is gone. With
+  one stop state, registration is the constructor's last act, so a careful
+  caller is safe; here the window is inside the constructor and no caller
+  can close it.
+- **Deferring closes it.** In `StopWhen.cfg` an underlying callback that
+  runs before the constructor has finished only records that it ran, and the
+  constructor then calls the function itself. That is what a single stop
+  state does for a callback registered after the stop request.
+- **Callbacks of one fused token can run at the same time.** One stop state
+  executes its registered callbacks on the thread that made the request. A
+  fused token has two such threads. `Serial` holds in the control and fails
+  with two tokens.
+- **So two functions can wait for each other.** If each destroys the other's
+  callback object, each destructor waits for a function that is executing on
+  another thread, as `[stoptoken.concepts]` requires, and neither returns.
+  With one stop state the two functions execute on one thread and no
+  destructor waits. The draft does not say that callbacks of one token are
+  not executed concurrently, so this is a difference a user of *`stoken-t`*
+  can observe, not a violation of the concept as written.
+
+Not modeled: `stop_possible` and disengaged tokens, more than one call to
+`request_stop` on a stop state, and the sender and operation state that
+*`stop-when`* produces.
