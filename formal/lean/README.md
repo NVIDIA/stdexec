@@ -145,6 +145,16 @@ models. Core Lean 4 only, no Mathlib.
   that is sound. With the `default_domain` default going to any object that
   has a completion scheduler (cplusplus/sender-receiver#391), a scheduler
   that relies on it agrees with its schedule-sender.
+- `StdExec/Program.lean` — `read_env`, `write_env`, `sync_wait`, and sender
+  expressions built from the modeled senders. `sync_wait`'s receiver gives a
+  true and coherent environment, so the chain of "true if its environment
+  is" has a first link: for a program in which no `write_env` writes a start
+  scheduler or a domain, everything it advertises under `sync_wait` is true.
+  What `read_env` reads in a true environment is true. `write_env` is
+  believed: a written start scheduler or domain can be false, and writing
+  one without the other can fail the *Mandates* proposed in
+  cplusplus/sender-receiver#387. `sync_wait` is dispatched on where its
+  result is delivered, not on where it waits.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -164,7 +174,7 @@ models. Core Lean 4 only, no Mathlib.
    `when_all`); dispatch end to end (done for `then`, `upon_error`,
    `upon_stopped`, `continues_on`, `let`, `starts_on`, `on`, `when_all` and
    `bulk`); the senders run through the queries of `SchedQueries.lean`
-   (done).
+   (done); whole programs under `sync_wait` (done).
 
 ## Status
 
