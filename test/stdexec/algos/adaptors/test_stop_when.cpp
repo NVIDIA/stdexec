@@ -20,6 +20,11 @@
 
 #include <test_common/receivers.hpp>
 
+#include <functional>
+#include <optional>
+#include <thread>
+#include <utility>
+
 #if __has_include(<stop_token>)
 
 #  include <stop_token>
@@ -230,5 +235,93 @@ namespace
     }
   }
 #  endif
+#endif
+
+  // A stop token that runs a hook each time a callback is registered with
+  // it, before the registration. It lets a test act between the two
+  // registrations that a callback of stop-when's fused token makes.
+  struct hooked_token
+  {
+    template <class Fn>
+    struct callback_type
+    {
+      template <class Init>
+      explicit callback_type(hooked_token token, Init&& init)
+        : cb_((std::invoke(*token.hook_), token.token_), std::forward<Init>(init))
+      {}
+
+     private:
+      ex::inplace_stop_callback<Fn> cb_;
+    };
+
+    [[nodiscard]]
+    bool stop_requested() const noexcept
+    {
+      return token_.stop_requested();
+    }
+
+    [[nodiscard]]
+    bool stop_possible() const noexcept
+    {
+      return token_.stop_possible();
+    }
+
+    bool operator==(hooked_token const &) const noexcept = default;
+
+    ex::inplace_stop_token        token_;
+    std::function<void()> const * hook_;
+  };
+
+  static_assert(ex::stoppable_token<hooked_token>);
+
+#if !STDEXEC_USE_MODULES()
+  // TODO: figure out why this fails in a modules build
+  TEST_CASE("a stop request during the registration of a fused callback does not run it on "
+            "another thread",
+            "[adaptors][stop-when]")
+  {
+    // A callback of the fused token registers with stop-when's token and then
+    // with the receiver's. A stop request on the first token that arrives in
+    // between must not call the function from the requesting thread: the
+    // function may complete the operation and destroy the callback, and the
+    // constructor is still using it. The constructor calls the function
+    // instead, as it does for a token that is already stopped.
+    ex::inplace_stop_source first, second;
+
+    std::function<void()> const hook = [&]
+    {
+      std::thread([&] { first.request_stop(); }).join();
+    };
+
+    int             calls             = 0;
+    int             callsAfterRequest = -1;
+    std::thread::id fnThread;
+
+    std::function<void()> const check = [&]
+    {
+      hook();
+      callsAfterRequest = calls;
+    };
+
+    ex::sync_wait(
+      ex::__stop_when(ex::read_env(ex::get_stop_token)
+                        | ex::then(
+                          [&](auto token) noexcept
+                          {
+                            auto fn = [&]() noexcept
+                            {
+                              ++calls;
+                              fnThread = std::this_thread::get_id();
+                            };
+                            using cb_t = decltype(token)::template callback_type<decltype(fn)>;
+                            std::optional<cb_t> cb(std::in_place, std::move(token), fn);
+                          }),
+                      first.get_token())
+      | ex::write_env(ex::prop(ex::get_stop_token, hooked_token{second.get_token(), &check})));
+
+    REQUIRE(callsAfterRequest == 0);
+    REQUIRE(calls == 1);
+    REQUIRE(fnThread == std::this_thread::get_id());
+  }
 #endif
 }  // namespace

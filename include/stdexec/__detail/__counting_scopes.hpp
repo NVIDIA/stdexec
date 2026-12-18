@@ -466,8 +466,17 @@ namespace STDEXEC
           //       by checking the joining bit; it doesn't matter whether the
           //       scope is open or closed, only whether a join-sender is
           //       pending or not.
-          auto const __new_state = (__new_count == 0ul && __is_joining(__bits) ? __closed
-                                                                               : __state(__bits));
+          //
+          // @note We keep the joining bit set in the joined state. The join
+          //       operations registered with *this are dequeued below, after
+          //       this update to __bits_ has been published, and a join
+          //       operation that starts in between must not complete inline:
+          //       completing it can destroy *this. The joining bit tells
+          //       __start_join_sender to look at __registered_join_ops_
+          //       instead.
+          auto const __new_state = (__new_count == 0ul && __is_joining(__bits)
+                                      ? __closed | __join_running
+                                      : __state(__bits));
 
           STDEXEC_ASSERT(__new_count < __count(__bits));
 
@@ -477,7 +486,8 @@ namespace STDEXEC
         // relaxed is sufficient here because the CAS loop we're about to run
         // won't complete until we've synchronized with acquire-release
         // semantics
-        auto        __old_bits = __bits_.load(__std::memory_order_relaxed);
+        auto __old_bits = __bits_.load(__std::memory_order_relaxed);
+        STDEXEC_ATTRIBUTE(indeterminate)
         std::size_t __new_bits;  // intentionally uninitialized
 
         // [exec.simple.counting.mem] paragraph 7
@@ -506,6 +516,10 @@ namespace STDEXEC
           // [exec.simple.counting.mem] paragraph 8 continued...
           // [state has been updated to joined so] call complete() on all
           // objects registered with *this
+          //
+          // @note dequeuing the registered join operations is the last use of
+          //       *this; once it is done, any join operation can complete and
+          //       destroy the scope.
           __complete_registered_join_operations();
         }
         else
@@ -524,12 +538,26 @@ namespace STDEXEC
         {
           // [exec.simple.counting.mem] para (9.1)
           // unused, unused-and-closed, or joined -> joined
-          //
-          // @note there's a spec bug; we need to move to the joined
-          //       state and return true when count is zero, regardless
-          //       of state
           if (__count(__old_bits) == 0ul)
           {
+            if (__is_joining(__old_bits))
+            {
+              // The last associated operation found join operations pending
+              // when it disassociated, and moved the scope to the joined
+              // state. It may not have dequeued those operations yet, and it
+              // uses *this until it has. So we must not complete inline
+              // unless the dequeue has happened; otherwise our completion
+              // could destroy the scope while it is still in use.
+              //
+              // __register tells us which it is: it fails if the list has
+              // been dequeued, and otherwise it adds __join_op to the list
+              // that is about to be dequeued and completed.
+              //
+              // This state is final so there is no need for a CAS, and
+              // __register synchronizes with the dequeue.
+              return !__register(__join_op);
+            }
+
             auto const __new_bits = __make_bits(__count(__old_bits), __closed);
 
             STDEXEC_ASSERT(__is_joined(__new_bits));
@@ -603,6 +631,11 @@ namespace STDEXEC
       //   closed-and-joining = any count | __join_running | __join_needed | __closed
       //   unused-and-closed  = zero      |                                  __closed
       //   joined             = zero      |                                  __closed
+      //                     or zero      | __join_running |                 __closed
+      //
+      // The second representation of joined is the one that the last
+      // associated operation leaves behind when it finds join operations
+      // pending. See __disassociate and __start_join_sender.
       //
       // INVARIANT: __bits_ = (count << 3) | (state & 7)
       __std::atomic<std::size_t> __bits_{0ul};
@@ -638,16 +671,18 @@ namespace STDEXEC
         return !__is_open(__bits);
       }
 
-      // returns true in the joined state, which shares a representation with
-      // the unused-and-closed state; for the scope to be fully joined, the
-      // number of outstanding associated operations must be zero, so we check
-      // for exact equality with __closed rather than using it as a bit mask
+      // returns true in the joined state, one representation of which is
+      // shared with the unused-and-closed state; for the scope to be fully
+      // joined, the number of outstanding associated operations must be zero,
+      // so, apart from the joining bit, we check for exact equality with
+      // __closed rather than using it as a bit mask
       static constexpr bool __is_joined(std::size_t __bits) noexcept
       {
-        return __bits == __closed;
+        return (__bits & ~__join_running) == __closed;
       }
 
-      // returns true in the open-and-joining and closed-and-joining states
+      // returns true in the open-and-joining and closed-and-joining states,
+      // and in the joined state if it was reached from one of those
       static constexpr bool __is_joining(std::size_t __bits) noexcept
       {
         return (__bits & __join_running) != 0ul;
@@ -663,10 +698,9 @@ namespace STDEXEC
       // returns true if the destructor is safe to run
       static constexpr bool __destructible(std::size_t __bits) noexcept
       {
-        // acceptable terminal states are __bits == 0 and __bits == __closed; we
-        // can check for both at once by expecting __bits with the __closed bit
-        // cleared to be equal to zero
-        return (__bits & ~__closed) == 0ul;
+        // acceptable terminal states are unused (__bits == 0),
+        // unused-and-closed, and joined
+        return __bits == 0ul || __is_joined(__bits);
       }
 
       // extracts from __bits what the spec calls count, which is the number of

@@ -487,7 +487,7 @@ namespace STDEXEC
           size_t __increments = 1;
           if constexpr (!_BulkState::__parallelize)
           {
-            __increments = static_cast<size_t>(__state->__size_);
+            __increments = __state->__size_ > 0 ? static_cast<size_t>(__state->__size_) : size_t{0};
           }
           for (size_t __i = __begin; __i < __begin + __increments; __i++)
           {
@@ -502,7 +502,11 @@ namespace STDEXEC
           if constexpr (!_BulkState::__parallelize)
           {
             __begin = 0;
-            __end   = static_cast<size_t>(__state->__size_);
+            __end   = __state->__size_ > 0 ? static_cast<size_t>(__state->__size_) : size_t{0};
+          }
+          if (__begin == __end)
+          {
+            return;
           }
           __visit([&](auto& __values)
                   { STDEXEC::__apply(__state->__fun_, __values, __begin, __end); },
@@ -626,7 +630,7 @@ namespace STDEXEC
           __state_.__forward_args_ = __r;
 
           auto __scheduler = __sched_;
-          auto __size      = static_cast<size_t>(__state_.__size_);
+          auto __size = __state_.__size_ > 0 ? static_cast<size_t>(__state_.__size_) : size_t{0};
 
           auto __storage = __state_.__prepare_storage_for_backend(&__state_);
           // This might destroy the `this` object.

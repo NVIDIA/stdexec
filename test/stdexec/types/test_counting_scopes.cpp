@@ -24,9 +24,16 @@
 #if STDEXEC_USE_MODULES()
 import std;
 #else
+#  include <algorithm>
 #  include <atomic>
 #  include <concepts>
+#  include <cstring>
+#  include <exception>
+#  include <iterator>
+#  include <memory>
+#  include <new>
 #  include <optional>
+#  include <thread>
 #  include <type_traits>
 #endif
 
@@ -295,5 +302,124 @@ namespace
                    true);
 
     ex::sync_wait(scope.join());
+  }
+
+  // A receiver for a join-sender that completes inline. If it is given a
+  // scope, it destroys the scope and zeroes its storage.
+  template <class Scope>
+  struct join_receiver
+  {
+    using receiver_concept = ex::receiver_t;
+
+    void set_value() noexcept
+    {
+      if (scope_ != nullptr)
+      {
+        std::destroy_at(scope_);
+        std::memset(static_cast<void*>(scope_), 0, sizeof(Scope));
+      }
+
+      done_->fetch_add(1, std::memory_order_release);
+    }
+
+    void set_error(auto&&) noexcept
+    {
+      std::terminate();
+    }
+
+    void set_stopped() noexcept
+    {
+      std::terminate();
+    }
+
+    auto get_env() const noexcept
+    {
+      return ex::prop(ex::get_start_scheduler, ex::inline_scheduler());
+    }
+
+    std::atomic<int>* done_;
+    Scope*            scope_;
+  };
+
+  SCOPE_TEST_CASE("a scope can be destroyed as soon as any join-sender completes")
+  {
+    // Join operation A is registered with the scope while one association is
+    // outstanding. Then one thread ends the association while another starts
+    // join operation B, which destroys the scope when it completes. If B
+    // starts after the scope is joined but before the disassociating thread
+    // has finished with the scope, B completes inline, and the disassociating
+    // thread must not use the scope again.
+    using assoc_t = decltype(std::declval<TestType&>().get_token().try_associate());
+
+    alignas(TestType) unsigned char storage[sizeof(TestType)];
+
+    std::optional<assoc_t> assoc;
+    std::atomic<int>       go{0};
+    std::atomic<int>       ack{0};
+    std::atomic<bool>      quit{false};
+
+    std::thread disassociater{[&]() noexcept
+                              {
+                                for (int seen = 0;; ++seen)
+                                {
+                                  while (go.load(std::memory_order_acquire) == seen)
+                                  {
+                                    if (quit.load(std::memory_order_relaxed))
+                                    {
+                                      return;
+                                    }
+                                  }
+
+                                  assoc.reset();
+                                  ack.fetch_add(1, std::memory_order_release);
+                                }
+                              }};
+
+    bool scopeUsedAfterDestruction = false;
+    bool joinsCompleted            = true;
+
+    for (int i = 0; i < 100'000 && !scopeUsedAfterDestruction; ++i)
+    {
+      auto* scope = ::new (static_cast<void*>(storage)) TestType;
+
+      std::atomic<int> done{0};
+
+      assoc.emplace(scope->get_token().try_associate());
+
+      auto opA = ex::connect(scope->join(), join_receiver<TestType>{&done, nullptr});
+      auto opB = ex::connect(scope->join(), join_receiver<TestType>{&done, scope});
+
+      // one association is outstanding so this registers opA with the scope
+      ex::start(opA);
+
+      go.fetch_add(1, std::memory_order_release);
+
+      // vary when opB starts relative to the end of the association
+      for (int spin = i % 32; spin > 0; --spin)
+      {
+        (void) ack.load(std::memory_order_relaxed);
+      }
+
+      ex::start(opB);
+
+      while (ack.load(std::memory_order_acquire) != i + 1)
+      {
+        // wait for the association to end
+      }
+
+      // the scope's storage was zeroed when opB completed
+      scopeUsedAfterDestruction = std::any_of(std::begin(storage),
+                                              std::end(storage),
+                                              [](unsigned char byte) noexcept
+                                              { return byte != 0; });
+
+      joinsCompleted = joinsCompleted && done.load(std::memory_order_acquire) == 2;
+    }
+
+    quit.store(true, std::memory_order_relaxed);
+    disassociater.join();
+
+    REQUIRE(!scopeUsedAfterDestruction);
+    REQUIRE(joinsCompleted);
   }
 }  // namespace
