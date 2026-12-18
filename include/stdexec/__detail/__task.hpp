@@ -342,13 +342,11 @@ namespace STDEXEC
 
       if constexpr (__task::__has_allocator_compatible_with<_Env, __allocator_t>)
       {
-        return std::is_nothrow_invocable_v<get_allocator_t, _Env const &>
-            && std::is_nothrow_constructible_v<__allocator_t,
-                                               std::invoke_result_t<get_allocator_t, _Env const &>>;
+        return noexcept(__allocator_t(get_allocator(__declval<_Env const &>())));
       }
       else if constexpr (__std::default_initializable<__allocator_t>)
       {
-        return std::is_nothrow_default_constructible_v<__allocator_t>;
+        return noexcept(__allocator_t());
       }
       else
       {
@@ -369,7 +367,7 @@ namespace STDEXEC
       }
       else if constexpr (__std::default_initializable<__allocator_t>)
       {
-        return __allocator_t{};
+        return __allocator_t();
       }
       else
       {
@@ -386,38 +384,28 @@ namespace STDEXEC
 
       if constexpr (__task::__same_start_scheduler<__start_scheduler_t, _Env>)
       {
-        return std::is_nothrow_invocable_v<get_start_scheduler_t, _Env const &>
-            && std::is_nothrow_constructible_v<
-                 __start_scheduler_t,
-                 std::invoke_result_t<get_start_scheduler_t, _Env const &>>;
+        return noexcept(STDEXEC::get_start_scheduler(__declval<_Env const &>()));
       }
       else if constexpr (__task::__sched_constructible_from_sched_and_alloc<__start_scheduler_t,
                                                                             _Env>)
       {
-        return std::is_nothrow_invocable_v<get_start_scheduler_t, _Env const &>
-            && std::is_nothrow_invocable_v<get_scheduler_allocator_t, _Env const &>
-            && std::is_nothrow_constructible_v<
-                 __start_scheduler_t,
-                 std::invoke_result_t<get_start_scheduler_t, _Env const &>,
-                 std::invoke_result_t<get_scheduler_allocator_t, _Env const &>>;
+        return noexcept(
+          __start_scheduler_t(STDEXEC::get_start_scheduler(__declval<_Env const &>()),
+                              STDEXEC::get_scheduler_allocator(__declval<_Env const &>())));
       }
       else if constexpr (__task::__sched_constructible_from_sched<__start_scheduler_t, _Env>)
       {
-        return std::is_nothrow_invocable_v<get_start_scheduler_t, _Env const &>
-            && std::is_nothrow_constructible_v<
-                 __start_scheduler_t,
-                 std::invoke_result_t<get_start_scheduler_t, _Env const &>>;
+        return noexcept(
+          __start_scheduler_t(STDEXEC::get_start_scheduler(__declval<_Env const &>())));
       }
       else if constexpr (__task::__sched_constructible_from_alloc<__start_scheduler_t, _Env>)
       {
-        return std::is_nothrow_invocable_v<get_scheduler_allocator_t, _Env const &>
-            && std::is_nothrow_constructible_v<
-                 __start_scheduler_t,
-                 std::invoke_result_t<get_scheduler_allocator_t, _Env const &>>;
+        return noexcept(
+          __start_scheduler_t(STDEXEC::get_scheduler_allocator(__declval<_Env const &>())));
       }
       else if constexpr (__std::default_initializable<__start_scheduler_t>)
       {
-        return std::is_nothrow_constructible_v<__start_scheduler_t>;
+        return noexcept(__start_scheduler_t());
       }
       else
       {
@@ -469,11 +457,11 @@ namespace STDEXEC
       using __own_env_t = __environment_type<_TaskEnv, _Env>;
       if constexpr (__std::constructible_from<__own_env_t, _Env const &>)
       {
-        return std::is_nothrow_constructible_v<__own_env_t, _Env const &>;
+        return noexcept(__own_env_t(__declval<_Env const &>()));
       }
       else if constexpr (__std::default_initializable<__own_env_t>)
       {
-        return std::is_nothrow_default_constructible_v<__own_env_t>;
+        return noexcept(__own_env_t());
       }
       else
       {
@@ -502,16 +490,15 @@ namespace STDEXEC
     {
       if constexpr (__std::constructible_from<_TaskEnv, __environment_type<_TaskEnv, _Env> const &>)
       {
-        return std::is_nothrow_constructible_v<_TaskEnv,
-                                               __environment_type<_TaskEnv, _Env> const &>;
+        return noexcept(_TaskEnv(__declval<__environment_type<_TaskEnv, _Env> const &>()));
       }
       else if constexpr (__std::constructible_from<_TaskEnv, _Env const &>)
       {
-        return std::is_nothrow_constructible_v<_TaskEnv, _Env const &>;
+        return noexcept(_TaskEnv(__declval<_Env const &>()));
       }
       else if constexpr (__std::default_initializable<_TaskEnv>)
       {
-        return std::is_nothrow_default_constructible_v<_TaskEnv>;
+        return noexcept(_TaskEnv());
       }
       else
       {
@@ -545,14 +532,11 @@ namespace STDEXEC
       using __stop_token_t  = __stop_token_type<_TaskEnv>;
       if constexpr (__not_same_as<__stop_token_t, stop_token_of_t<_Env>>)
       {
-        return std::is_nothrow_constructible_v<__stop_source_t>;
+        return noexcept(__stop_source_t());
       }
       else
       {
-        return std::is_nothrow_invocable_v<get_stop_token_t, _Env const &>
-            && std::is_nothrow_constructible_v<
-                 __stop_token_t,
-                 std::invoke_result_t<get_stop_token_t, _Env const &>>;
+        return noexcept(__stop_token_t(STDEXEC::get_stop_token(__declval<_Env const &>())));
       }
     }
 
@@ -573,7 +557,7 @@ namespace STDEXEC
       using __mk_env_t  = __environment_type<_TaskEnv, __env_t>;
       return __nothrow_mk_own_env<_TaskEnv, __env_t>()
           && (__same_as<__box_env_t, __mk_env_t>
-              || std::is_nothrow_constructible_v<__box_env_t, __mk_env_t>)
+              || __nothrow_constructible_from<__box_env_t, __mk_env_t>)
           && __nothrow_opstate_constructible<_TaskEnv, __env_t>();
     }
   }  // namespace __task
