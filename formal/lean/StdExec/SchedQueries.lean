@@ -36,7 +36,7 @@ On top of them:
 
 ## Where this departs from the draft
 
-The model follows the proposed resolutions of five defects, not the draft's
+The model follows the proposed resolutions of six defects, not the draft's
 current wording:
 
 1. The defaults of `get_completion_scheduler` and `get_completion_domain` for
@@ -55,6 +55,11 @@ current wording:
 5. An advertised completion domain has to *cover* the domain tag of the
    resource a completion happens on, not equal it (#367). See
    `CompletionLaws`.
+6. The `default_domain` default of `get_completion_domain` applies to any
+   object that has a completion scheduler for the tag, when an environment
+   was supplied, not only to schedulers (#391). A scheduler asked with an
+   environment is its own value completion scheduler, so with 1 it keeps the
+   default for the value tag and has none for the others.
 
 After 2 and 3 nothing consumes `get_scheduler(env)`: `getDomain_congr` shows
 that `get_domain` does not depend on it.
@@ -321,11 +326,11 @@ variable (w)
 
 /-- `get_completion_domain<t>(o, envs...)` for a completion tag `t`: the
 object's answer; else its `t` completion scheduler's answer about value
-completions; else `default_domain`, but only for the value tag, and only when
-the object is a scheduler and an environment was supplied.
+completions; else `default_domain`, when the object has a `t` completion
+scheduler and an environment was supplied.
 
-The draft applies that default to every tag, as it does for
-`get_completion_scheduler`. -/
+The draft gives that default to schedulers only, and for every tag
+(cplusplus/sender-receiver#366, #391). -/
 noncomputable def complDomainOf (t : Tag) (o : O) (e? : Option (Env Q β)) :
     Option (Dom D) :=
   match w.complDomain (some t) o e? with
@@ -335,7 +340,7 @@ noncomputable def complDomainOf (t : Tag) (o : O) (e? : Option (Env Q β)) :
         (fun s => w.complDomain (some .value) s e?) with
     | some d => some d
     | none =>
-      if t = Tag.value ∧ w.isSched o = true ∧ e?.isSome = true then
+      if (w.getComplSched t o e?).isSome = true ∧ e?.isSome = true then
         some (.tag w.defaultDomain)
       else none
 
@@ -351,24 +356,32 @@ noncomputable def getComplDomain :
 
 variable {w}
 
-/-- A scheduler asked with an environment always has a value completion
-domain. -/
-theorem complDomainOf_sched {o : O} (e : Env Q β) (ho : w.isSched o = true) :
-    ∃ d, w.complDomainOf .value o (some e) = some d := by
+/-- **An object with a completion scheduler for a tag, asked with an
+environment, has a completion domain for it.** -/
+theorem complDomainOf_of_sched {t : Tag} {o : O} (e : Env Q β)
+    (hk : (w.getComplSched t o (some e)).isSome = true) :
+    ∃ d, w.complDomainOf t o (some e) = some d := by
   unfold complDomainOf
   split
   · exact ⟨_, rfl⟩
   · split
     · exact ⟨_, rfl⟩
-    · exact ⟨.tag w.defaultDomain, by simp [ho]⟩
+    · exact ⟨.tag w.defaultDomain, by simp [hk]⟩
 
-/-- An object has an error or stopped completion domain only if it answers
-the query itself, or names a completion scheduler for that tag that does. -/
+/-- A scheduler asked with an environment has a value completion domain, if
+the chase from it ends. -/
+theorem complDomainOf_sched {o : O} (e : Env Q β)
+    (hk : (w.getComplSched .value o (some e)).isSome = true) :
+    ∃ d, w.complDomainOf .value o (some e) = some d :=
+  complDomainOf_of_sched e hk
+
+/-- An object has a completion domain for a tag only if it answers the
+query itself, or has a completion scheduler for that tag. -/
 theorem complDomainOf_eq_none {t : Tag} {o : O} {e? : Option (Env Q β)}
     (h : w.complDomain (some t) o e? = none)
-    (hs : w.getComplSched t o e? = none) (ht : t ≠ .value) :
+    (hs : w.getComplSched t o e? = none) :
     w.complDomainOf t o e? = none := by
-  simp [complDomainOf, h, hs, ht]
+  simp [complDomainOf, h, hs]
 
 /-- Without its own answer for `void`, an object's `void` completion domain is
 its value completion domain. -/
@@ -475,13 +488,15 @@ theorem getStartScheduler_hideSched (e : Env Q β) :
   simp [getStartScheduler]
 
 /-- An environment with a start scheduler but no domain of its own is in that
-scheduler's value completion domain, which always exists. -/
+scheduler's value completion domain, which exists if the chase from the
+scheduler ends. -/
 theorem getDomain_of_start {e : Env Q β} {v : β w.getStartSchedulerQ}
-    (hd : e w.getDomainQ = none) (hs : e w.getStartSchedulerQ = some v) :
+    (hd : e w.getDomainQ = none) (hs : e w.getStartSchedulerQ = some v)
+    (hk : (w.getComplSched .value (w.toStartSched v)
+      (some (w.hideSched e))).isSome = true) :
     w.complDomainOf .value (w.toStartSched v) (some (w.hideSched e))
       = some (w.getDomain e) := by
-  obtain ⟨d, hdom⟩ :=
-    complDomainOf_sched (w := w) (w.hideSched e) (w.toStartSched_isSched v)
+  obtain ⟨d, hdom⟩ := complDomainOf_sched (w := w) (w.hideSched e) hk
   simp [getDomain, hd, getStartScheduler, hs, getComplDomain, hdom]
 
 /-- **`get_domain` does not depend on `get_scheduler`.** Two environments that
@@ -582,7 +597,11 @@ theorem InlineLaws.domain_of_start {i : O} (h : w.InlineLaws i) {e : Env Q β}
     {v : β w.getStartSchedulerQ} (hd : e w.getDomainQ = none)
     (hs : e w.getStartSchedulerQ = some v) (hi : w.toStartSched v = i) :
     w.getDomain e = .tag w.defaultDomain := by
-  have h1 := SchedSpec.getDomain_of_start hd hs
+  have hk : (w.getComplSched .value (w.toStartSched v)
+      (some (w.hideSched e))).isSome = true := by
+    rw [hi, h.complSched_of_no_start (hideSched_getStartSchedulerQ e)]
+    rfl
+  have h1 := SchedSpec.getDomain_of_start hd hs hk
   rw [hi] at h1
   have h2 : w.complDomainOf .value i (some (w.hideSched e))
       = some (.tag w.defaultDomain) := by

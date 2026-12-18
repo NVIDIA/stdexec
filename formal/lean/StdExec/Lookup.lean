@@ -38,7 +38,7 @@ from those tables, and proves what the queries then return.
   answer `get_completion_domain<Tag>` only for the tags it has no completion
   scheduler for.** The rest comes from the completion scheduler.
 * `schedOnly_sched`, `schedOnly_dom`: `schedule(sch)` needs to answer one
-  query. `schedulerLaws_schedOnly`: then the scheduler and its
+  query. `schedulerLaws_schedOnly`: then every scheduler and its
   schedule-sender agree on every completion query (`[exec.sched]`/6).
 * `getComplDomain_void`: the lookup for `void` is `Algo.completionDomain`.
 * `envMandate_iff`, `attrsMandate_iff`: **the two *Mandates* proposed in
@@ -48,35 +48,35 @@ from those tables, and proves what the queries then return.
   passes. `attrsMandate_min`: a sender that never answers both queries for
   one tag passes whatever it is. `exGeneral_envMandate`: the environment of
   `Coherent.lean` that is true and not coherent does not pass.
+* `Beh.Static` and the `*_static` theorems: **no sender of the model
+  advertises a completion scheduler or domain for a tag it has no
+  completion signature for**, whatever the environment. For the senders
+  built from a join (`let`, `upon_*`, `continues_on` over any
+  schedule-sender, `affine`, `when_all`) this needs nothing of the children.
 * `completionLaws`: the queries, over the tables of any sender that is
-  `Lawful`, meet `CompletionLaws`. `Lawful` is `Sound` plus the static rule
-  that nothing is advertised for a tag without a completion signature. It
-  is proved here for `just`, `schedule` and `continues_on` only.
+  `Lawful`, meet `CompletionLaws`. `Lawful` is `Sound` and `Static`; the
+  `*_lawful` theorems give it for each sender that has a soundness theorem.
 
 ## A scheduler that does not answer the domain query
 
-`[exec.get.compl.domain]`/2 gives a scheduler asked with an environment
-`default_domain` when nothing else answers. Its third bullet asks the
-completion scheduler with *`TRY-QUERY`*, which has no such default. So for
-a scheduler that relies on the default:
+As drafted, `[exec.get.compl.domain]`/2 gives `default_domain` to a
+scheduler only. A sender that named such a scheduler as a completion
+scheduler, and did not answer the domain query itself, had no completion
+domain, and so disagreed with the scheduler, which `[exec.sched]`/6
+forbids. With the resolution proposed in cplusplus/sender-receiver#391 the
+default goes to any object with a completion scheduler for the tag:
 
-* its own value completion domain is `default_domain`
-  (`getComplDomain_sch`);
-* a sender that names it as a completion scheduler, and does not answer the
-  domain query itself, has no completion domain
-  (`schedOnly_dom_of_no_answer`);
-* so the scheduler and such a schedule-sender do not agree
-  (`not_schedulerLaws_schedOnly`), which `[exec.sched]`/6 requires.
-
-With every scheduler answering the query, as
-cplusplus/sender-receiver#379 proposes for the standard ones, the case does
-not arise.
+* `getComplDomain_sch`: the scheduler's own value completion domain is
+  still its answer, else `default_domain`;
+* `schedOnly_dom_default`: the sender's is now `default_domain` too;
+* `schedulerLaws_schedOnly` needs no assumption about what schedulers
+  answer.
 
 ## Baseline
 
 The draft as amended by the proposed resolutions of
-cplusplus/sender-receiver#365, #366, #367, #377, #378, #379 and #380. #387
-is not assumed: its *Mandates* are what is checked.
+cplusplus/sender-receiver#365, #366, #367, #377, #378, #379, #380 and
+#391. #387 is not assumed: its *Mandates* are what is checked.
 
 ## Not modeled
 
@@ -184,6 +184,22 @@ def lookup (p : Places Sch R D) (dflt : D) :
 
 variable {sd : Sch → Option D} {dflt : D}
 
+@[simp] theorem lookupSpec_default :
+    (lookupSpec sd dflt).defaultDomain = dflt := rfl
+
+/-- What an object gets from a completion scheduler: the scheduler's answer
+to `get_completion_domain<set_value_t>`, else `default_domain` if an
+environment was supplied. -/
+def schedDomain (sd : Sch → Option D) (dflt : D) (hasEnv : Bool) (s : Sch) :
+    Option (Dom D) :=
+  match sd s with
+  | some d => some (.tag d)
+  | none => if hasEnv then some (.tag dflt) else none
+
+@[simp] theorem schedDomain_some (f : Sch → D) (dflt : D) (b : Bool)
+    (s : Sch) : schedDomain (fun s => some (f s)) dflt b s = some (.tag (f s))
+    := rfl
+
 /-! ### Schedulers -/
 
 theorem recurse_sch (e? : Option (LEnv Sch D)) (s : Sch) :
@@ -218,9 +234,7 @@ theorem getComplDomain_sch (s : Sch) (v : LEnv Sch D) :
   cases h : sd s with
   | some d => rfl
   | none =>
-    have hi : (lookupSpec sd dflt).isSched (.sch s) = true := rfl
-    simp [hraw, h, hi]
-    rfl
+    simp [hraw, h]
 
 /-! ### Attributes -/
 
@@ -239,32 +253,32 @@ theorem getComplSched_attrs (t : Tag) (a : Raw Sch D)
   | some s => exact recurse_sch e? s
 
 /-- **The completion domain of a sender for a tag: its own answer, else
-what its completion scheduler for that tag answers.** -/
+what its completion scheduler for that tag answers, else `default_domain`
+if it has such a scheduler and an environment was supplied.** -/
 theorem getComplDomain_attrs (t : Tag) (a : Raw Sch D)
     (e? : Option (LEnv Sch D)) :
     (lookupSpec sd dflt).getComplDomain (some t) (.attrs a) e?
       = match a.dom (e?.map StartEnv.ofEnv) (some t) with
         | some d => some d
         | none =>
-          (a.sched (e?.map StartEnv.ofEnv) t).bind fun s =>
-            (sd s).map .tag := by
+          (a.sched (e?.map StartEnv.ofEnv) t).bind
+            (schedDomain sd dflt e?.isSome) := by
   show (lookupSpec sd dflt).complDomainOf t (.attrs a) e? = _
   have hraw : (lookupSpec sd dflt).complDomain (some t) (.attrs a) e?
       = a.dom (e?.map StartEnv.ofEnv) (some t) := rfl
   have hs : ∀ s, (lookupSpec sd dflt).complDomain (some .value) (.sch s) e?
       = (sd s).map .tag := fun _ => by simp [lookupSpec]
-  have hi : (lookupSpec sd dflt).isSched (.attrs a) = false := rfl
   unfold SchedSpec.complDomainOf
   rw [hraw, getComplSched_attrs]
   cases hd : a.dom (e?.map StartEnv.ofEnv) (some t) with
   | some d => rfl
   | none =>
     cases hk : a.sched (e?.map StartEnv.ofEnv) t with
-    | none => simp [hi]
+    | none => simp
     | some s =>
       cases hsd : sd s with
-      | none => simp [hs, hsd, hi]
-      | some d => simp [hs, hsd]
+      | none => cases e? <;> simp [hs, hsd, schedDomain]
+      | some d => simp [hs, hsd, schedDomain]
 
 /-! ### Environments -/
 
@@ -444,10 +458,10 @@ def schedAttrs (o : Obj Sch D) : Obj Sch D :=
   | .sch s => .attrs (.schedOnly s)
   | .attrs a => .attrs a
 
-/-- **A scheduler and its schedule-sender agree on every completion query**
-(`[exec.sched]`/6), when every scheduler answers
+/-- **Every scheduler and its schedule-sender agree on every completion
+query** (`[exec.sched]`/6), whether or not the scheduler answers
 `get_completion_domain<set_value_t>`. -/
-theorem schedulerLaws_schedOnly (h : ∀ s, (sd s).isSome = true) :
+theorem schedulerLaws_schedOnly :
     (lookupSpec sd dflt).SchedulerLaws schedAttrs where
   self := by
     intro o r ho hr
@@ -470,22 +484,21 @@ theorem schedulerLaws_schedOnly (h : ∀ s, (sd s).isSome = true) :
     cases o with
     | attrs a => cases ho
     | sch s =>
-      obtain ⟨d, hd⟩ := Option.isSome_iff_exists.1 (h s)
       have hraw : ∀ t?, (lookupSpec sd dflt).complDomain t? (.sch s) e?
           = if t? = some Tag.value then (sd s).map .tag else none :=
         fun _ => rfl
       have hof : ∀ t, (lookupSpec sd dflt).complDomainOf t (.sch s) e?
-          = if t = .value then some (.tag d) else none := by
+          = if t = .value then schedDomain sd dflt e?.isSome s else none := by
         intro t
         unfold SchedSpec.complDomainOf
         rw [hraw, getComplSched_sch]
-        cases t <;> simp [hd]
+        cases t <;> cases hd : sd s <;> simp [hraw, hd, schedDomain]
       have hat : ∀ t, (lookupSpec sd dflt).getComplDomain (some t)
           (.attrs (.schedOnly s)) e?
-          = if t = .value then some (.tag d) else none := by
+          = if t = .value then schedDomain sd dflt e?.isSome s else none := by
         intro t
         rw [getComplDomain_attrs]
-        cases t <;> simp [Raw.schedOnly, hd]
+        cases t <;> simp [Raw.schedOnly]
       have key : (lookupSpec sd dflt).getComplDomain t? (.sch s) e?
           = (lookupSpec sd dflt).getComplDomain t? (schedAttrs (.sch s)) e?
           := by
@@ -505,25 +518,13 @@ theorem schedulerLaws_schedOnly (h : ∀ s, (sd s).isSome = true) :
       exact Dom.OptEquiv.refl _
 
 /-- **A sender that names, as its value completion scheduler, a scheduler
-that does not answer the domain query has no value completion domain**,
-unless it answers the domain query itself. The scheduler's own is
-`default_domain` (`getComplDomain_sch`). -/
-theorem schedOnly_dom_of_no_answer {s : Sch} (h : sd s = none)
-    (v : LEnv Sch D) :
+that does not answer the domain query is in `default_domain`**, as the
+scheduler is (`getComplDomain_sch`). -/
+theorem schedOnly_dom_default {s : Sch} (h : sd s = none) (v : LEnv Sch D) :
     (lookupSpec sd dflt).getComplDomain (some .value)
-      (.attrs (.schedOnly s)) (some v) = none := by
+      (.attrs (.schedOnly s)) (some v) = some (.tag dflt) := by
   rw [getComplDomain_attrs]
-  simp [Raw.schedOnly, h]
-
-/-- So the two do not agree, which `[exec.sched]`/6 requires. -/
-theorem not_schedulerLaws_schedOnly {s : Sch} (h : sd s = none)
-    (v : LEnv Sch D) : ¬ (lookupSpec sd dflt).SchedulerLaws schedAttrs := by
-  intro hl
-  have := hl.domain_eq (.sch s) (some .value) (some v) rfl
-  rw [getComplDomain_sch] at this
-  simp only [schedAttrs] at this
-  rw [schedOnly_dom_of_no_answer h] at this
-  exact this
+  simp [Raw.schedOnly, schedDomain, h]
 
 end Lookup
 
@@ -711,63 +712,249 @@ theorem sigsOf_hasTag {h : Has} {t : Tag} (ht : h t = true) :
   · exact ⟨.error (), by simp [sigsOf, ht], rfl⟩
   · exact ⟨.stopped, by simp [sigsOf, ht], rfl⟩
 
+/-! #### Nothing is advertised for a tag without a signature -/
+
+/-- `[exec.get.compl.sched]`/6 and `[exec.get.compl.domain]`/3: the sender
+advertises no completion scheduler and no completion domain for a tag it
+has no completion signature for, whatever the environment. -/
+def Beh.Static (b : Beh Sch R D) : Prop :=
+  ∀ e t, ((b.sched e t).isSome = true → b.has e t = true) ∧
+    ((b.dom e t).isSome = true → b.has e t = true)
+
+/-- A join that names a completion scheduler has a live source. -/
+theorem joinSched_has {l : List (Src Sch R D)}
+    (h : (joinSched l).isSome = true) : joinHas l = true := by
+  unfold joinSched at h
+  split at h
+  · rename_i s heq
+    have hs : s ∈ l.filter (·.live) := by
+      rw [heq]
+      exact List.mem_singleton.2 rfl
+    have hs' := List.mem_filter.1 hs
+    exact List.any_eq_true.2 ⟨s, hs'.1, hs'.2⟩
+  · cases h
+
+/-- So has one that names a completion domain. -/
+theorem joinDom_has [DecidableEq D] {ct : D → D → Option D}
+    {l : List (Src Sch R D)} (h : (joinDom ct l).isSome = true) :
+    joinHas l = true := by
+  unfold joinDom at h
+  simp only at h
+  split at h
+  · cases h
+  · rename_i hcond
+    cases hf : l.filter (·.live) with
+    | nil => exact absurd (by simp [hf]) hcond
+    | cons s _ =>
+      have hs : s ∈ l.filter (·.live) := by
+        rw [hf]
+        exact List.mem_cons_self
+      have hs' := List.mem_filter.1 hs
+      exact List.any_eq_true.2 ⟨s, hs'.1, hs'.2⟩
+
+theorem Beh.just_static (p : Places Sch R D) (dfl : Option D) (t' : Tag) :
+    (Beh.just p dfl t').Static := by
+  intro e t
+  by_cases ht : t = t' <;> simp [Beh.just, ht]
+
+theorem Beh.schedule_static (p : Places Sch R D) (s : Sch) :
+    (Beh.schedule p s).Static := by
+  intro e t
+  cases t <;> simp [Beh.schedule, schedOfSched, domOfSched, hasSched]
+
+theorem Beh.scheduleAt_static (p : Places Sch R D) (s : Sch) (u : Site R)
+    (du : Option (Dom D)) : (Beh.scheduleAt p s u du).Static := by
+  intro e t
+  cases t <;> cases hf : p.fails s <;> cases hs : p.stops s <;>
+    simp [Beh.scheduleAt, schedOfSched, hasSched, hf, hs]
+
+theorem Beh.schedStop_static (p : Places Sch R D) (s : Sch)
+    (stp : Bool → Bool) (u : Site R) : (Beh.schedStop p s stp u).Static := by
+  intro e t
+  cases t <;> simp [Beh.schedStop, schedOfSched, domOfSched]
+
+theorem Beh.continuesOn_static (p : Places Sch R D) (c : Beh Sch R D)
+    (s : Sch) : (Beh.continuesOn p c s).Static := by
+  intro e t
+  cases h1 : c.has e .value <;> cases h2 : c.has e .error <;>
+    cases h3 : c.has e .stopped <;> cases hf : p.fails s <;>
+    cases hs : p.stops s <;> cases t <;>
+    simp [Beh.continuesOn, schedCO, domCO, hasCO, Has.any, h1, h2, h3, hf, hs]
+
+theorem Beh.then_static [DecidableEq D] (ct : D → D → Option D) (thr : Bool)
+    {c : Beh Sch R D} (hc : c.Static) : (Beh.then_ ct thr c).Static := by
+  intro e t
+  have hv := hc e .value
+  have he := hc e .error
+  cases t
+  · exact hv
+  · cases thr <;> cases h1 : c.has e .error <;> cases h2 : c.has e .value <;>
+      simp_all [Beh.then_, schedThen, domThen, hasThen]
+  · exact hc e .stopped
+
+theorem Beh.let_static [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag)
+    (thr : Bool) (c n : Beh Sch R D) : (Beh.let_ ct t₀ thr c n).Static :=
+  fun _ _ => ⟨joinSched_has, joinDom_has⟩
+
+theorem Beh.startsOn_static [DecidableEq D] (p : Places Sch R D)
+    (ct : D → D → Option D) (dfl : Option D) (thr : Bool) (s : Sch)
+    (c : Beh Sch R D) : (Beh.startsOn p ct dfl thr s c).Static :=
+  Beh.let_static ct _ thr _ c
+
+theorem Beh.upon_static [DecidableEq D] (ct : D → D → Option D) (t₀ : Tag)
+    (thr : Bool) (c : Beh Sch R D) : (Beh.upon ct t₀ thr c).Static :=
+  fun _ _ => ⟨joinSched_has, joinDom_has⟩
+
+theorem Beh.transfer_static [DecidableEq D] (ct : D → D → Option D)
+    (c ss : Beh Sch R D) : (Beh.transfer ct c ss).Static :=
+  fun _ _ => ⟨joinSched_has, joinDom_has⟩
+
+theorem Beh.unstoppable_static {c : Beh Sch R D} (hc : c.Static) :
+    c.unstoppable.Static :=
+  fun e t => hc e.unstoppable t
+
+theorem Beh.stoppable_static {c : Beh Sch R D} (hc : c.Static) :
+    c.stoppable.Static :=
+  fun e t => hc e.stoppable t
+
+theorem Beh.affine_static [DecidableEq D] (ct : D → D → Option D)
+    (c : Beh Sch R D) (ss : Sch → Beh Sch R D) :
+    (Beh.affine ct c ss).Static := by
+  intro e t
+  cases h : e.start with
+  | none => simp [Beh.affine, h]
+  | some s =>
+    simp only [Beh.affine, h]
+    exact Beh.transfer_static ct c (ss s).unstoppable e t
+
+theorem Beh.whenAll_static [DecidableEq D] (ct : D → D → Option D)
+    (f : Feeds) (thr : Bool) (cs : List (Beh Sch R D)) :
+    (Beh.whenAll ct f thr cs).Static := by
+  intro e t
+  simp only [Beh.whenAll]
+  constructor <;> split <;> simp_all
+
+theorem Beh.parBulk_static (p : Places Sch R D) {c : Beh Sch R D}
+    (hc : c.Static) (s : Sch) : (Beh.parBulk p c s).Static :=
+  fun e t => hc e t
+
+theorem Beh.task_static (p : Places Sch R D) (dfl : Option D)
+    (own : Option Sch) (awaits : List (Beh Sch R D)) :
+    (Beh.task p dfl own awaits).Static := by
+  intro e t
+  cases own <;> cases h : e.start <;> simp [Beh.task, taskSched, h]
+
+theorem Beh.withSched_static {o : StartEnv Sch D → Option Sch}
+    {f : Sch → Beh Sch R D} (hf : ∀ s, (f s).Static) :
+    (Beh.withSched o f).Static := by
+  intro e t
+  cases h : o e with
+  | none => simp [Beh.withSched, Beh.pick, h, Beh.nothing]
+  | some s =>
+    simp only [Beh.withSched, Beh.pick, h]
+    exact hf s e t
+
+theorem Beh.on1_static [DecidableEq D] (p : Places Sch R D)
+    (ct : D → D → Option D) (dfl : Option D) (thr : Bool) (s : Sch)
+    (c : Beh Sch R D) : (Beh.on1 p ct dfl thr s c).Static :=
+  Beh.withSched_static fun o => Beh.continuesOn_static p _ o
+
+theorem Beh.on2_static (p : Places Sch R D) (c : Beh Sch R D) (s : Sch)
+    (k : Beh Sch R D → Beh Sch R D) : (Beh.on2 p c s k).Static :=
+  Beh.withSched_static fun o => Beh.continuesOn_static p _ o
+
+/-! #### Lawful senders -/
+
 /-- What the completion laws ask of a sender: what it advertises is true
 wherever it is started with a true environment, and it advertises nothing
-for a tag it has no completion signature for, whatever the environment
-(`[exec.get.compl.sched]`/6, `[exec.get.compl.domain]`/3). -/
-structure Beh.Lawful (p : Places Sch R D) (ct : D → D → Option D) (dflt : D)
-    (b : Beh Sch R D) : Prop where
-  sound : b.Sound p ct (some dflt)
-  sched_has : ∀ e t s, b.sched e t = some s → b.has e t = true
-  dom_has : ∀ e t d, b.dom e t = some d → b.has e t = true
+for a tag it has no completion signature for. `dfl` is `get_domain` of an
+environment that says nothing (`none`: ill-formed), as in `Let.lean`. -/
+structure Beh.Lawful (p : Places Sch R D) (ct : D → D → Option D)
+    (dfl : Option D) (b : Beh Sch R D) : Prop where
+  sound : b.Sound p ct dfl
+  static : b.Static
 
+section Lawful
+
+variable [DecidableEq D] {p : Places Sch R D} {ct : D → D → Option D}
+  {dfl : Option D}
+
+omit [DecidableEq D] in
 theorem Beh.just_lawful (p : Places Sch R D) (ct : D → D → Option D)
-    (dflt : D) (t' : Tag) : (Beh.just p (some dflt) t').Lawful p ct dflt where
-  sound := Beh.just_sound p ct _ t'
-  sched_has := by
-    intro e t s h
-    simp only [Beh.just] at h ⊢
-    split at h
-    · rename_i ht
-      simp [ht]
-    · cases h
-  dom_has := by
-    intro e t d h
-    simp only [Beh.just] at h ⊢
-    split at h
-    · rename_i ht
-      simp [ht]
-    · cases h
+    (dfl : Option D) (t' : Tag) : (Beh.just p dfl t').Lawful p ct dfl :=
+  ⟨Beh.just_sound p ct dfl t', Beh.just_static p dfl t'⟩
 
+omit [DecidableEq D] in
 theorem Beh.schedule_lawful (p : Places Sch R D) (ct : D → D → Option D)
-    (dflt : D) (s : Sch) : (Beh.schedule p s).Lawful p ct dflt where
-  sound := Beh.schedule_sound p ct _ s
-  sched_has := by
-    intro e t s' h
-    cases t <;> simp_all [Beh.schedule, schedOfSched, hasSched]
-  dom_has := by
-    intro e t d h
-    cases t <;> simp_all [Beh.schedule, domOfSched, hasSched]
+    (dfl : Option D) (s : Sch) : (Beh.schedule p s).Lawful p ct dfl :=
+  ⟨Beh.schedule_sound p ct dfl s, Beh.schedule_static p s⟩
 
+omit [DecidableEq D] in
 theorem Beh.continuesOn_lawful (p : Places Sch R D) (ct : D → D → Option D)
-    (dflt : D) (c : Beh Sch R D) (s : Sch) :
-    (Beh.continuesOn p c s).Lawful p ct dflt where
-  sound := Beh.continuesOn_sound p ct _ c s
-  sched_has := by
-    intro e t s' h
-    cases t <;> simp_all [Beh.continuesOn, schedCO, hasCO]
-  dom_has := by
-    intro e t d h
-    cases t <;> simp_all [Beh.continuesOn, domCO, hasCO]
+    (dfl : Option D) (c : Beh Sch R D) (s : Sch) :
+    (Beh.continuesOn p c s).Lawful p ct dfl :=
+  ⟨Beh.continuesOn_sound p ct dfl c s, Beh.continuesOn_static p c s⟩
 
-variable (p : Places Sch R D) (ct : D → D → Option D) (dflt : D)
+theorem Beh.then_lawful (thr : Bool) {c : Beh Sch R D}
+    (hc : c.Lawful p ct dfl) : (Beh.then_ ct thr c).Lawful p ct dfl :=
+  ⟨Beh.then_sound thr hc.sound, Beh.then_static ct thr hc.static⟩
+
+/-- `let` is lawful if `get_domain` of an environment that says nothing is
+ill-formed. With the `default_domain` fallback it need not be sound (the
+known limitation recorded in cplusplus/sender-receiver#378). -/
+theorem Beh.let_lawful (t₀ : Tag) (thr : Bool) {c n : Beh Sch R D}
+    (hc : c.Lawful p ct none) (hn : n.Lawful p ct none) :
+    (Beh.let_ ct t₀ thr c n).Lawful p ct none :=
+  ⟨Beh.let_sound t₀ thr hc.sound hn.sound, Beh.let_static ct t₀ thr c n⟩
+
+theorem Beh.startsOn_lawful (thr : Bool) (s : Sch) {c : Beh Sch R D}
+    (hc : c.Lawful p ct dfl) :
+    (Beh.startsOn p ct dfl thr s c).Lawful p ct dfl :=
+  ⟨Beh.startsOn_sound thr s hc.sound, Beh.startsOn_static p ct dfl thr s c⟩
+
+theorem Beh.on1_lawful (thr : Bool) (s : Sch) (c : Beh Sch R D) :
+    (Beh.on1 p ct dfl thr s c).Lawful p ct dfl :=
+  ⟨Beh.on1_sound, Beh.on1_static p ct dfl thr s c⟩
+
+omit [DecidableEq D] in
+theorem Beh.on2_lawful (c : Beh Sch R D) (s : Sch)
+    (k : Beh Sch R D → Beh Sch R D) : (Beh.on2 p c s k).Lawful p ct dfl :=
+  ⟨Beh.on2_sound dfl, Beh.on2_static p c s k⟩
+
+theorem Beh.whenAll_lawful (thr : Bool) {cs : List (Beh Sch R D)}
+    (hc : ∀ c, c ∈ cs → c.Lawful p ct dfl) :
+    (Beh.whenAll ct feeds thr cs).Lawful p ct dfl :=
+  ⟨Beh.whenAll_sound thr fun c hm => (hc c hm).sound,
+    Beh.whenAll_static ct feeds thr cs⟩
+
+omit [DecidableEq D] in
+theorem Beh.task_lawful {awaits : List (Beh Sch R D)}
+    (ha : ∀ s, ∀ c, c ∈ awaits →
+      c.AffineAt (.ofSched s) (.on (p.resource s))) :
+    (Beh.task p dfl none awaits).Lawful p ct dfl :=
+  ⟨Beh.task_sound p ct dfl ha, Beh.task_static p dfl none awaits⟩
+
+omit [DecidableEq D] in
+theorem Beh.unstoppable_lawful {c : Beh Sch R D} (hc : c.Lawful p ct dfl) :
+    c.unstoppable.Lawful p ct dfl :=
+  ⟨Beh.unstoppable_sound hc.sound, Beh.unstoppable_static hc.static⟩
+
+omit [DecidableEq D] in
+theorem Beh.stoppable_lawful {c : Beh Sch R D} (hc : c.Lawful p ct dfl) :
+    c.stoppable.Lawful p ct dfl :=
+  ⟨Beh.stoppable_sound hc.sound, Beh.stoppable_static hc.static⟩
+
+end Lawful
+
+variable (p : Places Sch R D) (ct : D → D → Option D) (dfl : Option D)
+  (dflt : D)
 
 /-- The lawful senders, what they can complete with, and where. An
 operation is started on a site its environment is true of. The execution
 "resources" are sites, so that a completion on an unspecified agent is
 accounted for. -/
 def behCompletions :
-    Completions {b : Beh Sch R D // b.Lawful p ct dflt} (Obj Sch D) LQ
+    Completions {b : Beh Sch R D // b.Lawful p ct dfl} (Obj Sch D) LQ
       (LQ.Ans Sch D) D (Site R) (StartEnv Sch D) Unit where
   attrs b := .attrs (.full b.1)
   senders :=
@@ -777,7 +964,7 @@ def behCompletions :
       exceptionPtr := () }
   envType := StartEnv.ofEnv
   completes b v t x :=
-    ∃ x₀, (StartEnv.ofEnv v).TrueAt p ct (some dflt) x₀ ∧
+    ∃ x₀, (StartEnv.ofEnv v).TrueAt p ct dfl x₀ ∧
       b.1.sites (StartEnv.ofEnv v) x₀ t x
   resource o :=
     match o with
@@ -792,11 +979,11 @@ def behCompletions :
 laws**: no completion scheduler or domain for a tag without a signature,
 and every completion where the advertised scheduler and domain say. -/
 theorem completionLaws [DecidableEq D] :
-    (lookup p dflt).CompletionLaws ct (behCompletions p ct dflt) := by
-  have hsig : ∀ (b : {b : Beh Sch R D // b.Lawful p ct dflt})
+    (lookup p dflt).CompletionLaws ct (behCompletions p ct dfl dflt) := by
+  have hsig : ∀ (b : {b : Beh Sch R D // b.Lawful p ct dfl})
       (e? : Option (LEnv Sch D)) (t : Tag),
       (∀ v, e? = some v → b.1.has (StartEnv.ofEnv v) t = true) →
-      (behCompletions p ct dflt).hasSig b e? t := by
+      (behCompletions p ct dfl dflt).hasSig b e? t := by
     intro b e? t h a ha
     cases e? with
     | none =>
@@ -806,7 +993,7 @@ theorem completionLaws [DecidableEq D] :
         Outcome.strict, Outcome.sigs.injEq] at ha
       subst ha
       exact sigsOf_hasTag (h v rfl)
-  have hk : ∀ (b : {b : Beh Sch R D // b.Lawful p ct dflt})
+  have hk : ∀ (b : {b : Beh Sch R D // b.Lawful p ct dfl})
       (e? : Option (LEnv Sch D)) (t : Tag) (r : Obj Sch D),
       (lookup p dflt).getComplSched t (.attrs (.full b.1)) e? = some r →
       ∃ v s, e? = some v ∧ r = .sch s ∧
@@ -818,7 +1005,7 @@ theorem completionLaws [DecidableEq D] :
     cases e? with
     | none => cases hs
     | some v => exact ⟨v, s, rfl, rfl, hs⟩
-  have hd : ∀ (b : {b : Beh Sch R D // b.Lawful p ct dflt})
+  have hd : ∀ (b : {b : Beh Sch R D // b.Lawful p ct dfl})
       (e? : Option (LEnv Sch D)) (t : Tag) (d : Dom D),
       (lookup p dflt).getComplDomain (some t) (.attrs (.full b.1)) e?
         = some d →
@@ -850,7 +1037,7 @@ theorem completionLaws [DecidableEq D] :
     obtain ⟨v, s, rfl, rfl, hs⟩ := hk b _ t r h
     exact hsig b _ t fun v' hv' => by
       cases hv'
-      exact b.2.sched_has _ t s hs
+      exact (b.2.static _ t).1 (by rw [hs]; rfl)
   · intro b e? e t r c he h hc
     obtain ⟨v, s, rfl, rfl, hs⟩ := hk b _ t r h
     rcases he with he | he
@@ -863,8 +1050,8 @@ theorem completionLaws [DecidableEq D] :
     exact hsig b _ t fun v' hv' => by
       cases hv'
       rcases hcase with hdd | ⟨s, hs, _⟩
-      · exact b.2.dom_has _ t d hdd
-      · exact b.2.sched_has _ t s hs
+      · exact (b.2.static _ t).2 (by rw [hdd]; rfl)
+      · exact (b.2.static _ t).1 (by rw [hs]; rfl)
   · intro b e? e t d c he h hc
     obtain ⟨v, rfl, hcase⟩ := hd b _ t d h
     rcases he with he | he

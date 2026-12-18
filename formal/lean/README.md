@@ -36,8 +36,8 @@ models. Core Lean 4 only, no Mathlib.
   `get_domain`, `HIDE-SCHED`, the requirements on schedulers, what
   `inline_scheduler` answers, and the rules on where completions happen.
   This module follows the proposed resolutions of
-  cplusplus/sender-receiver#365, #366 and #367, not the draft's current
-  wording; its docstring lists the five differences.
+  cplusplus/sender-receiver#365, #366, #367 and #391, not the draft's
+  current wording; its docstring lists the six differences.
 - `StdExec/Transform.lean` — `transform_sender`: its two passes and
   `transform-recurse`; `default_domain` and `indeterminate_domain`; dispatch
   on a domain that covers the actual one is sound; the start pass is final,
@@ -139,10 +139,12 @@ models. Core Lean 4 only, no Mathlib.
   `get_completion_domain<Tag>` only for the tags it has no completion
   scheduler for, and `schedule(sch)` has to answer one query. The two
   *Mandates* proposed in cplusplus/sender-receiver#387 are exactly
-  coherence, so every sender of the model passes them. The queries meet
-  `CompletionLaws`. A scheduler that relies on the `default_domain` default
-  disagrees with a schedule-sender that names it and does not answer the
-  domain query itself.
+  coherence, so every sender of the model passes them. No sender of the
+  model advertises a completion scheduler or domain for a tag it has no
+  signature for, and the queries meet `CompletionLaws` over every sender
+  that is sound. With the `default_domain` default going to any object that
+  has a completion scheduler (cplusplus/sender-receiver#391), a scheduler
+  that relies on it agrees with its schedule-sender.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
