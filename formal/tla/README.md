@@ -21,9 +21,10 @@ When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
 `WhenAll.tla`, `SpawnFuture.tla`, `CountingScope.tla`, `RunLoop.tla`,
-`Task.tla`, `Associate.tla`, `ParallelScheduler.tla` and `TaskScheduler.tla`
-are written in PlusCal. After changing an algorithm, regenerate the TLA+ between the
-`BEGIN TRANSLATION` and `END TRANSLATION` lines:
+`Task.tla`, `Associate.tla`, `ParallelScheduler.tla`, `TaskScheduler.tla`
+and `ConnectAwaitable.tla` are written in PlusCal. After changing an
+algorithm, regenerate the TLA+ between the `BEGIN TRANSLATION` and
+`END TRANSLATION` lines:
 
 ```sh
 java -cp tla2tools.jar pcal.trans -nocfg WhenAll.tla
@@ -742,3 +743,53 @@ What the failures say:
 Not modeled: `stop_possible` and disengaged tokens, more than one call to
 `request_stop` on a stop state, and the sender and operation state that
 *`stop-when`* produces.
+
+## `ConnectAwaitable.tla`: the operation state of an awaitable
+
+`connect` makes an operation state for an awaitable that is not otherwise a
+sender (`[exec.connect]`/3-5). The exposition-only *`operation-state-task`*
+owns a coroutine, *`connect-awaitable`*. `start()` resumes it; it awaits the
+awaitable and completes the receiver with a value, with an error if awaiting
+threw, or, through the promise's `unhandled_stopped`, with stopped. The
+destructor of the operation state destroys the coroutine.
+
+The receiver may destroy the operation state inside the completion call or
+leave that to its owner. The awaitable is any conforming one: it is ready,
+or it throws, or it suspends the coroutine and then either reports stopped
+at once or hands the handle to another thread, which resumes the coroutine
+or reports stopped while `start()` may still be returning.
+
+| Property | Says |
+|---|---|
+| `AtMostOnce` | the receiver is completed at most once |
+| `NoUseAfterDestroy` | nothing in the coroutine frame is used after the frame is destroyed |
+| `DestroyedWhileSuspended` | the coroutine is destroyed only while it is suspended |
+| `ResumedWhileSuspended` | it is resumed only while it is suspended |
+| `DestroyedOnce` | it is destroyed at most once |
+| `Finishes` | the receiver is completed, the coroutine is destroyed, and every call returns |
+
+These results are from TLC version 2026.12.16.
+
+| Configuration | What it is | Distinct states | Result |
+|---|---|---|---|
+| `ConnectAwaitable.cfg` | the draft: completion functions are called from `await_suspend` of *`suspend-complete`* | 150 | no error |
+| `ConnectAwaitableBody.cfg` | completion functions are called from the body of the coroutine | stops at the first error | `DestroyedWhileSuspended` violated |
+| `ConnectAwaitableTouches.cfg` | the awaitable's `await_suspend` uses its awaiter after handing the handle to another thread | stops at the first error | `NoUseAfterDestroy` violated |
+
+The draft's code passes. The two failures show what it depends on:
+
+- **Why *`suspend-complete`* exists.** A receiver may destroy the operation
+  state, and with it the coroutine, during the completion call. A coroutine
+  can only be destroyed while it is suspended, so the completion function is
+  called from `await_suspend`, after the coroutine has suspended, and
+  `await_resume` is never reached.
+- **What it asks of the awaitable.** The awaiter is in the coroutine frame.
+  Once `await_suspend` has made the handle available to another thread, the
+  coroutine can be resumed, complete the receiver and be destroyed before
+  `await_suspend` returns. That is the usual rule for awaitables, and
+  `[exec.connect]` adds nothing to it.
+
+Not modeled: an operation state destroyed without being started, allocation
+of the coroutine frame (cplusplus/sender-receiver#268), and `await_suspend`
+returning a `bool` or a handle, which resume the coroutine on the same
+thread.
