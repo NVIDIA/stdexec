@@ -181,6 +181,17 @@ models. Core Lean 4 only, no Mathlib.
   environment a lowered algorithm is asked before it is lowered:
   `on(sch, just())` is not a dependent sender and has no signatures. A
   customization that changes the signatures breaks the superset rule.
+- `StdExec/LoweredSigs.lean` — the signatures of the remaining algorithms:
+  `write_env`, `into_variant`, `bulk_chunked`, `associate`, and those that
+  exist only through their lowering (`starts_on`, `on`, `affine`,
+  `stopped_as_error`, `stopped_as_optional`, `bulk`), computed from the
+  adaptors of `AlgoSigs.lean`; and what `sync_wait` asks. `affine` has the
+  problem of `on`: not a dependent sender, and nothing to lower to in
+  `env<>`. `stopped_as_optional` evaluates its value completion with a
+  prvalue and with an xvalue, which is one signature only by
+  `MATCHING-SIG`. `sync_wait` accepts `when_all` over a child with no value
+  completion. `into_variant` requires errors to be decay-copyable and only
+  forwards them.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -191,7 +202,7 @@ models. Core Lean 4 only, no Mathlib.
 1. Operation-state protocol (done).
 2. Preservation theorems: `then` (done); `let_value`, `when_all`, ...
 3. Completion-signature algebra and `get_completion_signatures` (done); the
-   signatures of the algorithms (done for six).
+   signatures of the algorithms, joined to `transform_sender` (done).
 4. Environments and queries, including the scheduler and domain queries;
    receivers and `connect` (done).
 5. Stop tokens, cancellation and the other concurrent protocols: in TLA+, in

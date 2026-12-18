@@ -22,3 +22,4 @@ import StdExec.Lookup
 import StdExec.Program
 import StdExec.AlgoSigs
 import StdExec.SigTransform
+import StdExec.LoweredSigs
