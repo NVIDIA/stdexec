@@ -20,3 +20,4 @@ import StdExec.Stop
 import StdExec.Coherent
 import StdExec.Lookup
 import StdExec.Program
+import StdExec.AlgoSigs

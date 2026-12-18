@@ -158,6 +158,20 @@ models. Core Lean 4 only, no Mathlib.
   when a start scheduler is written alone, every program that writes no
   domain would. `sync_wait` is dispatched on where its result is delivered,
   not on where it waits.
+- `StdExec/AlgoSigs.lean` — the completion signatures of the algorithms. The
+  draft defines them as the completion operations an algorithm's code
+  potentially evaluates, guarded by its `check-types`; the module does that
+  for `just`, `read_env`, `then`/`upon_*`, `let_*`, `continues_on` and
+  `when_all`. The signatures are not uniquely determined (`set_value_t(T)`
+  or `set_value_t(T&&)`), though every `check-types` agrees on the two.
+  Without an environment the draft gives the signatures of `env<>`, which is
+  not a superset of the others: `then` over a sender that stops only when it
+  can, and `let_value` over a function that returns a dependent sender,
+  break `[exec.getcomplsigs]`/4. Computing them from the children's
+  signatures without an environment restores the superset rule, but not its
+  value part, which `upon_stopped` breaks. `when_all` with a child that has
+  no value completion has the signature `set_value_t()`, and declares its
+  value storage in the wrong environment.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
@@ -167,7 +181,8 @@ models. Core Lean 4 only, no Mathlib.
 
 1. Operation-state protocol (done).
 2. Preservation theorems: `then` (done); `let_value`, `when_all`, ...
-3. Completion-signature algebra and `get_completion_signatures` (done).
+3. Completion-signature algebra and `get_completion_signatures` (done); the
+   signatures of the algorithms (done for six).
 4. Environments and queries, including the scheduler and domain queries;
    receivers and `connect` (done).
 5. Stop tokens, cancellation and the other concurrent protocols: in TLA+, in
