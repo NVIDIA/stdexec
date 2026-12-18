@@ -601,6 +601,72 @@ What they show:
 
 Not modeled: `schedule` and `schedule_bulk_unchunked`, which have the same
 shape; chunks of more than one index; `try_query` and the stop token; how a
-real backend would wait for its workers; `task_scheduler`'s
-*`backend-for`*, which implements the same interface on top of another
-scheduler.
+real backend would wait for its workers.
+
+## `TaskScheduler.tla`: the operation state of `task_scheduler`'s backend
+
+`task_scheduler` reaches the scheduler it wraps through *`backend-for`*,
+which implements the backend interface above. Its `schedule(r, s)`
+"constructs an operation state `os` with
+`connect(schedule(sched_), WRAP-RCVR(r))` and calls `start(os)`"
+(`[exec.task.scheduler]`/10). The draft does not say where `os` lives or
+when it is destroyed, and *`WRAP-RCVR`*`(r)` is specified only to forward
+completions to `r`. The model has a constant for each choice:
+
+- `OsIn` is `"local"` (a variable of `schedule`, destroyed when it
+  returns), `"storage"` (the preallocated storage `s`) or `"heap"`.
+- `Destroy` says when *`WRAP-RCVR`*`(r)` destroys `os`: `"never"`,
+  `"before"` it calls the completion function of `r`, or `"after"`.
+- `MayInline` and `MayQueue` say whether the wrapped scheduler can complete
+  inside `start`, as `inline_scheduler` does, or on another thread.
+
+The interface promises that `r` and `s` are valid until a completion
+function of `r` is called. That call completes the receiver of the
+`task_scheduler`'s own operation, which holds the proxy and the storage and
+may then be destroyed.
+
+### Properties
+
+- `NoUseAfterDestroy`: nothing is used after it is destroyed, and `os` is
+  not destroyed before its operation completes.
+- `AtMostOnce`, `Finishes`: the proxy is completed exactly once.
+- `OsDestroyed`: the destructor of `os` runs.
+
+### Results
+
+| Configuration | `os` | Destroyed | Result | Distinct states |
+|---|---|---|---|---|
+| `TaskScheduler.cfg` | in the storage | before forwarding | no error | 50 |
+| `TaskSchedulerLocal.cfg` | local | when `schedule` returns | `NoUseAfterDestroy` violated | stops at first error |
+| `TaskSchedulerLocalInline.cfg` | local, scheduler always inline | when `schedule` returns | no error | 28 |
+| `TaskSchedulerNever.cfg` | in the storage | never | `OsDestroyed` violated | 50 |
+| `TaskSchedulerAfter.cfg` | in the storage | after forwarding | `NoUseAfterDestroy` violated | stops at first error |
+| `TaskSchedulerHeap.cfg` | on the heap | before forwarding | no error | 50 |
+| `TaskSchedulerHeapAfter.cfg` | on the heap | after forwarding | no error | 50 |
+
+What they show:
+
+- **`os` cannot be a local variable**, unless the wrapped scheduler always
+  completes inside `start`. Otherwise `schedule` returns, and destroys
+  `os`, before the operation has completed.
+- **In the storage, `os` has to be destroyed before the completion is
+  forwarded.** The storage stops being valid when the completion function
+  of `r` is called. Destroyed afterwards, `os` is in memory that the
+  receiver may already have released; never destroyed, its destructor does
+  not run.
+- **So *`WRAP-RCVR`*`(r)` has to do more than forward.** Its completion
+  functions destroy `os`, from inside the completion call that `os` itself
+  made, and only then call `r`. That is allowed: an operation state may be
+  destroyed once it has called a completion function.
+
+Not checked by the model: whether `os` fits. The interface does not say how
+large `s` is, and `os` is the operation state of an arbitrary scheduler, or
+of `bulk` over it. The intended design puts `os` in `s` if it fits and
+allocates it with the scheduler's allocator otherwise
+(`[exec.task.scheduler]`/5): the `"storage"` and `"heap"` rows, each with
+`os` destroyed before the completion is forwarded. Reported as
+cplusplus/sender-receiver#392.
+
+Not modeled: `schedule_bulk_chunked` and `schedule_bulk_unchunked`, whose
+`os` has the same lifetime; the stop token; the proxies that the
+`task_scheduler` side creates, which are those of `ParallelScheduler.tla`.
