@@ -104,13 +104,52 @@ namespace STDEXEC
           : __fn_(static_cast<_Cb&&>(__fn))
           , __cb1_(static_cast<_FusedToken&&>(__ftkn).__tkn1_, __cb_t{this})
           , __cb2_(static_cast<_FusedToken&&>(__ftkn).__tkn2_, __cb_t{this})
-        {}
+        {
+          // Publish the callback. If a stop request arrived while the two
+          // callbacks were being registered, call the function here, as a
+          // single stop callback does when its token is already stopped.
+          auto __expected = __state_t::__constructing;
+          if (!__state_.compare_exchange_strong(__expected,
+                                                __state_t::__ready,
+                                                __std::memory_order_relaxed))
+          {
+            __state_.store(__state_t::__called, __std::memory_order_relaxed);
+            __fn_();
+          }
+        }
 
         void operator()() noexcept
         {
-          if (!__called_.exchange(true, __std::memory_order_relaxed))
+          auto __state = __state_.load(__std::memory_order_relaxed);
+          for (;;)
           {
-            __fn_();
+            if (__state == __state_t::__ready)
+            {
+              if (__state_.compare_exchange_weak(__state,
+                                                 __state_t::__called,
+                                                 __std::memory_order_relaxed))
+              {
+                __fn_();
+                return;
+              }
+            }
+            else if (__state == __state_t::__constructing)
+            {
+              // The constructor has not finished. Calling the function now,
+              // from another thread, would let it destroy this object while
+              // the constructor is still registering the second callback.
+              // Leave the call to the constructor.
+              if (__state_.compare_exchange_weak(__state,
+                                                 __state_t::__fired,
+                                                 __std::memory_order_relaxed))
+              {
+                return;
+              }
+            }
+            else
+            {
+              return;
+            }
           }
         }
 
@@ -125,17 +164,24 @@ namespace STDEXEC
           callback_type* __self_;
         };
 
+        enum class __state_t : unsigned char
+        {
+          __constructing,  // the constructor is registering the callbacks
+          __fired,         // ... and one of them has already run
+          __ready,         // registered; the function has not been called
+          __called         // the function has been called, or is about to be
+        };
+
         using __cb1_t = stop_callback_for_t<_Token1, __cb_t>;
         using __cb2_t = stop_callback_for_t<_Token2, __cb_t>;
 
-        // __called_ must be initialized before the callbacks: a callback
-        // registered with an already-stopped token runs its function as part
-        // of the callback's own construction, and that function reads and
-        // writes __called_.
-        _Fn                 __fn_;
-        __std::atomic<bool> __called_{false};
-        __cb1_t             __cb1_;
-        __cb2_t             __cb2_;
+        // __state_ must be initialized before the callbacks: a callback
+        // registered with an already-stopped token runs as part of the
+        // callback's own construction, and it reads and writes __state_.
+        _Fn                      __fn_;
+        __std::atomic<__state_t> __state_{__state_t::__constructing};
+        __cb1_t                  __cb1_;
+        __cb2_t                  __cb2_;
       };
 
       _Token1 __tkn1_;
