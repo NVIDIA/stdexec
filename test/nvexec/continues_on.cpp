@@ -226,7 +226,12 @@ namespace nvexec_continues_on_test
       if (status == cudaSuccess)
       {
         // A stale error must not turn a successful launch into a second completion.
-        auto const stale = cudaLaunchKernel(probe_kernel, dim3{0}, dim3{1}, nullptr);
+        auto const stale = cudaLaunchKernel(reinterpret_cast<void const *>(probe_kernel),
+                                            dim3{0},
+                                            dim3{1},
+                                            nullptr,
+                                            0,
+                                            nullptr);
         REQUIRE(stale != cudaSuccess);
         REQUIRE(cudaPeekAtLastError() == stale);
       }
