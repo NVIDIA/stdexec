@@ -71,13 +71,28 @@ is not assumed: its requirement is the coherence that is checked here.
 ## Programs
 
 * `Prog`, `Prog.beh`: sender expressions built from `just`, `read_env`,
-  `schedule`, `then`, `continues_on`, the `let` algorithms, `starts_on`,
-  `on(sch, sndr)`, `when_all` of two senders, `unstoppable` and `write_env`.
+  `schedule`, `then`, `upon_error`, `upon_stopped`, `continues_on`, the
+  `let` algorithms, `starts_on`, `on(sch, sndr)`, `when_all` of two senders,
+  `unstoppable`, `write_env`, `affine`, a `task` that awaits a sender, and
+  the parallel scheduler's `bulk`.
+* `Beh.upon_lawful`, `Beh.affine_lawful`, `Beh.taskOf_lawful`,
+  `Beh.parBulkOn_lawful`: the closed forms the last four need.
+  - `affine(c)` is lawful whatever `c` advertises and whatever the
+    scheduler: it reports where the schedule-sender completes.
+  - A task is lawful if every scheduler is infallible, which is the
+    *Mandates* of `[exec.affine]` as cplusplus/sender-receiver#385 words
+    it. Nothing is assumed about what it awaits. Without that the task can
+    complete away from its scheduler (`exTaskStop_away` in `Stop.lean`).
+  - The parallel `bulk` is lawful over a child that completes on the
+    scheduler whose backend it calls, here `continues_on(c, sch)`.
+* `Places.TasksOK`: that condition, asked only of a program with a task in
+  it.
 * `Prog.Clean`: no `write_env` in the expression writes a start scheduler
   or a domain.
-* `Prog.lawful`: **every clean program is lawful**: what it advertises is
-  true whenever it is started with a true environment, and it advertises
-  nothing for a tag it has no signature for.
+* `Prog.lawful`: **every clean program is lawful**, given
+  `Places.TasksOK`: what it advertises is true whenever it is started with
+  a true environment, and it advertises nothing for a tag it has no
+  signature for.
 * `Prog.coherent`: **every clean program is coherent**: its completion
   domain for a tag is the domain of its completion scheduler for that tag.
   `Prog.syncWait_attrsMandate`: so under `sync_wait` it passes the second
@@ -110,6 +125,9 @@ each with its own resource and domain tag.
   b))` is not coherent with the draft's join and is with the hiding one.
 * `exWrite_start_true`: writing the scheduler the operation really is
   started on is true.
+* `exTaskProg_ok`: `sync_wait` of a task that awaits
+  `upon_error(continues_on(just(), b), f)`: everything it advertises is
+  true, by `Prog.syncWait_okAt`.
 * `exSyncWait_key_elsewhere`: for `sync_wait(schedule(b))` the dispatch
   domain is `b`'s, while the thread that blocks is in the `run_loop`'s
   domain. `sync_wait` is dispatched on where its result is delivered, not
@@ -117,9 +135,12 @@ each with its own resource and domain tag.
 
 ## Not modeled
 
-`on(sndr, sch, closure)`, `task`, `affine`, `bulk` and the `upon` and
-`stopped_as` adaptors are not constructors of `Prog`: the first takes a
-function on senders, and the others have no closed soundness theorem. The
+`on(sndr, sch, closure)` and the `stopped_as` adaptors are not constructors
+of `Prog`: the first takes a function on senders, and the others lower to
+`let` over a function this model does not have. A `task` here awaits one
+sender, takes its scheduler from its environment, and awaits through
+`affine`; a task with `inline_scheduler`, which awaits senders directly, is
+not covered. The parallel `bulk` is over `continues_on(c, sch)` only. The
 `let` algorithms are sound only where `get_domain` of an environment that
 says nothing is ill-formed (the limitation recorded in
 cplusplus/sender-receiver#378), so programs are too. Queries other than the
@@ -438,6 +459,104 @@ theorem Beh.syncWaitDomain_none {b : Beh Sch R D} (hb : b.Static)
     rw [h] at this
     cases this
 
+/-! ### `upon`, `affine`, `task` and the parallel `bulk`, closed -/
+
+section Closed
+
+variable [DecidableEq D] {p : Places Sch R D} {ct : D → D → Option D}
+  {dfl : Option D}
+
+/-- `then`, `upon_error` and `upon_stopped` advertise the truth if their
+child does. -/
+theorem Beh.upon_sound (t₀ : Tag) (thr : Bool) {c : Beh Sch R D}
+    (hc : c.Sound p ct dfl) : (Beh.upon ct t₀ thr c).Sound p ct dfl :=
+  ⟨Beh.upon_hasIff ct t₀ thr hc.1,
+    fun e x₀ he => Beh.upon_okAt t₀ thr hc.1 (hc.2 e x₀ he)⟩
+
+theorem Beh.upon_lawful (t₀ : Tag) (thr : Bool) {c : Beh Sch R D}
+    (hc : c.Lawful p ct dfl) : (Beh.upon ct t₀ thr c).Lawful p ct dfl :=
+  ⟨Beh.upon_sound t₀ thr hc.sound, Beh.upon_static ct t₀ thr c⟩
+
+theorem Beh.affine_hasIff (ct : D → D → Option D) {c : Beh Sch R D}
+    {ss : Sch → Beh Sch R D} (hc : c.HasIff) (hs : ∀ s, (ss s).HasIff) :
+    (Beh.affine ct c ss).HasIff := by
+  intro e x₀ t
+  cases he : e.start with
+  | none => simp [Beh.affine, he]
+  | some s =>
+    simp only [Beh.affine, he]
+    exact Beh.transfer_hasIff ct hc (Beh.unstoppable_hasIff (hs s)) e x₀ t
+
+/-- **`affine(c)` over the schedule-senders of `p` advertises the truth**,
+whatever `c` advertises: like `continues_on`, it reports where the
+schedule-sender completes. It needs no assumption about the scheduler; a
+scheduler that can fail only makes it report less. -/
+theorem Beh.affine_sound {c : Beh Sch R D} (hc : c.HasIff) :
+    (Beh.affine ct c (Beh.schedule p)).Sound p ct dfl :=
+  ⟨Beh.affine_hasIff ct hc (fun s => (Beh.schedule_sound p ct dfl s).1),
+    fun e _ _ =>
+      Beh.affine_okAt hc (fun s => (Beh.schedule_sound p ct dfl s).1)
+        (fun s _ y _ => (Beh.schedule_sound p ct none s).2 _ y
+          (StartEnv.trueAt_unstoppable (StartEnv.trueAt_hide p ct e y)))⟩
+
+theorem Beh.affine_lawful {c : Beh Sch R D} (hc : c.HasIff) :
+    (Beh.affine ct c (Beh.schedule p)).Lawful p ct dfl :=
+  ⟨Beh.affine_sound hc, Beh.affine_static ct c _⟩
+
+/-- **A task whose body awaits `c` is lawful if every scheduler is
+infallible.** `[task.promise]`/6 awaits `affine(c)`, and `[exec.affine]`
+mandates that the scheduler is infallible; this is that mandate, as the
+test of cplusplus/sender-receiver#385. Nothing is assumed about `c`. -/
+theorem Beh.taskOf_lawful (c : Beh Sch R D)
+    (hinf : ∀ s, Infallible p (Beh.schedule p s).unstoppable s) :
+    (Beh.task p dfl none
+      [Beh.affine ct c (Beh.schedule p)]).Lawful p ct dfl :=
+  Beh.task_lawful fun s c' hm => by
+    rw [List.mem_singleton.1 hm]
+    exact Beh.affine_affineAt rfl (hinf s)
+
+omit [DecidableEq D] in
+/-- A scheduler whose schedule-sender has neither an error nor a stopped
+completion is infallible. -/
+theorem infallible_schedule {s : Sch} (hf : p.fails s = false)
+    (hst : p.stops s = false) :
+    Infallible p (Beh.schedule p s).unstoppable s := by
+  intro e y t x h
+  simp only [Beh.unstoppable, Beh.schedule, atSched, hf, hst] at h
+  rcases h with h | ⟨_, h, _⟩ | ⟨_, h, _⟩
+  · exact h
+  · cases h
+  · cases h
+
+omit [DecidableEq D] in
+/-- **The parallel scheduler's replacement for `bulk`, over a child that
+completes on that scheduler, advertises the truth.** The child is
+`continues_on(c, s)`, so its value completion scheduler is `s`, whose
+backend the replacement calls (`[exec.par.scheduler]`/11). -/
+theorem Beh.parBulkOn_sound (c : Beh Sch R D) (s : Sch) :
+    (Beh.parBulk p (Beh.continuesOn p c s) s).Sound p ct dfl := by
+  refine ⟨Beh.parBulk_hasIff p (Beh.continuesOn_sound p ct dfl c s).1 s,
+    fun e x₀ _ => Beh.parBulk_okAt (Beh.continuesOn_okAt p ct c s e x₀)
+      (fun s' h => ?_) (fun d h _ => ?_)⟩
+  · simp only [Beh.continuesOn, schedCO] at h
+    split at h
+    · cases h
+      rfl
+    · cases h
+  · simp only [Beh.continuesOn, domCO] at h
+    split at h
+    · cases h
+      exact Dom.Covers.tag_self ct _
+    · cases h
+
+omit [DecidableEq D] in
+theorem Beh.parBulkOn_lawful (c : Beh Sch R D) (s : Sch) :
+    (Beh.parBulk p (Beh.continuesOn p c s) s).Lawful p ct dfl :=
+  ⟨Beh.parBulkOn_sound c s,
+    Beh.parBulk_static p (Beh.continuesOn_static p c s) s⟩
+
+end Closed
+
 end Program
 
 /-! ### Programs -/
@@ -467,6 +586,17 @@ inductive Prog (Sch D : Type) where
   | unstoppable (c : Prog Sch D)
   /-- `write_env(sndr, env)`. -/
   | writeEnv (w : Write Sch D) (c : Prog Sch D)
+  /-- `then`, `upon_error` or `upon_stopped` of `c`; `thr`: the function
+  can throw. -/
+  | upon (t₀ : Tag) (thr : Bool) (c : Prog Sch D)
+  /-- `affine(sndr)`. -/
+  | affine (c : Prog Sch D)
+  /-- A `task` whose body awaits `c`, and whose scheduler is the start
+  scheduler of its environment. -/
+  | task (c : Prog Sch D)
+  /-- `bulk(continues_on(sndr, sch), par, ...)` for a parallel scheduler
+  `sch`, after its domain has replaced it. -/
+  | parBulk (c : Prog Sch D) (s : Sch)
 
 section Prog
 
@@ -491,6 +621,11 @@ def Prog.beh (p : Places Sch R D) (ct : D → D → Option D) (hide : Bool) :
   | .writeEnv w c =>
     if hide then Beh.writeEnvHiding w (c.beh p ct hide)
     else Beh.writeEnv w (c.beh p ct hide)
+  | .upon t₀ thr c => Beh.upon ct t₀ thr (c.beh p ct hide)
+  | .affine c => Beh.affine ct (c.beh p ct hide) (Beh.schedule p)
+  | .task c =>
+    Beh.task p none none [Beh.affine ct (c.beh p ct hide) (Beh.schedule p)]
+  | .parBulk c s => Beh.parBulk p (Beh.continuesOn p (c.beh p ct hide) s) s
 
 /-- No `write_env` in the expression writes a start scheduler or a
 domain. -/
@@ -506,6 +641,10 @@ def Prog.Clean : Prog Sch D → Prop
   | .whenAll _ c₁ c₂ => c₁.Clean ∧ c₂.Clean
   | .unstoppable c => c.Clean
   | .writeEnv w c => w.Harmless ∧ c.Clean
+  | .upon _ _ c => c.Clean
+  | .affine c => c.Clean
+  | .task c => c.Clean
+  | .parBulk c _ => c.Clean
 
 /-- No `write_env` in the expression writes a domain. -/
 def Prog.NoDomain : Prog Sch D → Prop
@@ -520,46 +659,87 @@ def Prog.NoDomain : Prog Sch D → Prop
   | .whenAll _ c₁ c₂ => c₁.NoDomain ∧ c₂.NoDomain
   | .unstoppable c => c.NoDomain
   | .writeEnv w c => w.dom = none ∧ c.NoDomain
+  | .upon _ _ c => c.NoDomain
+  | .affine c => c.NoDomain
+  | .task c => c.NoDomain
+  | .parBulk c _ => c.NoDomain
 
-/-- **Every clean program is lawful.** -/
+/-- The expression contains a `task`. -/
+def Prog.hasTask : Prog Sch D → Bool
+  | .just _ => false
+  | .readEnv _ => false
+  | .schedule _ => false
+  | .then_ _ c => c.hasTask
+  | .continuesOn c _ => c.hasTask
+  | .let_ _ _ c n => c.hasTask || n.hasTask
+  | .startsOn _ _ c => c.hasTask
+  | .on1 _ _ c => c.hasTask
+  | .whenAll _ c₁ c₂ => c₁.hasTask || c₂.hasTask
+  | .unstoppable c => c.hasTask
+  | .writeEnv _ c => c.hasTask
+  | .upon _ _ c => c.hasTask
+  | .affine c => c.hasTask
+  | .task _ => true
+  | .parBulk c _ => c.hasTask
+
+/-- What a program with a `task` in it needs of the schedulers: each one's
+schedule-sender, made unstoppable, completes only with a value. -/
+def Places.TasksOK (p : Places Sch R D) (P : Prog Sch D) : Prop :=
+  P.hasTask = true → ∀ s, Infallible p (Beh.schedule p s).unstoppable s
+
+/-- **Every clean program is lawful**, if the schedulers are infallible
+when it contains a task. -/
 theorem Prog.lawful (p : Places Sch R D) (ct : D → D → Option D)
     (hide : Bool) :
-    ∀ P : Prog Sch D, P.Clean → (P.beh p ct hide).Lawful p ct none
-  | .just t, _ => Beh.just_lawful p ct none t
-  | .readEnv thr, _ => Beh.readEnv_lawful p ct none thr
-  | .schedule s, _ => Beh.schedule_lawful p ct none s
-  | .then_ thr c, h => Beh.then_lawful thr (Prog.lawful p ct hide c h)
-  | .continuesOn c s, _ =>
+    ∀ P : Prog Sch D, P.Clean → p.TasksOK P →
+      (P.beh p ct hide).Lawful p ct none
+  | .just t, _, _ => Beh.just_lawful p ct none t
+  | .readEnv thr, _, _ => Beh.readEnv_lawful p ct none thr
+  | .schedule s, _, _ => Beh.schedule_lawful p ct none s
+  | .then_ thr c, h, ht => Beh.then_lawful thr (Prog.lawful p ct hide c h ht)
+  | .continuesOn c s, _, _ =>
     Beh.continuesOn_lawful p ct none (c.beh p ct hide) s
-  | .let_ t₀ thr c n, h =>
-    Beh.let_lawful t₀ thr (Prog.lawful p ct hide c h.1)
-      (Prog.lawful p ct hide n h.2)
-  | .startsOn thr s c, h =>
-    Beh.startsOn_lawful thr s (Prog.lawful p ct hide c h)
-  | .on1 thr s c, _ => Beh.on1_lawful thr s (c.beh p ct hide)
-  | .whenAll thr c₁ c₂, h =>
+  | .let_ t₀ thr c n, h, ht =>
+    Beh.let_lawful t₀ thr
+      (Prog.lawful p ct hide c h.1
+        (fun hh => ht (by simp [Prog.hasTask, hh])))
+      (Prog.lawful p ct hide n h.2
+        (fun hh => ht (by simp [Prog.hasTask, hh])))
+  | .startsOn thr s c, h, ht =>
+    Beh.startsOn_lawful thr s (Prog.lawful p ct hide c h ht)
+  | .on1 thr s c, _, _ => Beh.on1_lawful thr s (c.beh p ct hide)
+  | .whenAll thr c₁ c₂, h, ht =>
     Beh.whenAll_lawful thr fun c hm => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
       rcases hm with rfl | rfl
       · exact Prog.lawful p ct hide c₁ h.1
+          (fun hh => ht (by simp [Prog.hasTask, hh]))
       · exact Prog.lawful p ct hide c₂ h.2
-  | .unstoppable c, h =>
-    Beh.unstoppable_lawful (Prog.lawful p ct hide c h)
-  | .writeEnv w c, h => by
-    have hl := Beh.writeEnv_lawful h.1 (Prog.lawful p ct hide c h.2)
+          (fun hh => ht (by simp [Prog.hasTask, hh]))
+  | .unstoppable c, h, ht =>
+    Beh.unstoppable_lawful (Prog.lawful p ct hide c h ht)
+  | .writeEnv w c, h, ht => by
+    have hl := Beh.writeEnv_lawful h.1 (Prog.lawful p ct hide c h.2 ht)
     cases hide
     · exact hl
     · simp only [Prog.beh, ite_true]
       rw [Beh.writeEnvHiding_of_harmless h.1]
       exact hl
+  | .upon t₀ thr c, h, ht =>
+    Beh.upon_lawful t₀ thr (Prog.lawful p ct hide c h ht)
+  | .affine c, h, ht =>
+    Beh.affine_lawful (Prog.lawful p ct hide c h ht).sound.1
+  | .task c, _, ht => Beh.taskOf_lawful (c.beh p ct hide) (ht rfl)
+  | .parBulk c s, _, _ => Beh.parBulkOn_lawful (c.beh p ct hide) s
 
 /-- **For a clean program, everything it advertises under `sync_wait` is
 true.** -/
 theorem Prog.syncWait_okAt (p : Places Sch R D) (ct : D → D → Option D)
-    (hide : Bool) {P : Prog Sch D} (h : P.Clean) (loop : Sch) :
+    (hide : Bool) {P : Prog Sch D} (h : P.Clean) (ht : p.TasksOK P)
+    (loop : Sch) :
     (P.beh p ct hide).OKAt p ct (syncWaitEnv loop)
       (.on (p.resource loop)) :=
-  Beh.syncWait_okAt (Prog.lawful p ct hide P h).sound loop
+  Beh.syncWait_okAt (Prog.lawful p ct hide P h ht).sound loop
 
 /-- The induction behind the two coherence theorems: a program is coherent
 if each `write_env` in it keeps coherent environments coherent. -/
@@ -577,6 +757,10 @@ theorem Prog.coherent_of (p : Places Sch R D) (ct : D → D → Option D)
       | .whenAll _ c₁ c₂ => All c₁ ∧ All c₂
       | .unstoppable c => All c
       | .writeEnv w c => Ok w ∧ All c
+      | .upon _ _ c => All c
+      | .affine c => All c
+      | .task c => All c
+      | .parBulk c _ => All c
       | _ => True) :
     ∀ P : Prog Sch D, All P → (P.beh p ct hide).Coherent p
   | .just t, _ => Beh.just_coherent p none t
@@ -606,6 +790,14 @@ theorem Prog.coherent_of (p : Places Sch R D) (ct : D → D → Option D)
   | .writeEnv w c, h =>
     hw w (hAll _ h).1 _
       (Prog.coherent_of p ct hide Ok hw All hAll c (hAll _ h).2)
+  | .upon t₀ thr c, h => fun e he =>
+    Beh.upon_coherentAt p ct t₀ thr
+      (Prog.coherent_of p ct hide Ok hw All hAll c (hAll _ h) e he)
+  | .affine c, _ => fun _ _ =>
+    Beh.affine_coherentAt p ct fun s e' _ => Beh.schedule_coherentAt p s e'
+  | .task c, _ => fun _ he => Beh.task_coherentAt p none none _ he
+  | .parBulk c s, _ => fun e _ =>
+    Beh.parBulk_coherentAt p s (Beh.continuesOn_coherentAt p _ s e)
 
 /-- **Every clean program is coherent**: in a coherent environment, its
 completion domain for a tag is the domain of its completion scheduler for
@@ -709,6 +901,21 @@ theorem exWrite_start_true :
       domPlaces discreteCt (.ofSched false) (.on true) :=
   Beh.writeEnv_okAt (Beh.just_sound domPlaces discreteCt dfl .value)
     exWriteStart (StartEnv.trueAt_ofSched domPlaces discreteCt dfl true)
+
+/-- The schedulers of `domPlaces` are infallible. -/
+theorem domPlaces_tasksOK (P : Prog Bool Bool) : domPlaces.TasksOK P :=
+  fun _ _ => infallible_schedule rfl rfl
+
+/-- A task that awaits `upon_error(continues_on(just(), true), f)`. -/
+def exTaskProg : Prog Bool Bool :=
+  .task (.upon .error true (.continuesOn (.just .value) true))
+
+/-- **Everything it advertises under `sync_wait` is true.** -/
+theorem exTaskProg_ok :
+    (exTaskProg.beh domPlaces discreteCt false).OKAt domPlaces discreteCt
+      (syncWaitEnv false) (.on false) :=
+  Prog.syncWait_okAt domPlaces discreteCt false (P := exTaskProg) trivial
+    (domPlaces_tasksOK _) false
 
 /-- **`sync_wait` is dispatched on where its result is delivered, not on
 where it waits.** For `sync_wait(schedule(true))` with the `run_loop`

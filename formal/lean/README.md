@@ -157,7 +157,10 @@ models. Core Lean 4 only, no Mathlib.
   passes those *Mandates*; and if `write_env` dropped the receiver's domain
   when a start scheduler is written alone, every program that writes no
   domain would. `sync_wait` is dispatched on where its result is delivered,
-  not on where it waits.
+  not on where it waits. Programs include `upon_*`, `affine`, a `task` and
+  the parallel scheduler's `bulk`. `affine` needs no assumption about its
+  scheduler to advertise the truth; a `task` needs every scheduler to be
+  infallible, which is the *Mandates* of `[exec.affine]`.
 - `StdExec/AlgoSigs.lean` — the completion signatures of the algorithms. The
   draft defines them as the completion operations an algorithm's code
   potentially evaluates, guarded by its `check-types`; the module does that
