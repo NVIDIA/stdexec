@@ -217,6 +217,15 @@ models. Core Lean 4 only, no Mathlib.
   preserve the superset rule. As drafted, `continues_on` and `when_all`
   over a `run_loop` schedule-sender break it once #405 is resolved, with
   either answer #405 offers; with the fix both answers work.
+- `StdExec/TokenType.lean` — the environment as the type of its stop
+  token: which properties of it each sender's signatures read (whether
+  stop can be requested; whether a callback's constructor is `noexcept`),
+  and what `unstoppable`, `when_all`, `task` and *`stop-when`* show their
+  children. Under a fixed token a sender does not depend on its receiver's.
+  `spawn_future` catches an exception that `[stoptoken.concepts]` does not
+  allow, and the `set_error` in that `catch` is what ties its signatures
+  to the token; they can also depend on the exception specification of
+  *`stoken-t`*'s callback, which the draft does not give.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
