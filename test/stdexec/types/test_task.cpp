@@ -1307,6 +1307,116 @@ namespace
   };
   static_assert(ex::scheduler<large_scheduler>);
 
+  // A stop token whose callbacks can throw when they are constructed.
+  struct throwing_callback_token
+  {
+    template <class Fn>
+    struct callback_type
+    {
+      template <class Init>
+      callback_type(throwing_callback_token, Init &&)
+      {
+        throw std::runtime_error("throwing_callback_token");
+      }
+    };
+
+    [[nodiscard]]
+    static constexpr auto stop_requested() noexcept -> bool
+    {
+      return false;
+    }
+
+    [[nodiscard]]
+    static constexpr auto stop_possible() noexcept -> bool
+    {
+      return true;
+    }
+
+    auto operator==(throwing_callback_token const &) const noexcept -> bool = default;
+  };
+  static_assert(ex::stoppable_token<throwing_callback_token>);
+
+  struct throwing_callback_env
+  {
+    [[nodiscard]]
+    static constexpr auto query(ex::get_stop_token_t) noexcept -> throwing_callback_token
+    {
+      return {};
+    }
+
+    [[nodiscard]]
+    static constexpr auto query(ex::get_start_scheduler_t) noexcept -> ex::inline_scheduler
+    {
+      return {};
+    }
+  };
+
+  struct inline_no_error_env
+  {
+    using error_types          = ex::completion_signatures<>;
+    using start_scheduler_type = ex::inline_scheduler;
+  };
+
+  struct throwing_callback_receiver
+  {
+    using receiver_concept = ex::receiver_t;
+
+    void set_value() && noexcept {}
+
+    void set_stopped() && noexcept {}
+
+    void set_error(std::exception_ptr eptr) && noexcept
+    {
+      *error = std::move(eptr);
+    }
+
+    [[nodiscard]]
+    static constexpr auto get_env() noexcept -> throwing_callback_env
+    {
+      return {};
+    }
+
+    std::exception_ptr *error;
+  };
+
+  TEST_CASE("task reports a throwing stop callback registration as an error", "[types][task]")
+  {
+    using no_error_task = ex::task<void, inline_no_error_env>;
+
+    // With a stop token whose callbacks construct without throwing, a task with
+    // empty error_types has no error completions:
+    STATIC_REQUIRE(
+      std::same_as<ex::completion_signatures_of_t<no_error_task, ex::__sync_wait::__env>,
+                   ex::completion_signatures<ex::set_value_t(), ex::set_stopped_t()>>);
+
+    // With one whose callbacks can throw, start() can complete with an
+    // exception, so the task must say so:
+    STATIC_REQUIRE(
+      std::same_as<ex::completion_signatures_of_t<no_error_task, throwing_callback_env>,
+                   ex::completion_signatures<ex::set_value_t(),
+                                             ex::set_stopped_t(),
+                                             ex::set_error_t(std::exception_ptr)>>);
+
+    // A task that already has std::exception_ptr in its error_types does not
+    // list it twice:
+    STATIC_REQUIRE(
+      std::same_as<ex::completion_signatures_of_t<ex::task<void>, throwing_callback_env>,
+                   ex::completion_signatures_of_t<ex::task<void>, ex::__sync_wait::__env>>);
+
+    bool destroyed = false;
+    auto make_tsk  = [](destruction_probe) -> no_error_task
+    {
+      co_return;
+    };
+    std::exception_ptr error;
+    auto               op = ex::connect(make_tsk(destruction_probe{destroyed}),
+                          throwing_callback_receiver{&error});
+    ex::start(op);
+    REQUIRE(error);
+    CHECK_THROWS_AS(std::rethrow_exception(error), std::runtime_error);
+    CHECK(destroyed);
+  }
+
   TEST_CASE("task connect exception propagation", "[types][task]")
   {
     {

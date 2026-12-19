@@ -618,11 +618,21 @@ namespace STDEXEC
           _WITH_SCHEDULER_(start_scheduler_type),
           _WITH_ENVIRONMENT_(_Env)>();
       }
-      else
+      else if constexpr (__nothrow_callback_registration<_Env>)
       {
         return __concat_completion_signatures_t<
           completion_signatures<__single_value_sig_t<_Ty>, set_stopped_t()>,
           error_types>{};
+      }
+      else
+      {
+        // Registering the stop callback with the environment's stop token can
+        // throw. The operation state's start() reports that to the receiver as
+        // a std::exception_ptr, whatever the task's error_types are.
+        return __concat_completion_signatures_t<
+          completion_signatures<__single_value_sig_t<_Ty>, set_stopped_t()>,
+          error_types,
+          completion_signatures<set_error_t(std::exception_ptr)>>{};
       }
     }
 
