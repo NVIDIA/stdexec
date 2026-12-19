@@ -343,6 +343,15 @@ endif()
 target_compile_options(stdexec ${stdexec_scope}
                        $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fcoroutines>)
 
+# Enable reflection (C++26, P2996) for GCC, which supports it from GCC 16 and
+# only with -std=c++26
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+   AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16
+   AND CMAKE_CXX_STANDARD GREATER_EQUAL 26)
+  target_compile_options(stdexec ${stdexec_scope}
+                         $<$<COMPILE_LANGUAGE:CXX>:-freflection>)
+endif()
+
 # Do you want a preprocessor that works? Picky, picky.
 target_compile_options(
   stdexec ${stdexec_scope} $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus
