@@ -39,10 +39,25 @@ The draft as amended by the resolutions filed in `cplusplus/sender-receiver`:
 `when_all`'s value completion, #401 for `into_variant`'s check is *not*
 assumed (the check is as drafted).
 
+Also here:
+
+* **The third option of the comment on #395** (`St.intoVariantStable`):
+  the variant type is computed from the child's signatures without an
+  environment when the child is not dependent. Then `into_variant`
+  preserves the superset rule (`St.intoVariantStable_sup`).
+* **With an environment the fixes change nothing**
+  (`St.continuesOnFix_wd`, `St.whenAllFix_wd`), so the examples of the
+  earlier modules that are stated with an environment hold with the fixes.
+* **`sync_wait_with_variant`** with #400 returns `optional` of the variant
+  (`syncWaitVarResult_eq`); as drafted the variant is wrapped twice
+  (`syncWaitVarDraft_eq`).
+* **A `senv` that writes a stop token** does not cut the spawned sender off
+  from the state's stop source (`spawnedTok_stoppable`).
+
 ## Not modeled
 
-`senv` is taken not to write a stop token. The type of `ssource` is
-unspecified, so the token the spawned sender sees is a parameter.
+The type of `ssource` is unspecified, so the token the spawned sender sees
+is a parameter.
 `get_await_completion_adaptor` is folded into whether the adapted sender
 has an `as_awaitable` member.
 -/
@@ -308,6 +323,189 @@ theorem coAwait_sender {x : AwExpr T} (hm : x.member = none)
 
 end AsAwaitableAlt
 
+/-! ### `into_variant` with a variant type that does not depend on the
+environment -/
+
+section IntoVariantStable
+
+variable [DecidableEq T] (ti : TyInfo T) (tc : TyCon T) (fwd : E → E)
+
+/-- What `into_variant` evaluates when the variant type is `v`. -/
+def ivOpsV (v : T) (ops : List (Op T)) : List (Op T) :=
+  ivHead ti v (valueOps ops) ++
+    ops.filter (fun o => !decide (o.tag = .value))
+
+omit [DecidableEq T] in
+theorem ivOpsV_sub (v : T) {cE c0 : List (Op T)} (h : Sub cE c0) :
+    Sub (ivOpsV ti v cE) (ivOpsV ti v c0) := by
+  unfold ivOpsV
+  refine Sub.append (ivHead_sub ti _ ?_) ?_
+  · intro o ho
+    exact valueOps_sub h ho
+  · intro x hx
+    rw [List.mem_filter] at hx
+    obtain ⟨o', ho', hm⟩ := h x hx.1
+    refine ⟨o', List.mem_filter.2 ⟨ho', ?_⟩, hm⟩
+    rw [← hm.tag]
+    exact hx.2
+
+/-- The variant type `into_variant` uses in the environment `e`: that of the
+child's signatures without an environment if it has them, else that of its
+signatures in `e`. -/
+def stableVariant (c : St E T) (e : E) : T :=
+  match c.nd with
+  | .sigs c0 => variantOf tc c0
+  | _ => variantOf tc ((c.wd (fwd e)).getD [])
+
+/-- **The third option of the comment on #395.** `into_variant(c)` where
+the state's variant type is computed from the child's signatures without an
+environment whenever the child is not a dependent sender. -/
+def St.intoVariantStable (c : St E T) : St E T :=
+  .basicFix (ivCheck ti fwd c) (ivOps ti tc c.ndOps)
+    (fun e => ivOpsV ti (stableVariant tc fwd c e) ((c.wd (fwd e)).getD []))
+
+/-- **It preserves the superset rule**, with no condition on the child's
+value signatures. -/
+theorem St.intoVariantStable_sup {c : St E T} (hc : c.Sup) :
+    (St.intoVariantStable ti tc fwd c).Sup := by
+  intro ops0 h0 e
+  obtain ⟨hck, rfl⟩ := St.basicFix_nd h0
+  obtain ⟨co, hco, hp⟩ := chk_ok hck
+  have hcnd : c.nd = .sigs co := hco
+  obtain ⟨ce, hce, hcsub⟩ := hc co hcnd (fwd e)
+  have hpe : ce.all (copyOK ti) = true :=
+    all_of_sub hcsub (fun o o' hm h => (copyOK_matching ti hm).trans h)
+      (Check.ofBool_ok.1 hp)
+  have hcke : ivCheck ti fwd c (some e) = .ok := by
+    unfold ivCheck
+    simp only [Option.map, St.ask, hce, chk]
+    exact Check.ofBool_ok.2 hpe
+  refine ⟨_, St.basicFix_wd hcke, ?_⟩
+  simp only [hce, Option.getD, St.ndOps, hcnd, stableVariant, ivOps_eq]
+  exact ivOpsV_sub ti _ hcsub
+
+/-- Over a dependent child nothing changes: the variant type is the one of
+the environment. -/
+theorem St.intoVariantStable_dep {c : St E T} (hd : c.nd = .dependent)
+    (e : E) :
+    (St.intoVariantStable ti tc fwd c).wd e =
+      (St.intoVariantFix ti tc fwd c).wd e := by
+  simp only [St.intoVariantStable, St.intoVariantFix, stableVariant, hd,
+    ivOps_eq, ivOpsV]
+
+end IntoVariantStable
+
+/-! ### With an environment, the fixes change nothing -/
+
+section SameWithEnv
+
+variable [DecidableEq T] (ti : TyInfo T) (env0 : E) (fwd wa : E → E)
+
+omit [DecidableEq T] in
+/-- **`continues_on` with the fix is the drafted one in every
+environment.** So what `LoweredSigs.lean` and `StatedSigs.lean` show with an
+environment, for `continues_on` and for what lowers to it, holds with the
+fix. -/
+theorem St.continuesOnFix_wd (sch c : St E T) (e : E) :
+    (St.continuesOnFix ti fwd sch c).wd e =
+      (St.continuesOn ti env0 fwd sch c).wd e := rfl
+
+/-- The same for `when_all`, with the value completion of #396. -/
+theorem St.whenAllFix_wd (cs : List (St E T)) (e : E) :
+    (St.whenAllFix ti wa cs).wd e =
+      (St.whenAll ti env0 wa waValueFix cs).wd e := rfl
+
+end SameWithEnv
+
+/-! ### `sync_wait_with_variant` -/
+
+section SyncWaitVar
+
+variable [DecidableEq T] (ti : TyInfo T) (tc : TyCon T)
+
+/-- `into_variant` has one value completion: the variant. -/
+theorem valueOps_ivOps {ops : List (Op T)} (h : valueOps ops ≠ []) :
+    valueOps (ivOps ti tc ops) = [.value [⟨variantOf tc ops, .val⟩]] := by
+  have hf : valueOps (ops.filter (fun o => !decide (o.tag = .value))) = []
+      := by
+    unfold valueOps
+    rw [List.filter_filter]
+    apply List.filter_eq_nil_iff.2
+    intro o _
+    cases o <;> simp [Op.tag]
+  rw [ivOps_eq]
+  unfold ivHead
+  cases hv : valueOps ops with
+  | nil => exact absurd hv h
+  | cons x xs =>
+    have happ : ∀ a b : List (Op T), valueOps (a ++ b) =
+        valueOps a ++ valueOps b := fun a b => by
+      unfold valueOps
+      exact List.filter_append ..
+    rw [happ, hf, List.append_nil]
+    by_cases hn : (x :: xs).all (nothrowOp ti) = true
+    · simp [valueOps, hn, Op.tag]
+    · simp [valueOps, hn, Op.tag, exnOp]
+
+/-- **With #400, `sync_wait_with_variant(sndr)` returns
+`optional<variant<...>>`**: *`single-sender-value-type`* of the
+`into_variant` sender is the variant itself. -/
+theorem singleValue_ivOps {ops : List (Op T)} (h : valueOps ops ≠ []) :
+    singleValue tc (ivOps ti tc ops) = .ty (variantOf tc ops) := by
+  unfold singleValue valueSigs
+  rw [valueOps_ivOps ti tc h]
+  rfl
+
+/-- The result type #400 proposes. -/
+def syncWaitVarResult (ops : List (Op T)) : SV T :=
+  match singleValue tc (ivOps ti tc ops) with
+  | .ty t => .ty (tc.optional t)
+  | r => r
+
+/-- The result type as drafted: `optional` of `value_types_of_t` of the
+`into_variant` sender, a variant of one tuple of the variant. -/
+def syncWaitVarDraft (ops : List (Op T)) : T :=
+  tc.optional (variantOf tc (ivOps ti tc ops))
+
+theorem syncWaitVarResult_eq {ops : List (Op T)} (h : valueOps ops ≠ []) :
+    syncWaitVarResult ti tc ops = .ty (tc.optional (variantOf tc ops)) := by
+  unfold syncWaitVarResult
+  rw [singleValue_ivOps ti tc h]
+
+/-- **As drafted the variant is wrapped twice.** -/
+theorem syncWaitVarDraft_eq {ops : List (Op T)} (h : valueOps ops ≠ []) :
+    syncWaitVarDraft ti tc ops =
+      tc.optional (tc.variant [[variantOf tc ops]]) := by
+  unfold syncWaitVarDraft
+  rw [variantOf, valueOps_ivOps ti tc h]
+  rfl
+
+end SyncWaitVar
+
+/-! ### `spawn_future` with an environment that writes a stop token -/
+
+/-- The spawned sender when `senv` answers `get_stop_token` with `st`:
+*`stop-when`* is then connected to a receiver whose token is `st`. -/
+def spawnedSndrEnv (src : Tok) (st : Option Tok) (wrapped : St Tok T) :
+    St Tok T :=
+  St.writeEnv .never (fun r => tokStopWhen src (st.getD r)) wrapped
+
+/-- With no token in `senv` it is the sender of `spawnedSndr`. -/
+theorem spawnedSndrEnv_none (src : Tok) (wrapped : St Tok T) :
+    spawnedSndrEnv src none wrapped = spawnedSndr src wrapped := rfl
+
+/-- The token the wrapped sender is shown. -/
+def spawnedTok (src : Tok) (st : Option Tok) : Tok :=
+  tokStopWhen src (st.getD .never)
+
+/-- **Whatever `senv` writes, the wrapped sender sees a token that the
+state's stop source can stop**: *`stop-when`* fuses the two, it does not
+replace one with the other. So `abandon` and *`try-cancel`* still reach
+it. -/
+theorem spawnedTok_stoppable {src : Tok} (h : src.stoppable = true)
+    (st : Option Tok) : (spawnedTok src st).stoppable = true :=
+  tokStopWhen_stoppable h _
+
 /-! ### Examples -/
 
 /-- A sender whose value signatures depend on the environment: `int` or
@@ -419,6 +617,37 @@ theorem exAwRef_wrapped :
         .senderAwaitable ∧
       coAwait exTc { exAwRef with awaiter := none } =
         some (some ⟨.int, .val⟩) := by
+  decide
+
+/-- **With the stable variant type, `into_variant` over the varying child
+preserves the superset rule.** -/
+theorem exIVStable_sup :
+    (St.intoVariantStable exTi2 exTc id exVary).Sup :=
+  St.intoVariantStable_sup exTi2 exTc id exVary_sup
+
+/-- Where stop cannot be requested it then sends the two-alternative
+variant, holding its one reachable alternative. -/
+theorem exIVStable_wd :
+    (St.intoVariantStable exTi2 exTc id exVary).wd false =
+      some [.value [⟨.other, .val⟩]] := by
+  decide
+
+/-- `sync_wait_with_variant(just(0))`: `optional<variant<tuple<int>>>` with
+#400; as drafted, `optional` of a variant of a tuple of that variant. -/
+theorem exSyncWaitVar :
+    syncWaitVarResult exTi2 exTc [.value [⟨.int, .rref⟩]] =
+        .ty (exTc.optional .varInt) ∧
+      syncWaitVarDraft exTi2 exTc [.value [⟨.int, .rref⟩]] =
+        exTc.optional (exTc.variant [[.varInt]]) :=
+  ⟨syncWaitVarResult_eq exTi2 exTc (by decide),
+    syncWaitVarDraft_eq exTi2 exTc (by decide)⟩
+
+/-- A `senv` that writes a user's stop token: the spawned sender sees the
+state's token fused with it, and its callbacks' exception specification is
+then that of the fused token (the comment on #406). -/
+theorem exSpawnedTok :
+    spawnedTok .inplace (some tokUser) = .fused .inplace tokUser ∧
+      spawnedTok .inplace none = .inplace := by
   decide
 
 end CS

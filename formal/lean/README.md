@@ -239,12 +239,19 @@ models. Core Lean 4 only, no Mathlib.
   only if the child's variant type is the same in every environment: its
   value is one type computed from all the child's value signatures, so a
   child with fewer of them in some environment gives a different signature
-  there. An awaitable that is also a sender is awaited as itself; only what
-  is not an awaiter goes through *`sender-awaitable`*.
+  there. Computing the variant type from the child's signatures without an
+  environment, whenever it has them, restores the rule. An awaitable that is
+  also a sender is awaited as itself; only what is not an awaiter goes
+  through *`sender-awaitable`*. With an environment the fixed
+  `continues_on` and `when_all` are the drafted ones. With
+  cplusplus/sender-receiver#400 `sync_wait_with_variant` returns `optional`
+  of the variant. A `spawn_future` environment that writes a stop token
+  does not cut the spawned sender off from the state's stop source.
 - `StdExec/InlineSched.lean` — `inline_scheduler` as a scheduler object in
   the lookups of `Lookup.lean`. It meets the inline laws of
   `SchedQueries.lean`: started on an ordinary scheduler it completes on it,
-  and its completion domain is `get_domain(env)`.
+  and its completion domain is `get_domain(env)`: the two columns of
+  `Beh.just`.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the

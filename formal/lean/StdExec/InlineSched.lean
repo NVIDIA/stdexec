@@ -21,8 +21,9 @@ are `Option Sch`, where `none` is `inline_scheduler`.
   `inlineLaws`: **the object meets `InlineLaws`**.
 * `inline_complSched`: started on an ordinary scheduler, its value
   completion scheduler is that scheduler. `inline_complDomain`: its value
-  completion domain is `get_domain(env)`. These are the two columns of
-  `Beh.just`, which is how the sender modules treat its schedule-sender.
+  completion domain is `get_domain(env)`.
+* `inline_sched_just`, `inline_dom_just`: **these are the two columns of
+  `Beh.just`**, which is how the sender modules treat its schedule-sender.
 * `inline_complSched_self`: in an environment whose start scheduler is
   `inline_scheduler` itself the lookup ends there, and
   `inline_domain_self`: such an environment, with no domain of its own, is
@@ -213,6 +214,41 @@ theorem inline_domain_self {v : LEnv (Option Sch) D}
     (lookupInline sd dflt).getDomain v = .tag dflt := by
   rw [getDomain_inline]
   simp [inlineDomain, hd, h]
+
+/-! ### Its schedule-sender is `Beh.just` -/
+
+/-- An environment of the sender model, with its schedulers among the
+ordinary ones. -/
+def StartEnv.lift (e : StartEnv Sch D) : LEnv (Option Sch) D := fun q =>
+  match q with
+  | .scheduler => none
+  | .domain => e.dom
+  | .startScheduler => e.start.map some
+  | .stopToken => some e.stop
+
+variable {R : Type}
+
+/-- **`inline_scheduler` names the completion scheduler that `Beh.just`
+advertises**: the start scheduler, when the environment has one. -/
+theorem inline_sched_just (p : Places Sch R D) (dfl : Option D)
+    (e : StartEnv Sch D) {s : Sch} (h : e.start = some s) :
+    (lookupInline sd dflt).getComplSched .value (.sch none) (some e.lift)
+      = ((Beh.just p dfl .value).sched e .value).map
+          (fun s => .sch (some s)) := by
+  have hl : e.lift .startScheduler = some (some s) := by
+    simp [StartEnv.lift, h]
+  rw [inline_complSched hl]
+  simp [Beh.just, h]
+
+/-- **And the completion domain that `Beh.just` advertises**, when every
+scheduler answers with the domain of its resource. -/
+theorem inline_dom_just (p : Places Sch R D) (e : StartEnv Sch D) :
+    (lookupInline (fun s => some (p.dom s)) dflt).getComplDomain
+        (some .value) (.sch none) (some e.lift)
+      = (Beh.just p (some dflt) .value).dom e .value := by
+  rw [inline_complDomain, getDomain_inline]
+  cases hd : e.dom <;> cases hs : e.start <;>
+    simp [Beh.just, StartEnv.getDomain, inlineDomain, StartEnv.lift, hd, hs]
 
 end Inline
 
