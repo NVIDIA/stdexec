@@ -102,10 +102,13 @@ namespace nv::execution::_strm
             shared_state_->index_ = __mapply<__mfind_i<tuple_t>, variant_t>::value;
             copy_kernel<Tag, variant_t, Args&&...>
               <<<1, 1, 0, stream>>>(shared_state_->data_.get(), args...);
+            auto const launch_status                = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
             shared_state_->completion_copy_started_ = true;
-            shared_state_->stream_provider_.status_ = STDEXEC_LOG_CUDA_API(
+            auto const event_status                 = STDEXEC_LOG_CUDA_API(
               cudaEventRecord(shared_state_->event_, stream));
-            shared_state_->event_recorded_ = shared_state_->stream_provider_.status_ == cudaSuccess;
+            shared_state_->event_recorded_          = event_status == cudaSuccess;
+            shared_state_->stream_provider_.status_ = launch_status == cudaSuccess ? event_status
+                                                                                   : launch_status;
           }
         }
         else

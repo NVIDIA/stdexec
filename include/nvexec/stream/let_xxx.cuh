@@ -288,7 +288,9 @@ namespace nv::execution::_strm
               <<<1, 1, 0, stream>>>(std::move(state.fn_), sndr2, args...);
 
             // The sender is read on the host to connect it.
-            cudaError_t status = STDEXEC_LOG_CUDA_API(cudaStreamSynchronize(stream));
+            auto const launch_status = STDEXEC_LOG_CUDA_API(cudaPeekAtLastError());
+            auto const sync_status   = STDEXEC_LOG_CUDA_API(cudaStreamSynchronize(stream));
+            auto       status        = launch_status == cudaSuccess ? sync_status : launch_status;
             if (status != cudaSuccess)
             {
               return result_t(_strm::_report_error(state, status));

@@ -88,13 +88,11 @@ namespace nv::execution
           {
             if (status_ == cudaSuccess)
             {
-              continuation_kernel<Receiver, set_value_t>
-                <<<1, 1, 0, stream_>>>(std::move(rcvr_), STDEXEC::set_value);
+              launch_continuation<Receiver, set_value_t>(stream_, rcvr_);
             }
             else
             {
-              continuation_kernel<Receiver, set_error_t, cudaError_t>
-                <<<1, 1, 0, stream_>>>(std::move(rcvr_), STDEXEC::set_error, status_);
+              launch_continuation<Receiver, set_error_t, cudaError_t>(stream_, rcvr_, status_);
             }
           }
         }
