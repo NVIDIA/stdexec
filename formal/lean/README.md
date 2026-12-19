@@ -211,6 +211,12 @@ models. Core Lean 4 only, no Mathlib.
   when the receiver's stop callback can throw, and is not a dependent
   sender. A reference result does not survive *`sender-awaitable`*:
   `co_await` of a `task<T&>` yields `T`.
+- `StdExec/EnvlessSigs.lean` — the fix of #395 applied to `continues_on`,
+  `when_all` and `starts_on`: without an environment each reports what it
+  does with its children's signatures without one. With the fix all three
+  preserve the superset rule. As drafted, `continues_on` and `when_all`
+  over a `run_loop` schedule-sender break it once #405 is resolved, with
+  either answer #405 offers; with the fix both answers work.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the
