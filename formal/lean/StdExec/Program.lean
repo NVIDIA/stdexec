@@ -74,7 +74,13 @@ is not assumed: its requirement is the coherence that is checked here.
   `schedule`, `then`, `upon_error`, `upon_stopped`, `continues_on`, the
   `let` algorithms, `starts_on`, `on(sch, sndr)`, `when_all` of two senders,
   `unstoppable`, `write_env`, `affine`, a `task` that awaits a sender, and
-  the parallel scheduler's `bulk`.
+  the parallel scheduler's `bulk`, `on(sndr, sch, closure)` for a closure
+  made of `Step`s, and a task with `inline_scheduler`.
+* `Prog.stoppedAsError`, `Prog.stoppedAsOptional`: these two are programs
+  already: `let_stopped` over `just_error` and over `just`.
+* `Beh.taskInline`, `Beh.taskInline_lawful`: a task whose scheduler type is
+  `inline_scheduler` awaits senders as they are. It is lawful because it
+  advertises nothing, and it is not affine (`exTaskInline_away`).
 * `Beh.upon_lawful`, `Beh.affine_lawful`, `Beh.taskOf_lawful`,
   `Beh.parBulkOn_lawful`: the closed forms the last four need.
   - `affine(c)` is lawful whatever `c` advertises and whatever the
@@ -135,12 +141,11 @@ each with its own resource and domain tag.
 
 ## Not modeled
 
-`on(sndr, sch, closure)` and the `stopped_as` adaptors are not constructors
-of `Prog`: the first takes a function on senders, and the others lower to
-`let` over a function this model does not have. A `task` here awaits one
-sender, takes its scheduler from its environment, and awaits through
-`affine`; a task with `inline_scheduler`, which awaits senders directly, is
-not covered. The parallel `bulk` is over `continues_on(c, sch)` only. The
+The closure of `on(sndr, sch, closure)` is a list of adaptors that take no
+sender argument (`then`, `upon_*`, `continues_on`, `unstoppable`). A `task`
+awaits one sender, and either takes its scheduler from its environment and
+awaits through `affine`, or has `inline_scheduler`. The parallel `bulk` is
+over `continues_on(c, sch)` only. The
 `let` algorithms are sound only where `get_domain` of an environment that
 says nothing is ill-formed (the limitation recorded in
 cplusplus/sender-receiver#378), so programs are too. Queries other than the
@@ -555,9 +560,60 @@ theorem Beh.parBulkOn_lawful (c : Beh Sch R D) (s : Sch) :
   ⟨Beh.parBulkOn_sound c s,
     Beh.parBulk_static p (Beh.continuesOn_static p c s) s⟩
 
+/-- A task whose scheduler type is `inline_scheduler`, whose body awaits
+the senders in `awaits`. `[task.promise]`/6 awaits them as they are, with
+no `affine`, and the promise's environment names the inline scheduler as
+the start scheduler: to this model, an environment that names none. The
+task completes wherever its body is running, and advertises no completion
+scheduler. -/
+def Beh.taskInline (awaits : List (Beh Sch R D)) : Beh Sch R D where
+  has _ _ := true
+  sites _ x₀ _ x := Reach awaits ⟨none, none, true⟩ x₀ x
+  sched _ _ := none
+  dom _ _ := none
+
+omit [DecidableEq D] in
+/-- **It is lawful, because it claims nothing.** -/
+theorem Beh.taskInline_lawful (awaits : List (Beh Sch R D)) :
+    (Beh.taskInline awaits).Lawful p ct dfl := by
+  refine ⟨⟨fun _ x₀ _ => ⟨fun _ => ⟨x₀, .start⟩, fun _ => rfl⟩,
+    fun _ _ _ => ⟨fun _ _ hk => ?_, fun _ _ hk => ?_⟩⟩,
+    fun _ _ => ⟨fun h => ?_, fun h => ?_⟩⟩
+  · cases hk
+  · cases hk
+  · simp [Beh.taskInline] at h
+  · simp [Beh.taskInline] at h
+
+omit [DecidableEq D] in
+theorem Beh.taskInline_coherentAt (p : Places Sch R D)
+    (awaits : List (Beh Sch R D)) (e : StartEnv Sch D) :
+    (Beh.taskInline awaits).CoherentAt p e :=
+  fun _ _ hk => by cases hk
+
 end Closed
 
 end Program
+
+/-- One step of a pipeable closure: an adaptor with no sender argument. -/
+inductive Step (Sch : Type) where
+  | then_ (thr : Bool)
+  | upon (t₀ : Tag) (thr : Bool)
+  | continuesOn (s : Sch)
+  | unstoppable
+
+/-- The adaptor a step applies. -/
+def Step.beh {Sch R D : Type} [DecidableEq D] (p : Places Sch R D)
+    (ct : D → D → Option D) : Step Sch → Beh Sch R D → Beh Sch R D
+  | .then_ thr, b => Beh.then_ ct thr b
+  | .upon t₀ thr, b => Beh.upon ct t₀ thr b
+  | .continuesOn s, b => Beh.continuesOn p b s
+  | .unstoppable, b => b.unstoppable
+
+/-- A closure: its steps, applied left to right. -/
+def closureBeh {Sch R D : Type} [DecidableEq D] (p : Places Sch R D)
+    (ct : D → D → Option D) (k : List (Step Sch)) (b : Beh Sch R D) :
+    Beh Sch R D :=
+  k.foldl (fun b st => st.beh p ct b) b
 
 /-! ### Programs -/
 
@@ -597,6 +653,11 @@ inductive Prog (Sch D : Type) where
   /-- `bulk(continues_on(sndr, sch), par, ...)` for a parallel scheduler
   `sch`, after its domain has replaced it. -/
   | parBulk (c : Prog Sch D) (s : Sch)
+  /-- `on(sndr, sch, closure)`. -/
+  | on2 (c : Prog Sch D) (s : Sch) (k : List (Step Sch))
+  /-- A `task` whose scheduler type is `inline_scheduler` and whose body
+  awaits `c`. -/
+  | taskInline (c : Prog Sch D)
 
 section Prog
 
@@ -626,6 +687,8 @@ def Prog.beh (p : Places Sch R D) (ct : D → D → Option D) (hide : Bool) :
   | .task c =>
     Beh.task p none none [Beh.affine ct (c.beh p ct hide) (Beh.schedule p)]
   | .parBulk c s => Beh.parBulk p (Beh.continuesOn p (c.beh p ct hide) s) s
+  | .on2 c s k => Beh.on2 p (c.beh p ct hide) s (closureBeh p ct k)
+  | .taskInline c => Beh.taskInline [c.beh p ct hide]
 
 /-- No `write_env` in the expression writes a start scheduler or a
 domain. -/
@@ -645,6 +708,8 @@ def Prog.Clean : Prog Sch D → Prop
   | .affine c => c.Clean
   | .task c => c.Clean
   | .parBulk c _ => c.Clean
+  | .on2 c _ _ => c.Clean
+  | .taskInline c => c.Clean
 
 /-- No `write_env` in the expression writes a domain. -/
 def Prog.NoDomain : Prog Sch D → Prop
@@ -663,6 +728,8 @@ def Prog.NoDomain : Prog Sch D → Prop
   | .affine c => c.NoDomain
   | .task c => c.NoDomain
   | .parBulk c _ => c.NoDomain
+  | .on2 c _ _ => c.NoDomain
+  | .taskInline c => c.NoDomain
 
 /-- The expression contains a `task`. -/
 def Prog.hasTask : Prog Sch D → Bool
@@ -681,6 +748,8 @@ def Prog.hasTask : Prog Sch D → Bool
   | .affine c => c.hasTask
   | .task _ => true
   | .parBulk c _ => c.hasTask
+  | .on2 c _ _ => c.hasTask
+  | .taskInline c => c.hasTask
 
 /-- What a program with a `task` in it needs of the schedulers: each one's
 schedule-sender, made unstoppable, completes only with a value. -/
@@ -731,6 +800,8 @@ theorem Prog.lawful (p : Places Sch R D) (ct : D → D → Option D)
     Beh.affine_lawful (Prog.lawful p ct hide c h ht).sound.1
   | .task c, _, ht => Beh.taskOf_lawful (c.beh p ct hide) (ht rfl)
   | .parBulk c s, _, _ => Beh.parBulkOn_lawful (c.beh p ct hide) s
+  | .on2 c s k, _, _ => Beh.on2_lawful (c.beh p ct hide) s _
+  | .taskInline c, _, _ => Beh.taskInline_lawful _
 
 /-- **For a clean program, everything it advertises under `sync_wait` is
 true.** -/
@@ -761,6 +832,8 @@ theorem Prog.coherent_of (p : Places Sch R D) (ct : D → D → Option D)
       | .affine c => All c
       | .task c => All c
       | .parBulk c _ => All c
+      | .on2 c _ _ => All c
+      | .taskInline c => All c
       | _ => True) :
     ∀ P : Prog Sch D, All P → (P.beh p ct hide).Coherent p
   | .just t, _ => Beh.just_coherent p none t
@@ -798,6 +871,8 @@ theorem Prog.coherent_of (p : Places Sch R D) (ct : D → D → Option D)
   | .task c, _ => fun _ he => Beh.task_coherentAt p none none _ he
   | .parBulk c s, _ => fun e _ =>
     Beh.parBulk_coherentAt p s (Beh.continuesOn_coherentAt p _ s e)
+  | .on2 c s k, _ => Beh.on2_coherent p _ s _
+  | .taskInline c, _ => fun e _ => Beh.taskInline_coherentAt p _ e
 
 /-- **Every clean program is coherent**: in a coherent environment, its
 completion domain for a tag is the domain of its completion scheduler for
@@ -829,6 +904,36 @@ theorem Prog.syncWait_attrsMandate (p : Places Sch R D)
       (some (syncWaitEnv loop : StartEnv Sch D).toEnv) :=
   attrsMandate_of_coherent p dflt (Prog.coherent p ct hide h)
     (syncWaitEnv_coherent p loop)
+
+/-- `stopped_as_error(c, err)`: `let_stopped(c, [err] { return
+just_error(err); })` (`[exec.stopped.err]`). -/
+def Prog.stoppedAsError (c : Prog Sch D) : Prog Sch D :=
+  .let_ .stopped false c (.just .error)
+
+/-- `stopped_as_optional(c)`: `let_stopped(then(c, to-optional), [] { return
+just(optional()); })` (`[exec.stopped.opt]`); `thr`: constructing the
+optional can throw. -/
+def Prog.stoppedAsOptional (thr : Bool) (c : Prog Sch D) : Prog Sch D :=
+  .let_ .stopped false (.then_ thr c) (.just .value)
+
+omit [DecidableEq D] in
+/-- They are programs like any other: clean when their child is. -/
+theorem Prog.stoppedAsError_clean {c : Prog Sch D} (h : c.Clean) :
+    c.stoppedAsError.Clean := ⟨h, trivial⟩
+
+omit [DecidableEq D] in
+theorem Prog.stoppedAsOptional_clean (thr : Bool) {c : Prog Sch D}
+    (h : c.Clean) : (c.stoppedAsOptional thr).Clean := ⟨h, trivial⟩
+
+omit [DecidableEq D] in
+theorem Prog.stoppedAsError_hasTask (c : Prog Sch D) :
+    c.stoppedAsError.hasTask = c.hasTask := by
+  simp [Prog.stoppedAsError, Prog.hasTask]
+
+omit [DecidableEq D] in
+theorem Prog.stoppedAsOptional_hasTask (thr : Bool) (c : Prog Sch D) :
+    (c.stoppedAsOptional thr).hasTask = c.hasTask := by
+  simp [Prog.stoppedAsOptional, Prog.hasTask]
 
 end Prog
 
@@ -916,6 +1021,26 @@ theorem exTaskProg_ok :
       (syncWaitEnv false) (.on false) :=
   Prog.syncWait_okAt domPlaces discreteCt false (P := exTaskProg) trivial
     (domPlaces_tasksOK _) false
+
+/-- **A task with `inline_scheduler` is not affine**: one that awaits
+`continues_on(just(), true)`, started on `false`, completes on `true`. -/
+theorem exTaskInline_away (e : StartEnv Bool Bool) :
+    (Beh.taskInline
+      [Beh.continuesOn domPlaces (Beh.just domPlaces none .value) true]).sites
+        e (.on false) .value (.on true) :=
+  .step (t := .value) .start (List.mem_singleton.2 rfl) (Or.inl ⟨rfl, rfl⟩)
+
+/-- `sync_wait(on(just(), true, then(f) | stopped_as_optional))`, with the
+last step written as a program around the `on`. -/
+def exOn2Prog : Prog Bool Bool :=
+  (Prog.on2 (.just .value) true [.then_ true, .unstoppable]).stoppedAsOptional
+    false
+
+theorem exOn2Prog_ok :
+    (exOn2Prog.beh domPlaces discreteCt false).OKAt domPlaces discreteCt
+      (syncWaitEnv false) (.on false) :=
+  Prog.syncWait_okAt domPlaces discreteCt false (P := exOn2Prog)
+    (Prog.stoppedAsOptional_clean false trivial) (domPlaces_tasksOK _) false
 
 /-- **`sync_wait` is dispatched on where its result is delivered, not on
 where it waits.** For `sync_wait(schedule(true))` with the `run_loop`

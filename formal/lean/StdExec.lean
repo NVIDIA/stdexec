@@ -27,3 +27,5 @@ import StdExec.StatedSigs
 import StdExec.BoundarySigs
 import StdExec.EnvlessSigs
 import StdExec.TokenType
+import StdExec.MoreSigs
+import StdExec.InlineSched

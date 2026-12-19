@@ -157,7 +157,9 @@ models. Core Lean 4 only, no Mathlib.
   passes those *Mandates*; and if `write_env` dropped the receiver's domain
   when a start scheduler is written alone, every program that writes no
   domain would. `sync_wait` is dispatched on where its result is delivered,
-  not on where it waits. Programs include `upon_*`, `affine`, a `task` and
+  not on where it waits. Programs include `upon_*`, `affine`, a `task` (with
+  a scheduler from its environment or with `inline_scheduler`),
+  `on(sndr, sch, closure)`, `stopped_as_optional`, `stopped_as_error` and
   the parallel scheduler's `bulk`. `affine` needs no assumption about its
   scheduler to advertise the truth; a `task` needs every scheduler to be
   infallible, which is the *Mandates* of `[exec.affine]`.
@@ -229,6 +231,20 @@ models. Core Lean 4 only, no Mathlib.
   allow, and the `set_error` in that `catch` is what ties its signatures
   to the token; they can also depend on the exception specification of
   *`stoken-t`*'s callback, which the draft does not give.
+- `StdExec/MoreSigs.lean` — the signature rules that were left:
+  `into_variant` without an environment, `when_all_with_variant`,
+  `bulk_unchunked`, the `spawn_future` call, and the order of
+  `as_awaitable`'s alternatives. With the fix of
+  cplusplus/sender-receiver#395, `into_variant` preserves the superset rule
+  only if the child's variant type is the same in every environment: its
+  value is one type computed from all the child's value signatures, so a
+  child with fewer of them in some environment gives a different signature
+  there. An awaitable that is also a sender is awaited as itself; only what
+  is not an awaiter goes through *`sender-awaitable`*.
+- `StdExec/InlineSched.lean` — `inline_scheduler` as a scheduler object in
+  the lookups of `Lookup.lean`. It meets the inline laws of
+  `SchedQueries.lean`: started on an ordinary scheduler it completes on it,
+  and its completion domain is `get_domain(env)`.
 - `StdExec/Receiver.lean` — receivers as an environment plus the completions
   they accept; `receiver-of`; the receiver an adaptor gives its child.
 - `StdExec/Connect.lean` — `connect`, its mandates and `sender-to`; the

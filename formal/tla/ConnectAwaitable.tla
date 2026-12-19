@@ -24,10 +24,13 @@
 (*     its awaiter, which is in the coroutine frame, after it has handed   *)
 (*     the handle to the other thread.                                     *)
 (*                                                                         *)
-(* Not modeled: an operation state that is destroyed without being         *)
-(* started; allocation of the coroutine frame; await_suspend returning a   *)
-(* bool or a handle, which resume the coroutine on the same thread and are *)
-(* the "ready" and "throws" cases here.                                    *)
+(* The operation state may also be destroyed without being started: the    *)
+(* coroutine is then destroyed at its initial suspend point, and the       *)
+(* receiver is not completed.                                              *)
+(*                                                                         *)
+(* Not modeled: allocation of the coroutine frame; await_suspend returning *)
+(* a bool or a handle, which resume the coroutine on the same thread and   *)
+(* are the "ready" and "throws" cases here.                                *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -40,6 +43,7 @@ ASSUME
 (* --algorithm ConnectAwaitable {
   variables
     coro = "initial",    \* "initial", "running", "suspended", "destroyed"
+    started = FALSE,     \* start() was called
     handle = FALSE,      \* the awaitable gave the handle to the worker
     completions = 0,     \* calls to a completion function of the receiver
     destroyReq = FALSE,  \* the receiver left the destruction to its owner
@@ -95,7 +99,8 @@ ASSUME
   }
 
   fair process (starter = "starter") {
-   s0: call Start();
+   s0: either { started := TRUE; call Start() }
+       or { call Destroy() };  \* destroyed without being started
    s1: skip;  \* start() uses nothing after resume() returns
   }
 
@@ -125,16 +130,19 @@ ASSUME
    o1: skip;
   }
 } *)
-\* BEGIN TRANSLATION (chksum(pcal) = "de520901" /\ chksum(tla) = "ffa1c14d")
+\* BEGIN TRANSLATION (chksum(pcal) = "8e22468f" /\ chksum(tla) = "3f3ce81c")
 CONSTANT defaultInitValue
-VARIABLES pc, coro, handle, completions, destroyReq, bad, stack, fromBody
+VARIABLES pc, coro, started, handle, completions, destroyReq, bad, stack, 
+          fromBody
 
-vars == << pc, coro, handle, completions, destroyReq, bad, stack, fromBody >>
+vars == << pc, coro, started, handle, completions, destroyReq, bad, stack, 
+           fromBody >>
 
 ProcSet == {"starter"} \cup {"worker"} \cup {"owner"}
 
 Init == (* Global variables *)
         /\ coro = "initial"
+        /\ started = FALSE
         /\ handle = FALSE
         /\ completions = 0
         /\ destroyReq = FALSE
@@ -156,7 +164,7 @@ d1(self) == /\ pc[self] = "d1"
             /\ coro' = "destroyed"
             /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
             /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
-            /\ UNCHANGED << handle, completions, destroyReq, fromBody >>
+            /\ UNCHANGED << started, handle, completions, destroyReq, fromBody >>
 
 Destroy(self) == d1(self)
 
@@ -170,7 +178,8 @@ k1(self) == /\ pc[self] = "k1"
                   ELSE /\ TRUE
                        /\ coro' = coro
             /\ pc' = [pc EXCEPT ![self] = "k2"]
-            /\ UNCHANGED << handle, completions, destroyReq, stack, fromBody >>
+            /\ UNCHANGED << started, handle, completions, destroyReq, stack, 
+                            fromBody >>
 
 k2(self) == /\ pc[self] = "k2"
             /\ completions' = completions + 1
@@ -182,13 +191,14 @@ k2(self) == /\ pc[self] = "k2"
                \/ /\ destroyReq' = TRUE
                   /\ pc' = [pc EXCEPT ![self] = "k3"]
                   /\ stack' = stack
-            /\ UNCHANGED << coro, handle, bad, fromBody >>
+            /\ UNCHANGED << coro, started, handle, bad, fromBody >>
 
 k3(self) == /\ pc[self] = "k3"
             /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
             /\ fromBody' = [fromBody EXCEPT ![self] = Head(stack[self]).fromBody]
             /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
-            /\ UNCHANGED << coro, handle, completions, destroyReq, bad >>
+            /\ UNCHANGED << coro, started, handle, completions, destroyReq, 
+                            bad >>
 
 Complete(self) == k1(self) \/ k2(self) \/ k3(self)
 
@@ -199,7 +209,8 @@ b0(self) == /\ pc[self] = "b0"
                        /\ bad' = bad
             /\ coro' = "running"
             /\ pc' = [pc EXCEPT ![self] = "b1"]
-            /\ UNCHANGED << handle, completions, destroyReq, stack, fromBody >>
+            /\ UNCHANGED << started, handle, completions, destroyReq, stack, 
+                            fromBody >>
 
 b1(self) == /\ pc[self] = "b1"
             /\ \/ /\ pc' = [pc EXCEPT ![self] = "bv"]
@@ -208,8 +219,8 @@ b1(self) == /\ pc[self] = "b1"
                   /\ coro' = coro
                \/ /\ coro' = "suspended"
                   /\ pc' = [pc EXCEPT ![self] = "b2"]
-            /\ UNCHANGED << handle, completions, destroyReq, bad, stack, 
-                            fromBody >>
+            /\ UNCHANGED << started, handle, completions, destroyReq, bad, 
+                            stack, fromBody >>
 
 b2(self) == /\ pc[self] = "b2"
             /\ IF coro = "destroyed"
@@ -225,7 +236,7 @@ b2(self) == /\ pc[self] = "b2"
                \/ /\ TRUE
                   /\ pc' = [pc EXCEPT ![self] = "b3"]
                   /\ UNCHANGED <<stack, fromBody>>
-            /\ UNCHANGED << coro, handle, completions, destroyReq >>
+            /\ UNCHANGED << coro, started, handle, completions, destroyReq >>
 
 b3(self) == /\ pc[self] = "b3"
             /\ IF coro = "destroyed"
@@ -234,7 +245,8 @@ b3(self) == /\ pc[self] = "b3"
                        /\ bad' = bad
             /\ handle' = TRUE
             /\ pc' = [pc EXCEPT ![self] = "b4"]
-            /\ UNCHANGED << coro, completions, destroyReq, stack, fromBody >>
+            /\ UNCHANGED << coro, started, completions, destroyReq, stack, 
+                            fromBody >>
 
 b4(self) == /\ pc[self] = "b4"
             /\ IF AwaitableTouches
@@ -245,14 +257,14 @@ b4(self) == /\ pc[self] = "b4"
                   ELSE /\ TRUE
                        /\ bad' = bad
             /\ pc' = [pc EXCEPT ![self] = "br"]
-            /\ UNCHANGED << coro, handle, completions, destroyReq, stack, 
-                            fromBody >>
+            /\ UNCHANGED << coro, started, handle, completions, destroyReq, 
+                            stack, fromBody >>
 
 br(self) == /\ pc[self] = "br"
             /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
             /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
-            /\ UNCHANGED << coro, handle, completions, destroyReq, bad, 
-                            fromBody >>
+            /\ UNCHANGED << coro, started, handle, completions, destroyReq, 
+                            bad, fromBody >>
 
 bv(self) == /\ pc[self] = "bv"
             /\ /\ fromBody' = [fromBody EXCEPT ![self] = TRUE]
@@ -261,7 +273,8 @@ bv(self) == /\ pc[self] = "bv"
                                                         fromBody  |->  fromBody[self] ] >>
                                                     \o stack[self]]
             /\ pc' = [pc EXCEPT ![self] = "k1"]
-            /\ UNCHANGED << coro, handle, completions, destroyReq, bad >>
+            /\ UNCHANGED << coro, started, handle, completions, destroyReq, 
+                            bad >>
 
 be(self) == /\ pc[self] = "be"
             /\ /\ fromBody' = [fromBody EXCEPT ![self] = TRUE]
@@ -270,23 +283,30 @@ be(self) == /\ pc[self] = "be"
                                                         fromBody  |->  fromBody[self] ] >>
                                                     \o stack[self]]
             /\ pc' = [pc EXCEPT ![self] = "k1"]
-            /\ UNCHANGED << coro, handle, completions, destroyReq, bad >>
+            /\ UNCHANGED << coro, started, handle, completions, destroyReq, 
+                            bad >>
 
 Start(self) == b0(self) \/ b1(self) \/ b2(self) \/ b3(self) \/ b4(self)
                   \/ br(self) \/ bv(self) \/ be(self)
 
 s0 == /\ pc["starter"] = "s0"
-      /\ stack' = [stack EXCEPT !["starter"] = << [ procedure |->  "Start",
-                                                    pc        |->  "s1" ] >>
-                                                \o stack["starter"]]
-      /\ pc' = [pc EXCEPT !["starter"] = "b0"]
+      /\ \/ /\ started' = TRUE
+            /\ stack' = [stack EXCEPT !["starter"] = << [ procedure |->  "Start",
+                                                          pc        |->  "s1" ] >>
+                                                      \o stack["starter"]]
+            /\ pc' = [pc EXCEPT !["starter"] = "b0"]
+         \/ /\ stack' = [stack EXCEPT !["starter"] = << [ procedure |->  "Destroy",
+                                                          pc        |->  "s1" ] >>
+                                                      \o stack["starter"]]
+            /\ pc' = [pc EXCEPT !["starter"] = "d1"]
+            /\ UNCHANGED started
       /\ UNCHANGED << coro, handle, completions, destroyReq, bad, fromBody >>
 
 s1 == /\ pc["starter"] = "s1"
       /\ TRUE
       /\ pc' = [pc EXCEPT !["starter"] = "Done"]
-      /\ UNCHANGED << coro, handle, completions, destroyReq, bad, stack, 
-                      fromBody >>
+      /\ UNCHANGED << coro, started, handle, completions, destroyReq, bad, 
+                      stack, fromBody >>
 
 starter == s0 \/ s1
 
@@ -308,7 +328,7 @@ w0 == /\ pc["worker"] = "w0"
                                                         \o stack["worker"]]
             /\ pc' = [pc EXCEPT !["worker"] = "k1"]
             /\ UNCHANGED <<coro, bad>>
-      /\ UNCHANGED << handle, completions, destroyReq >>
+      /\ UNCHANGED << started, handle, completions, destroyReq >>
 
 w1 == /\ pc["worker"] = "w1"
       /\ /\ fromBody' = [fromBody EXCEPT !["worker"] = TRUE]
@@ -317,13 +337,13 @@ w1 == /\ pc["worker"] = "w1"
                                                       fromBody  |->  fromBody["worker"] ] >>
                                                   \o stack["worker"]]
       /\ pc' = [pc EXCEPT !["worker"] = "k1"]
-      /\ UNCHANGED << coro, handle, completions, destroyReq, bad >>
+      /\ UNCHANGED << coro, started, handle, completions, destroyReq, bad >>
 
 w2 == /\ pc["worker"] = "w2"
       /\ TRUE
       /\ pc' = [pc EXCEPT !["worker"] = "Done"]
-      /\ UNCHANGED << coro, handle, completions, destroyReq, bad, stack, 
-                      fromBody >>
+      /\ UNCHANGED << coro, started, handle, completions, destroyReq, bad, 
+                      stack, fromBody >>
 
 worker == w0 \/ w1 \/ w2
 
@@ -333,13 +353,14 @@ o0 == /\ pc["owner"] = "o0"
                                                   pc        |->  "o1" ] >>
                                               \o stack["owner"]]
       /\ pc' = [pc EXCEPT !["owner"] = "d1"]
-      /\ UNCHANGED << coro, handle, completions, destroyReq, bad, fromBody >>
+      /\ UNCHANGED << coro, started, handle, completions, destroyReq, bad, 
+                      fromBody >>
 
 o1 == /\ pc["owner"] = "o1"
       /\ TRUE
       /\ pc' = [pc EXCEPT !["owner"] = "Done"]
-      /\ UNCHANGED << coro, handle, completions, destroyReq, bad, stack, 
-                      fromBody >>
+      /\ UNCHANGED << coro, started, handle, completions, destroyReq, bad, 
+                      stack, fromBody >>
 
 owner == o0 \/ o1
 
@@ -385,10 +406,13 @@ ResumedWhileSuspended == "resume-running" \notin bad
 \* It is destroyed at most once.
 DestroyedOnce == "double" \notin bad
 
-\* The receiver is completed, the coroutine is destroyed, and every call
-\* returns.
+\* An operation state that was not started does not complete its receiver.
+NoCompletionUnlessStarted == completions > 0 => started
+
+\* The receiver is completed if the operation was started, the coroutine is
+\* destroyed, and every call returns.
 Finishes ==
-  <>[](/\ completions = 1
+  <>[](/\ completions = (IF started THEN 1 ELSE 0)
        /\ coro = "destroyed"
        /\ \A self \in ProcSet : stack[self] = << >>)
 

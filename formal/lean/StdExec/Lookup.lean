@@ -82,7 +82,8 @@ cplusplus/sender-receiver#365, #366, #367, #377, #378, #379, #380 and
 
 A sender's answers without an environment: `Beh` describes a sender
 connected to a receiver. Only `Raw.schedOnly` answers without one.
-`inline_scheduler` as a scheduler object; its schedule-sender is `Beh.just`.
+`inline_scheduler` as a scheduler object is in `InlineSched.lean`; its
+schedule-sender is `Beh.just`.
 -/
 
 namespace StdExec
