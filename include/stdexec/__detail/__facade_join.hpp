@@ -28,6 +28,7 @@ import stdexec;
 // include these after __execution_fwd.hpp
 #  include "__completion_behavior.hpp"
 #  include "__concepts.hpp"
+#  include "__domain.hpp"
 #  include "__meta.hpp"
 #  include "__typeinfo.hpp"
 
