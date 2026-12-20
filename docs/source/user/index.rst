@@ -1046,11 +1046,15 @@ sender is not started and the result completes with ``set_stopped``.
 
 .. code-block:: cpp
 
-    exec::async_scope scope;
+    stdexec::simple_counting_scope scope;
 
     auto sndr = stdexec::associate(
       stdexec::just(42) | stdexec::then([](int x) { return x * 2; }),
       scope.get_token());
+
+    auto [v] = stdexec::sync_wait(std::move(sndr)).value();
+    // v == 84
+    stdexec::sync_wait(scope.join());
 
 ``associate`` is the building block behind :cpp:member:`stdexec::spawn`
 and :cpp:member:`stdexec::spawn_future`. Reach for it directly when you
@@ -1250,15 +1254,17 @@ tracks it for later joining.
 
 .. code-block:: cpp
 
-    exec::async_scope scope;
+    stdexec::simple_counting_scope scope;
+    int result = 0;
 
     stdexec::spawn(
       stdexec::just(42)
-      | stdexec::then([](int x) { std::println("background: {}", x); }),
+      | stdexec::then([&result](int x) noexcept { result = x * 2; }),
       scope.get_token());
 
     // ... later, before scope is destroyed ...
     stdexec::sync_wait(scope.join());
+    // result == 84
 
 As with ``start_detached``, the sender must not be able to complete
 with ``set_error`` — ``spawn`` cannot deliver an error to a
@@ -1281,7 +1287,7 @@ operation's result.
 
 .. code-block:: cpp
 
-    exec::async_scope scope;
+    stdexec::simple_counting_scope scope;
 
     auto future =
       stdexec::spawn_future(stdexec::just(42)

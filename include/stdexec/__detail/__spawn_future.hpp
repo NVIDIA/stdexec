@@ -839,7 +839,7 @@ namespace STDEXEC
   //! specification.
   //!
   //! @code{.cpp}
-  //! exec::async_scope scope;
+  //! stdexec::simple_counting_scope scope;
   //!
   //! auto future = stdexec::spawn_future(
   //!   stdexec::just(42) | stdexec::then([](int x) { return x * 2; }),
