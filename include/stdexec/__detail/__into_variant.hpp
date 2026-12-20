@@ -27,8 +27,10 @@ import stdexec;
 
 // include these after __execution_fwd.hpp
 #  include "__concepts.hpp"
+#  include "__get_completion_signatures.hpp"
 #  include "__meta.hpp"
 #  include "__sender_adaptor_closure.hpp"
+#  include "__sender_concepts.hpp"
 #  include "__sender_facade.hpp"
 #  include "__senders.hpp"
 #  include "__transform_completion_signatures.hpp"
@@ -68,6 +70,33 @@ namespace STDEXEC
       __value_types_t<_Completions, __q<__decayed_std_tuple>, __q<__std_variant>>;
 #  endif
 
+    // The variant that into_variant(sndr) sends, where sndr is a _Child whose
+    // completions in the environment at hand are _Completions.
+    //
+    // If the child is a dependent sender, the variant is made from
+    // _Completions. Otherwise it is made from the completions the child reports
+    // without an environment, whatever the environment at hand. A sender that
+    // is not dependent may report fewer value completions in an environment
+    // than it does without one. A variant made from those would be a different
+    // type in that environment, and into_variant's value completion there would
+    // not be among the completions it reports without an environment, which
+    // [exec.getcomplsigs] requires of a sender that is not dependent.
+    template <class _Child, class _Completions>
+    struct __variant_for
+    {
+      using __t = __variant_of_t<_Completions>;
+    };
+
+    template <class _Child, class _Completions>
+      requires(!dependent_sender<_Child>)
+    struct __variant_for<_Child, _Completions>
+    {
+      using __t = __variant_of_t<__completion_signatures_of_t<_Child>>;
+    };
+
+    template <class _Child, class _Completions>
+    using __variant_for_t = __variant_for<_Child, _Completions>::__t;
+
     template <class _Receiver, class _Variant>
     struct __state
     {
@@ -89,7 +118,8 @@ namespace STDEXEC
       template <class _Sender, class _Receiver>
       using __state_type =
         __state<_Receiver,
-                __variant_of_t<
+                __variant_for_t<
+                  __child_of<_Sender>,
                   __facade::__completions_of_t<__algo, __facade::__child<0>, _Sender, _Receiver>>>;
 
       template <class _State, class _Tag, class... _Args>
@@ -126,7 +156,7 @@ namespace STDEXEC
         auto __completions = STDEXEC::get_completion_signatures<__child_of<_Sender>, _Env...>();
         STDEXEC_IF_OK(__completions)
         {
-          using __variant_t = __variant_of_t<decltype(__completions)>;
+          using __variant_t = __variant_for_t<__child_of<_Sender>, decltype(__completions)>;
           return STDEXEC::__transform_completion_signatures(
             __completions,
             __ignore_completion(),

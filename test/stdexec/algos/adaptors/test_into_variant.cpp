@@ -32,6 +32,47 @@ namespace ex = STDEXEC;
 
 namespace
 {
+  // A sender that is not dependent, and that reports fewer value completions in
+  // an environment than it does without one. [exec.getcomplsigs] allows that:
+  // what a non-dependent sender reports without an environment has to be a
+  // superset of what it reports in any environment.
+  struct fewer_values_in_env_sender
+  {
+    using sender_concept = ex::sender_tag;
+
+    template <class Self, class... Env>
+    static consteval auto get_completion_signatures()
+    {
+      if constexpr (sizeof...(Env) == 0)
+      {
+        return ex::completion_signatures<ex::set_value_t(), ex::set_value_t(int)>();
+      }
+      else
+      {
+        return ex::completion_signatures<ex::set_value_t()>();
+      }
+    }
+
+    template <class Receiver>
+    struct opstate
+    {
+      using operation_state_concept = ex::operation_state_tag;
+
+      void start() & noexcept
+      {
+        ex::set_value(std::move(rcvr_));
+      }
+
+      Receiver rcvr_;
+    };
+
+    template <class Receiver>
+    auto connect(Receiver rcvr) const -> opstate<Receiver>
+    {
+      return {std::move(rcvr)};
+    }
+  };
+
   TEST_CASE("into_variant returns a sender", "[adaptors][into_variant]")
   {
     auto snd = ex::into_variant(ex::just(11));
@@ -160,6 +201,47 @@ namespace
     check_sends_stopped<false>(ex::just() | ex::continues_on(sched1) | ex::into_variant());
     check_sends_stopped<true>(ex::just() | ex::continues_on(sched2) | ex::into_variant());
     check_sends_stopped<true>(ex::just_stopped() | ex::into_variant());
+  }
+
+  // The variant is made from the completions that a non-dependent child
+  // reports without an environment, in every environment. Made from the
+  // completions in the environment, it would be a different type there, and
+  // into_variant would report a value completion in the environment that it
+  // does not report without one.
+  TEST_CASE("into_variant sends the same variant in every environment if its child is not "
+            "dependent",
+            "[adaptors][into_variant]")
+  {
+    using child_t = fewer_values_in_env_sender;
+    STATIC_REQUIRE(!ex::dependent_sender<child_t>);
+    STATIC_REQUIRE(ex::__mset_eq<ex::__mset<ex::set_value_t()>,
+                                 ex::completion_signatures_of_t<child_t, ex::env<>>>);
+
+    using sndr_t    = decltype(ex::into_variant(child_t()));
+    using variant_t = std::variant<std::tuple<>, std::tuple<int>>;
+    using sigs_t    = ex::__mset<ex::set_value_t(variant_t), ex::set_error_t(std::exception_ptr)>;
+
+    STATIC_REQUIRE(!ex::dependent_sender<sndr_t>);
+    STATIC_REQUIRE(ex::__mset_eq<sigs_t, ex::completion_signatures_of_t<sndr_t>>);
+    STATIC_REQUIRE(ex::__mset_eq<sigs_t, ex::completion_signatures_of_t<sndr_t, ex::env<>>>);
+
+    // The operation sends that variant, holding the alternative for the value
+    // completion that happened.
+    wait_for_value(ex::into_variant(child_t()), variant_t{std::tuple<>{}});
+  }
+
+  TEST_CASE("into_variant makes the variant from the completions in the environment if its "
+            "child is dependent",
+            "[adaptors][into_variant]")
+  {
+    using sndr_t    = decltype(ex::into_variant(ex::read_env(ex::get_stop_token)));
+    using env_t     = ex::prop<ex::get_stop_token_t, ex::inplace_stop_token>;
+    using variant_t = std::variant<std::tuple<ex::inplace_stop_token>>;
+
+    STATIC_REQUIRE(ex::dependent_sender<sndr_t>);
+    STATIC_REQUIRE(
+      ex::__mset_eq<ex::__mset<ex::set_value_t(variant_t), ex::set_error_t(std::exception_ptr)>,
+                    ex::completion_signatures_of_t<sndr_t, env_t>>);
   }
 
   // [exec.adapt.obj]/4: a pipeable sender adaptor object that accepts only one
