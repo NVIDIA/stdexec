@@ -26,6 +26,7 @@ import stdexec;
 #  include "../stop_token.hpp"
 #  include "__affine.hpp"
 #  include "__as_awaitable.hpp"
+#  include "__awaitable.hpp"
 #  include "__meta.hpp"
 #  include "__optional.hpp"
 #  include "__schedulers.hpp"
@@ -240,6 +241,112 @@ namespace STDEXEC
       {
         __promise.unhandled_stopped()
       } noexcept -> __std::convertible_to<__std::coroutine_handle<>>;
+    };
+
+    ////////////////////////////////////////////////////////////////////////////
+    // Awaiting an awaitable that yields a reference
+    //
+    // A task whose scheduler is not inline awaits `affine(sndr)`, so that the
+    // coroutine resumes on the task's scheduler. For an awaitable that is not
+    // otherwise a sender, that sender's value completion carries what the
+    // awaitable yields, and affine saves it by value while it returns to the
+    // scheduler. An awaitable that yields a reference would then yield a copy,
+    // where the same awaitable in a task with an inline scheduler, which
+    // awaits it directly, yields the reference.
+    //
+    // So such an awaitable is not passed to affine as it is. Its awaiter is
+    // kept in the awaiting coroutine's frame, as it is when it is awaited
+    // directly, and affine is given an awaiter that refers to it and yields
+    // the address of what it yields. A pointer survives being saved by value,
+    // and the awaiter that the task awaits dereferences it.
+
+    // An awaiter that refers to another, and yields the address of what that
+    // one yields.
+    template <class _Awaiter>
+    struct __addressof_awaiter
+    {
+      _Awaiter* __awaiter_;
+
+      constexpr auto await_ready() const noexcept(noexcept(__awaiter_->await_ready())) -> bool
+      {
+        return __awaiter_->await_ready() ? true : false;
+      }
+
+      template <class _Promise>
+      constexpr auto await_suspend(__std::coroutine_handle<_Promise> __coro) const
+        noexcept(noexcept(__awaiter_->await_suspend(__coro)))
+          -> decltype(__awaiter_->await_suspend(__coro))
+      {
+        return __awaiter_->await_suspend(__coro);
+      }
+
+      constexpr auto await_resume() const noexcept(noexcept(__awaiter_->await_resume()))
+      {
+        auto&& __result = __awaiter_->await_resume();
+        return std::addressof(__result);
+      }
+    };
+
+    template <class _Awaitable>
+    using __addressof_awaiter_t =
+      __addressof_awaiter<std::remove_reference_t<__awaiter_of_t<_Awaitable>>>;
+
+    // The awaiter of affine(__addressof_awaiter) in a coroutine with the given
+    // promise.
+    template <class _Awaitable, class _Promise>
+    using __affine_addressof_awaiter_t = decltype(STDEXEC::as_awaitable(
+      STDEXEC::affine(__declval<__addressof_awaiter_t<_Awaitable>>()),
+      __declval<_Promise&>()));
+
+    // An awaitable that yields a reference, and that is a sender only because
+    // it is awaitable.
+    template <class _Awaitable, class _Promise>
+    concept __awaitable_of_reference =
+      (!requires { typename __decay_t<_Awaitable>::sender_concept; })
+      && __awaitable<_Awaitable> && std::is_reference_v<__await_result_t<_Awaitable>>
+      && requires(__affine_addressof_awaiter_t<_Awaitable, _Promise>& __awaiter) {
+           {
+             __awaiter.await_resume()
+           } -> __std::same_as<std::add_pointer_t<__await_result_t<_Awaitable>>>;
+         };
+
+    // What a task whose scheduler is not inline awaits in place of an awaitable
+    // that yields a reference. It resumes the coroutine on the task's
+    // scheduler, and yields the reference.
+    template <class _Awaitable, class _Promise>
+    struct __affine_reference_awaiter
+    {
+      constexpr explicit __affine_reference_awaiter(_Awaitable&& __awaitable, _Promise& __promise)
+        : __awaiter_(STDEXEC::__get_awaiter(static_cast<_Awaitable&&>(__awaitable)))
+        , __affine_awaiter_(STDEXEC::as_awaitable(STDEXEC::affine(__addressof_awaiter_t<_Awaitable>{
+                                                    std::addressof(__awaiter_)}),
+                                                  __promise))
+      {}
+
+      // __affine_awaiter_ refers to __awaiter_.
+      STDEXEC_IMMOVABLE(__affine_reference_awaiter);
+
+      constexpr auto await_ready() noexcept(noexcept(__affine_awaiter_.await_ready())) -> bool
+      {
+        return __affine_awaiter_.await_ready();
+      }
+
+      template <class _Promise2>
+      constexpr auto await_suspend(__std::coroutine_handle<_Promise2> __coro)
+        noexcept(noexcept(__affine_awaiter_.await_suspend(__coro))) -> decltype(auto)
+      {
+        return __affine_awaiter_.await_suspend(__coro);
+      }
+
+      constexpr auto await_resume() -> __await_result_t<_Awaitable>
+      {
+        return static_cast<__await_result_t<_Awaitable>>(*__affine_awaiter_.await_resume());
+      }
+
+     private:
+      // (A reference, if the awaitable is its own awaiter.)
+      __awaiter_of_t<_Awaitable>                         __awaiter_;
+      __affine_addressof_awaiter_t<_Awaitable, _Promise> __affine_awaiter_;
     };
 
     template <class _ParentEnv, class _Alloc>
@@ -1183,6 +1290,14 @@ namespace STDEXEC
       if constexpr (__completes_where_it_starts<set_value_t, env_of_t<__schedule_sndr_t>, __env>)
       {
         return STDEXEC::as_awaitable(static_cast<_Sender&&>(__sndr), *this);
+      }
+      else if constexpr (__task::__awaitable_of_reference<_Sender, __promise>)
+      {
+        // affine would save what the awaitable yields by value, and the
+        // coroutine would get a copy. See __task::__affine_reference_awaiter.
+        return __task::__affine_reference_awaiter<_Sender, __promise>(static_cast<_Sender&&>(
+                                                                        __sndr),
+                                                                      *this);
       }
       else
       {
