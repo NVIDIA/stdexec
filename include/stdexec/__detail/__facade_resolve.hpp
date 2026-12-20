@@ -132,7 +132,7 @@ namespace STDEXEC
     {
       if constexpr (!_Ctx::__names_scheduler(_Key(), _Tag()))
         return false;  // NOLINT(bugprone-branch-clone)
-      else if constexpr (_Ctx::__type_only(_Key()))
+      else if constexpr (_Ctx::template __nested<_Key>::__type_only)
         return false;
       else if constexpr (!__facade::__is_affine(_Ctx::__behavior(_Key(), _Tag())))
         return true;  // NOLINT(bugprone-branch-clone)
@@ -247,7 +247,8 @@ namespace STDEXEC
       if constexpr (_Ctx::__sends(_Key(), _Tag()))
         return __facade::__domain_at<_Ctx>(__via<_Key, _Tag, _Src>());
       else if constexpr (_Ctx::__names_domain(_Key(), _Tag())
-                         || (_Ctx::__names_scheduler(_Key(), _Tag()) && !_Ctx::__type_only(_Key())))
+                         || (_Ctx::__names_scheduler(_Key(), _Tag())
+                             && !_Ctx::template __nested<_Key>::__type_only))
         return __facade::__domain_at<_Ctx>(__via<_Key, _Tag, _Src>());
       else
         return __mtype<void>();

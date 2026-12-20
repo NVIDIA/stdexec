@@ -209,7 +209,7 @@ namespace STDEXEC
     template <class _Ctx, std::size_t... _Is>
     consteval auto __walk_impl(__indices<_Is...>)
     {
-      if constexpr (!(_Ctx::__nested_ok(__child<_Is>()) && ...))
+      if constexpr (!(_Ctx::template __nested<__child<_Is>>::__ok && ...))
       {
         // Evaluating an ill-typed child's get_completion_signatures throws its
         // error (or returns it), which becomes this sender's error.

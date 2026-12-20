@@ -375,45 +375,60 @@ namespace STDEXEC
       //////////////////////////////////////////////////////////////////////////////////////
       // The senders of the children and nested operations
 
-      // The type of the sender of the child or nested operation keyed by a key.
-      // A child's is the child. For a key of its own, the algorithm says what
-      // the sender is with a hook, __nested_sender(key, sndr, env...). It is
-      // used for its type, and by the attributes for its own attributes. (A
-      // nested sender that is created at run time is returned as an __mtype.)
+      // What is known about the child or nested operation keyed by a key, in
+      // one class so that the answers are computed once: the type of its
+      // sender, whether that is known only by its type, and whether it
+      // type-checks. A child's sender is the child. For a key of its own, the
+      // algorithm says what the sender is with a hook, __nested_sender(key,
+      // sndr, env...). It is used for its type, and by the attributes for its
+      // own attributes. (A nested sender that is created at run time is
+      // returned as an __mtype.) Members are instantiated only when asked for.
+      template <class _Key>
+      struct __nested
+      {
+        using __hook_t   = decltype(_Algo::__nested_sender(_Key(),
+                                                         __declval<__cref_t<_Sender>>(),
+                                                         __declval<__cref_t<_Env>>()...));
+        using __sender_t = typename __unwrap_type<__hook_t>::__t;
+
+        static constexpr bool __type_only = __is_instance_of<__hook_t, __mtype>;
+
+        static constexpr bool __ok =
+          sender_in<__sender_t, __facade::__env_t<_Algo, _Key, _Sender, _Env>...>;
+
+        template <bool _TypeOnly, class = void>
+        struct __attrs_impl
+        {
+          using __t = __facade::__nested_attrs_t<_Algo, _Key, __decay_t<_Sender>, _Env...>;
+        };
+
+        template <class _Void>
+        struct __attrs_impl<true, _Void>
+        {
+          using __t = env_of_t<__sender_t>;
+        };
+
+        using __attrs_s = __attrs_impl<__type_only>;
+      };
+
       template <std::size_t _Idx>
-      static consteval auto __nested_sender(__child<_Idx>) noexcept
+      struct __nested<__child<_Idx>>
       {
-        return __mtype<__nth_child_of_t<_Sender, _Idx>>();
-      }
+        using __sender_t = __nth_child_of_t<_Sender, _Idx>;
+
+        static constexpr bool __type_only = false;
+
+        static constexpr bool __ok =
+          sender_in<__sender_t, __facade::__env_t<_Algo, __child<_Idx>, _Sender, _Env>...>;
+
+        struct __attrs_s
+        {
+          using __t = __facade::__nested_attrs_t<_Algo, __child<_Idx>, __decay_t<_Sender>, _Env...>;
+        };
+      };
 
       template <class _Key>
-      static consteval auto __nested_sender(_Key) noexcept
-      {
-        return __mtype<typename __unwrap_type<
-          decltype(_Algo::__nested_sender(_Key(),
-                                          __declval<__cref_t<_Sender>>(),
-                                          __declval<__cref_t<_Env>>()...))>::__t>();
-      }
-
-      template <class _Key>
-      using __nested_sender_t = decltype(__nested_sender(_Key()))::__t;
-
-      // Is the nested sender keyed by a key known only by its type (because it
-      // is created at run time), or can attribute queries inspect it?
-      template <std::size_t _Idx>
-      static consteval auto __type_only(__child<_Idx>) noexcept -> bool
-      {
-        return false;
-      }
-
-      template <class _Key>
-      static consteval auto __type_only(_Key) noexcept -> bool
-      {
-        return __is_instance_of<decltype(_Algo::__nested_sender(_Key(),
-                                                                __declval<__cref_t<_Sender>>(),
-                                                                __declval<__cref_t<_Env>>()...)),
-                                __mtype>;
-      }
+      using __nested_sender_t = typename __nested<_Key>::__sender_t;
 
       // The completions of a nested sender. It is asked for them in its
       // environment, or in none if there is none, so that a dependent child
@@ -425,12 +440,6 @@ namespace STDEXEC
         return STDEXEC::get_completion_signatures<
           __nested_sender_t<_Key>,
           __facade::__env_t<_Algo, _Key, _Sender, _Env>...>();
-      }
-
-      template <class _Key>
-      static consteval auto __nested_ok(_Key) noexcept -> bool
-      {
-        return sender_in<__nested_sender_t<_Key>, __facade::__env_t<_Algo, _Key, _Sender, _Env>...>;
       }
 
       // Can the nested operation complete this way?
@@ -456,16 +465,7 @@ namespace STDEXEC
       // key. (A nested sender that is created at run time has only the
       // attributes of its type.)
       template <class _Key>
-      static consteval auto __nested_attrs(_Key) noexcept
-      {
-        if constexpr (__type_only(_Key()))
-          return __mtype<env_of_t<__nested_sender_t<_Key>>>();
-        else
-          return __mtype<__facade::__nested_attrs_t<_Algo, _Key, __decay_t<_Sender>, _Env...>>();
-      }
-
-      template <class _Key>
-      using __nested_attrs_t = decltype(__nested_attrs(_Key()))::__t;
+      using __nested_attrs_t = typename __nested<_Key>::__attrs_s::__t;
 
       // Do those attributes answer a query (a function object that takes the
       // attributes and an environment), in the environment that the algorithm
@@ -539,7 +539,7 @@ namespace STDEXEC
       static consteval auto __sched_place(_Key, _Tag) noexcept
       {
         return __facade::__sched_place_of(
-          __nested_attrs(_Key()),
+          __mtype<__nested_attrs_t<_Key>>(),
           _Tag(),
           __mtype<__facade::__env_t<_Algo, _Key, _Sender, _Env>>()...);
       }
