@@ -202,27 +202,25 @@ namespace STDEXEC
     template <std::size_t... _Is, __indices<_Is...> _Idx, class... _Ts>
     class __variant<_Idx, _Ts...>
     {
-      struct __move_visitor
+      // Construct by index: a type can occur more than once in the variant.
+      template <std::size_t _Ny, class _Other>
+      STDEXEC_ATTRIBUTE(host, device)
+      static constexpr void __construct_alt(__variant &__self, _Other &&__other)
       {
-        template <class _Self, class _Ty>
-        STDEXEC_ATTRIBUTE(host, device)
-        constexpr void operator()(_Self &__self, _Ty &&__val) const  //
-          noexcept(__nothrow_decay_copyable<_Ty>)
-        {
-          __self.template emplace<__decay_t<_Ty>>(static_cast<_Ty &&>(__val));
-        }
-      };
+        __self.template emplace<_Ny>(__get<_Ny>(static_cast<_Other &&>(__other)));
+      }
 
-      struct __copy_visitor
+      template <class _Other>
+      STDEXEC_ATTRIBUTE(host, device)
+      constexpr void __construct_from(_Other &&__other)
       {
-        template <class _Self, class _Ty>
-        STDEXEC_ATTRIBUTE(host, device)
-        constexpr void operator()(_Self &__self, _Ty const &__val) const  //
-          noexcept(__nothrow_decay_copyable<_Ty>)
+        if (!__other.__is_valueless())
         {
-          __self.template emplace<__decay_t<_Ty>>(__val);
+          using __fn_t                              = void (*)(__variant &, _Other &&);
+          STDEXEC_CONSTEXPR_LOCAL __fn_t __vtable[] = {&__construct_alt<_Is, _Other>...};
+          (*__vtable[__other.__index_])(*this, static_cast<_Other &&>(__other));
         }
-      };
+      }
 
       STDEXEC_ATTRIBUTE(host, device)
       constexpr void __destroy() noexcept
@@ -251,20 +249,14 @@ namespace STDEXEC
       constexpr __variant(__variant &&__other) noexcept(__nothrow_move_constructible<_Ts...>)
         requires(std::move_constructible<_Ts> && ...)
       {
-        if (!__other.__is_valueless())
-        {
-          __visit(__move_visitor{}, std::move(__other), *this);
-        }
+        __construct_from(std::move(__other));
       }
 
       STDEXEC_ATTRIBUTE(host, device)
       constexpr __variant(__variant const &__other) noexcept(__nothrow_copy_constructible<_Ts...>)
         requires(std::copy_constructible<_Ts> && ...)
       {
-        if (!__other.__is_valueless())
-        {
-          __visit(__copy_visitor{}, __other, *this);
-        }
+        __construct_from(__other);
       }
 
       STDEXEC_ATTRIBUTE(host, device)
@@ -281,10 +273,7 @@ namespace STDEXEC
         if (this != &__other)
         {
           __destroy();
-          if (!__other.__is_valueless())
-          {
-            __visit(__move_visitor{}, std::move(__other), *this);
-          }
+          __construct_from(std::move(__other));
         }
         return *this;
       }
@@ -296,10 +285,7 @@ namespace STDEXEC
         if (this != &__other)
         {
           __destroy();
-          if (!__other.__is_valueless())
-          {
-            __visit(__copy_visitor{}, __other, *this);
-          }
+          __construct_from(__other);
         }
         return *this;
       }
