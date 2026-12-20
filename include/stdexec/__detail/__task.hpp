@@ -621,6 +621,104 @@ namespace STDEXEC
     template <class _TaskEnv, class _Env>
     using __starter_t = __starter<__start_scheduler_type<_TaskEnv>, __decay_t<_Env>>;
 
+    ////////////////////////////////////////////////////////////////////////////
+    // Where a task completes
+    //
+    // A task completes on its scheduler: its coroutine starts there (see
+    // above) and returns there after each sender it awaits. Whether that is
+    // where the task was started depends on the scheduler.
+    //
+    // It is, if the task's scheduler is the start scheduler of the environment
+    // the task is connected in. That is known in two cases only: the scheduler
+    // is a copy of that start scheduler, or it is a task_scheduler made from
+    // it, which wraps it. A scheduler of some other type that can be
+    // constructed from the start scheduler may schedule anywhere, so it is not
+    // trusted. Nor is a scheduler that completes inline, like
+    // inline_scheduler: a task with one completes wherever the last sender it
+    // awaited did.
+    template <class _Scheduler, class _ParentEnv>
+    concept __completes_on_start_scheduler =
+      (__same_start_scheduler<_Scheduler, _ParentEnv>
+       || (__same_as<_Scheduler, task_scheduler>
+           && (__sched_constructible_from_sched_and_alloc<_Scheduler, _ParentEnv>
+               || __sched_constructible_from_sched<_Scheduler, _ParentEnv>) ))
+      && !__completes_inline<set_value_t, env_of_t<schedule_result_t<_Scheduler>>, _ParentEnv>;
+
+    // Finishes an awaited task: by resuming the coroutine that awaits it, or,
+    // if that coroutine asked to be resumed where it was suspended and the
+    // task does not complete there, by scheduling on that coroutine's start
+    // scheduler first.
+    struct __resumes_awaiting_coroutine
+    {
+      static constexpr bool __schedules = false;
+
+      constexpr explicit __resumes_awaiting_coroutine(__ignore) noexcept {}
+    };
+
+    template <class _ParentScheduler>
+    struct __schedules_awaiting_coroutine
+    {
+      // The receiver has no way to report that the awaiting coroutine could not
+      // be resumed on its scheduler. (affine requires as much.)
+      static_assert(__infallible_scheduler<_ParentScheduler, env<>>,
+                    "A coroutine that awaits affine(task) is resumed on its start scheduler, so "
+                    "that scheduler's schedule sender must complete with set_value() only.");
+
+      using __next_fn_t = auto(void*) noexcept -> __std::coroutine_handle<>;
+
+      struct __receiver
+      {
+        using receiver_concept = receiver_tag;
+
+        void set_value() noexcept
+        {
+          STDEXEC::__coroutine_resume_nothrow(__self_->__next_(__self_->__arg_));
+        }
+
+        __schedules_awaiting_coroutine* __self_;
+      };
+
+      using __opstate_t = connect_result_t<schedule_result_t<_ParentScheduler>, __receiver>;
+
+      static constexpr bool __schedules = true;
+
+      template <class _ParentEnv>
+      constexpr explicit __schedules_awaiting_coroutine(_ParentEnv const & __parent_env)
+        noexcept(__nothrow_callable<schedule_t, _ParentScheduler>
+                 && __nothrow_connectable<schedule_result_t<_ParentScheduler>, __receiver>)
+        : __opstate_(STDEXEC::connect(STDEXEC::schedule(STDEXEC::get_start_scheduler(__parent_env)),
+                                      __receiver{this}))
+      {}
+
+      STDEXEC_IMMOVABLE(__schedules_awaiting_coroutine);
+
+      // Schedules on the awaiting coroutine's scheduler. From there, calls
+      // __next(__arg) and resumes the coroutine it returns.
+      auto __finish(__next_fn_t* __next, void* __arg) noexcept -> __std::coroutine_handle<>
+      {
+        __next_ = __next;
+        __arg_  = __arg;
+        STDEXEC::start(__opstate_);
+        return __std::noop_coroutine();
+      }
+
+      __next_fn_t* __next_ = nullptr;
+      void*        __arg_  = nullptr;
+      __opstate_t  __opstate_;
+    };
+
+    template <class _ParentEnv>
+    using __parent_scheduler_t =
+      __decay_t<__call_result_t<get_start_scheduler_t, _ParentEnv const &>>;
+
+    template <class _TaskEnv, class _ParentEnv, bool _Affine>
+    using __finisher_t = __if_c<
+      !_Affine || __completes_on_start_scheduler<__start_scheduler_type<_TaskEnv>, _ParentEnv>,
+      __mconst<__resumes_awaiting_coroutine>,
+      __q1<__schedules_awaiting_coroutine>>::template __f<__mcall_or<__qi<__parent_scheduler_t>,
+                                                                     __not_a_scheduler<>,
+                                                                     _ParentEnv>>;
+
     template <class _TaskEnv, class _Env>
     consteval bool __nothrow_opstate_constructible() noexcept
     {
@@ -652,7 +750,8 @@ namespace STDEXEC
   class [[nodiscard]] task
   {
     struct __promise;
-    template <class _ParentPromise>
+    struct __affine_sender;
+    template <class _ParentPromise, bool _Affine>
     struct __awaiter;
     template <class _Receiver>
     struct __opstate;
@@ -721,24 +820,25 @@ namespace STDEXEC
     }
 
     // This transforms a task into an __awaiter that can perform symmetric transfer when
-    // co_awaited.
+    // co_awaited. The awaiting coroutine is resumed where the task completes: on the task's
+    // scheduler.
     template <class _ParentPromise>
     [[nodiscard]]
-    constexpr auto as_awaitable(_ParentPromise& __parent) && noexcept(
-      __task::__nothrow_connectable<_TaskEnv, env_of_t<_ParentPromise>>())
-      -> __awaiter<_ParentPromise>
+    constexpr auto
+    as_awaitable(_ParentPromise& __parent) && noexcept(__nothrow_awaitable<_ParentPromise, false>)
+      -> __awaiter<_ParentPromise, false>
     {
-      static_assert(__task::__stoppable_promise<_ParentPromise>,
-                    "Cannot await task from this coroutine: the promise type of the parent "
-                    "coroutine does not implement unhandled_stopped().");
-      static_assert(__task::__has_compatible_allocator<env_of_t<_ParentPromise&>, allocator_type>,
-                    "Cannot await task from this coroutine: the allocator in the parent "
-                    "coroutine's environment is incompatible with the task's allocator.");
-      static_assert(
-        __task::__has_compatible_scheduler<env_of_t<_ParentPromise&>, start_scheduler_type>,
-        "Cannot await task from this coroutine: the start scheduler in the parent "
-        "coroutine's environment is incompatible with the task's scheduler.");
-      return __awaiter<_ParentPromise>(static_cast<task&&>(*this), __parent);
+      return static_cast<task&&>(*this).template __as_awaitable<false>(__parent);
+    }
+
+    // affine(task) is task.affine() unless the task is known to complete where it starts
+    // (see __attrs). The sender it returns completes on the start scheduler of the
+    // environment it is connected in. A coroutine that awaits it still starts the task by
+    // symmetric transfer, and is resumed on its own start scheduler when the task completes.
+    [[nodiscard]]
+    constexpr auto affine() && noexcept -> __affine_sender
+    {
+      return __affine_sender{static_cast<task&&>(*this)};
     }
 
     // Connecting a task to a receiver, like co_awaiting it, requires the
@@ -766,6 +866,33 @@ namespace STDEXEC
     }
 
    private:
+    template <class _ParentPromise, bool _Affine>
+    using __finisher_t = __task::__finisher_t<_TaskEnv, env_of_t<_ParentPromise>, _Affine>;
+
+    template <class _ParentPromise, bool _Affine>
+    static constexpr bool __nothrow_awaitable =
+      __task::__nothrow_connectable<_TaskEnv, env_of_t<_ParentPromise>>()
+      && __nothrow_constructible_from<__finisher_t<_ParentPromise, _Affine>,
+                                      env_of_t<_ParentPromise>>;
+
+    template <bool _Affine, class _ParentPromise>
+    [[nodiscard]]
+    constexpr auto __as_awaitable(_ParentPromise& __parent) && noexcept(
+      __nothrow_awaitable<_ParentPromise, _Affine>) -> __awaiter<_ParentPromise, _Affine>
+    {
+      static_assert(__task::__stoppable_promise<_ParentPromise>,
+                    "Cannot await task from this coroutine: the promise type of the parent "
+                    "coroutine does not implement unhandled_stopped().");
+      static_assert(__task::__has_compatible_allocator<env_of_t<_ParentPromise&>, allocator_type>,
+                    "Cannot await task from this coroutine: the allocator in the parent "
+                    "coroutine's environment is incompatible with the task's allocator.");
+      static_assert(
+        __task::__has_compatible_scheduler<env_of_t<_ParentPromise&>, start_scheduler_type>,
+        "Cannot await task from this coroutine: the start scheduler in the parent "
+        "coroutine's environment is incompatible with the task's scheduler.");
+      return __awaiter<_ParentPromise, _Affine>(static_cast<task&&>(*this), __parent);
+    }
+
     using __on_stopped_t   = __forward_stop_request<stop_source_type>;
     using __stop_variant_t = __variant<stop_source_type, stop_token_type>;
 
@@ -840,18 +967,24 @@ namespace STDEXEC
       __own_env_t __own_env_;
     };
 
-    template <class _ParentPromise>
+    // _Affine says that the awaiting coroutine is to be resumed where it was
+    // suspended: on its start scheduler. (It awaited affine(task).)
+    template <class _ParentPromise, bool _Affine>
     struct STDEXEC_ATTRIBUTE(empty_bases) __awaiter final
       : __own_env_box<env_of_t<_ParentPromise>>
       , __awaiter_base
       , __stop_callback_box_t<env_of_t<_ParentPromise>>
       , __task::__starter_t<_TaskEnv, env_of_t<_ParentPromise>>
+      , __finisher_t<_ParentPromise, _Affine>
     {
+      using __finisher = __finisher_t<_ParentPromise, _Affine>;
+
       constexpr explicit __awaiter(task&& __task, _ParentPromise& __parent)
-        noexcept(__task::__nothrow_connectable<_TaskEnv, env_of_t<_ParentPromise>>())
+        noexcept(__nothrow_awaitable<_ParentPromise, _Affine>)
         : __awaiter::__own_env_box{__task::__mk_own_env<_TaskEnv>(STDEXEC::get_env(__parent))}
         , __awaiter_base(static_cast<task&&>(__task), STDEXEC::get_env(__parent), this->__own_env_)
         , __awaiter::__starter(this->__sch_, this->__handle())
+        , __finisher(STDEXEC::get_env(__parent))
         , __continuation_(__std::coroutine_handle<_ParentPromise>::from_promise(__parent))
       {}
 
@@ -905,17 +1038,40 @@ namespace STDEXEC
           return STDEXEC::__coroutine_unhandled_stopped(this->__handle());
         }
         this->__reset_callback();
-        return this->__continuation_;
+        if constexpr (__finisher::__schedules)
+        {
+          // The task did not complete on the awaiting coroutine's scheduler.
+          return this->__finish([](void* __self) noexcept -> __std::coroutine_handle<>
+                                { return static_cast<__awaiter*>(__self)->__continuation_; },
+                                this);
+        }
+        else
+        {
+          return this->__continuation_;
+        }
       }
 
       [[nodiscard]]
       auto __canceled() noexcept -> __std::coroutine_handle<> final
       {
         this->__reset_callback();
-        auto&      __parent = this->__continuation_.promise();
-        auto const __coro   = std::exchange(this->__task_.__coro_, {});
+        auto const __coro = std::exchange(this->__task_.__coro_, {});
         STDEXEC::__coroutine_destroy_nothrow(__coro);
-        return __parent.unhandled_stopped();
+        if constexpr (__finisher::__schedules)
+        {
+          // The awaiting coroutine handles the stopped completion on its
+          // scheduler too.
+          return this->__finish(
+            [](void* __self) noexcept -> __std::coroutine_handle<>
+            {
+              return static_cast<__awaiter*>(__self)->__continuation_.promise().unhandled_stopped();
+            },
+            this);
+        }
+        else
+        {
+          return this->__continuation_.promise().unhandled_stopped();
+        }
       }
 
       __std::coroutine_handle<_ParentPromise> __continuation_;
@@ -1047,24 +1203,93 @@ namespace STDEXEC
       _Receiver __rcvr_;
     };
 
+    // A task completes where it starts if its scheduler is known to be the start scheduler
+    // of the environment it is connected in (see __task::__completes_on_start_scheduler).
+    // Nothing is known about any other task, or without an environment.
     struct __attrs
     {
       template <class _Tag, class... _OtherEnv>
       [[nodiscard]]
       constexpr auto query(__get_completion_behavior_t<_Tag>, _OtherEnv&&...) const noexcept
       {
-        using __attrs_t = env_of_t<schedule_result_t<start_scheduler_type>>;
-
-        if constexpr (__completes_inline<set_value_t, __attrs_t, _OtherEnv...>)
-        {
-          return __completion_behavior::__unknown;
-        }
-        else
+        if constexpr ((__task::__completes_on_start_scheduler<start_scheduler_type,
+                                                              __decay_t<_OtherEnv>>
+                       && ... && (sizeof...(_OtherEnv) == 1)))
         {
           return __completion_behavior::__asynchronous_affine
                | __completion_behavior::__inline_completion;
         }
+        else
+        {
+          return __completion_behavior::__unknown;
+        }
       }
+    };
+
+    // The attributes of task.affine(): it completes where it starts.
+    struct __affine_attrs
+    {
+      template <class _Tag, class... _OtherEnv>
+      [[nodiscard]]
+      constexpr auto query(__get_completion_behavior_t<_Tag>, _OtherEnv&&...) const noexcept
+      {
+        return __completion_behavior::__asynchronous_affine
+             | __completion_behavior::__inline_completion;
+      }
+    };
+
+    // The sender that task.affine() returns.
+    struct __affine_sender
+    {
+      using sender_concept = sender_tag;
+
+      // What the sender is when it is connected to a receiver: the task, and then a move to
+      // the start scheduler of the receiver's environment.
+      template <class _Env>
+      using __lowered_t = decltype(STDEXEC::__finally_(__declval<task>(),
+                                                       unstoppable(schedule(get_start_scheduler(
+                                                         __declval<_Env const &>())))));
+
+      template <class _Env>
+      static constexpr bool __has_infallible_start_scheduler =
+        __infallible_scheduler<__call_result_t<get_start_scheduler_t, _Env const &>,
+                               __unstoppable_env_t<_Env>>;
+
+      template <class _Self, class _Env>
+        requires __has_infallible_start_scheduler<_Env>
+      static consteval auto get_completion_signatures()
+      {
+        return STDEXEC::get_completion_signatures<__lowered_t<_Env>, _Env>();
+      }
+
+      template <class _Receiver>
+        requires __has_infallible_start_scheduler<env_of_t<_Receiver>>
+      [[nodiscard]]
+      constexpr auto connect(_Receiver __rcvr) &&  //
+        -> connect_result_t<__lowered_t<env_of_t<_Receiver>>, _Receiver>
+      {
+        auto __sch = get_start_scheduler(STDEXEC::get_env(__rcvr));
+        return STDEXEC::connect(STDEXEC::__finally_(static_cast<task&&>(__task_),
+                                                    unstoppable(schedule(std::move(__sch)))),
+                                static_cast<_Receiver&&>(__rcvr));
+      }
+
+      template <class _ParentPromise>
+      [[nodiscard]]
+      constexpr auto
+      as_awaitable(_ParentPromise& __parent) && noexcept(__nothrow_awaitable<_ParentPromise, true>)
+        -> __awaiter<_ParentPromise, true>
+      {
+        return static_cast<task&&>(__task_).template __as_awaitable<true>(__parent);
+      }
+
+      [[nodiscard]]
+      constexpr auto get_env() const noexcept -> __affine_attrs
+      {
+        return {};
+      }
+
+      task __task_;
     };
 
     constexpr explicit task(__std::coroutine_handle<promise_type> __coro) noexcept
@@ -1247,7 +1472,7 @@ namespace STDEXEC
     }
 
    private:
-    template <class>
+    template <class, bool>
     friend struct __awaiter;
     template <class>
     friend struct __opstate;
