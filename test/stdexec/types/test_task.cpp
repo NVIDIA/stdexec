@@ -41,6 +41,7 @@ import std;
 #    include <stdexcept>
 #    include <string>
 #    include <system_error>
+#    include <thread>
 #    include <tuple>
 #    include <utility>
 #    include <variant>
@@ -1063,6 +1064,99 @@ namespace
     }();
     auto [i] = ex::sync_wait(std::move(t)).value();
     CHECK(i == 42);
+  }
+
+  // A scheduler for a thread of its own. A task can make one only by
+  // default-constructing it, so the task's scheduler has nothing to do with
+  // where the task is started.
+  exec::single_thread_context *own_thread_context = nullptr;
+
+  struct own_thread_scheduler
+  {
+    using scheduler_concept = ex::scheduler_tag;
+
+    struct attrs
+    {
+      [[nodiscard]]
+      constexpr auto
+      query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept -> own_thread_scheduler
+      {
+        return {};
+      }
+    };
+
+    struct sender
+    {
+      using sender_concept        = ex::sender_tag;
+      using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
+
+      template <class Receiver>
+      [[nodiscard]]
+      auto connect(Receiver rcvr) const
+      {
+        return ex::connect(own_thread_context->get_scheduler().schedule(), std::move(rcvr));
+      }
+
+      [[nodiscard]]
+      constexpr auto get_env() const noexcept -> attrs
+      {
+        return {};
+      }
+    };
+
+    [[nodiscard]]
+    constexpr auto schedule() const noexcept -> sender
+    {
+      return {};
+    }
+
+    auto operator==(own_thread_scheduler const &) const noexcept -> bool = default;
+  };
+
+  struct own_thread_env
+  {
+    using start_scheduler_type = own_thread_scheduler;
+  };
+
+  // The environment that a task gives to the senders it awaits says that they
+  // are started on the task's scheduler. For that to be true of a task that
+  // is not started on its scheduler, the task has to get there before it
+  // resumes its coroutine.
+  TEST_CASE("task that makes its own scheduler starts its coroutine on it", "[types][task]")
+  {
+    exec::single_thread_context context;
+    own_thread_context = &context;
+
+    auto t = []() -> ex::task<bool, own_thread_env>
+    {
+      // Nothing has been awaited yet.
+      bool const started_on_own_thread = std::this_thread::get_id()
+                                      == own_thread_context->get_thread_id();
+      co_await ex::just();
+      bool const stayed_on_own_thread = std::this_thread::get_id()
+                                     == own_thread_context->get_thread_id();
+      co_return started_on_own_thread &&stayed_on_own_thread;
+    };
+
+    SECTION("when connected to a receiver")
+    {
+      CHECK(std::this_thread::get_id() != context.get_thread_id());
+      auto [on_own_thread] = ex::sync_wait(t()).value();
+      CHECK(on_own_thread);
+    }
+
+    SECTION("when awaited by another task")
+    {
+      auto outer = [](auto t) -> ex::task<bool>
+      {
+        bool const on_own_thread = co_await t();
+        co_return on_own_thread;
+      };
+      auto [on_own_thread] = ex::sync_wait(outer(t)).value();
+      CHECK(on_own_thread);
+    }
+
+    own_thread_context = nullptr;
   }
 
   struct inline_affine_stopped_sender
