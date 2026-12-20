@@ -978,12 +978,12 @@ namespace
 
       nothrow_function_in<nothrow_transform> sndr(returns_nothrow_connect_sender);
 
-      auto [ret] = ex::sync_wait(
-                     std::move(sndr)
-                     | ex::write_env(ex::env{ex::prop(ex::get_start_scheduler,
-                                                      inline_scheduler_in<nothrow_transform>()),
-                                             ex::prop(ex::get_domain, nothrow_transform())}))
-                     .value();
+      // the environment's start scheduler has to be in the domain it names
+      auto in_domain = ex::env{ex::prop(ex::get_start_scheduler,
+                                        inline_scheduler_in<nothrow_transform>()),
+                               ex::prop(ex::get_domain, nothrow_transform())};
+
+      auto [ret] = ex::sync_wait(std::move(sndr) | ex::write_env(in_domain)).value();
 
       // the other_nothrow_connect_sender ran, so the domain did rewrite the
       // sender
