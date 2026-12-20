@@ -95,10 +95,13 @@ Include `__sender_facade.hpp`; it holds the design overview and the
 | `__facade_defaults.hpp` | `__defaults`, `__forwarding_defaults`, `__basic_state`: the hooks an algorithm overrides |
 | `__facade_helpers.hpp` | `__schedule_op`, `__mk_env2_t`: attributes and environments for scheduling algorithms |
 | `__facade_receiver.hpp`, `__facade_opstate.hpp` | the run-time receivers and operation state |
+| `__facade_ctx.hpp` | `__ctx`, the context of a walk: what is known about an algorithm, its sender and the environment |
 | `__facade_walk.hpp` | the consteval walk that finds every (signature, provenance) event |
 | `__facade_join.hpp`, `__facade_resolve.hpp`, `__facade_attrs.hpp` | deriving behavior, domain and scheduler from the events |
 
 An algorithm needs only the first four. The rest are the facade's machinery.
+It is written as consteval functions that compute with values, not as class
+templates: `__facade_join.hpp` describes the conventions.
 
 These algorithms use the facade, and are good examples:
 

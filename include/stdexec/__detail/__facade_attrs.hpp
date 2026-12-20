@@ -30,6 +30,7 @@ import stdexec;
 #  include "__concepts.hpp"
 #  include "__domain.hpp"
 #  include "__env.hpp"
+#  include "__facade_ctx.hpp"
 #  include "__facade_effects.hpp"
 #  include "__facade_fwd.hpp"
 #  include "__facade_join.hpp"
@@ -38,9 +39,7 @@ import stdexec;
 #  include "__facade_walk.hpp"
 #  include "__meta.hpp"
 #  include "__query.hpp"
-#  include "__receivers.hpp"
 #  include "__schedulers.hpp"
-#  include "__sender_concepts.hpp"
 #  include "__transform_sender.hpp"
 #  include "__type_traits.hpp"
 #  include "__typeinfo.hpp"
@@ -57,119 +56,45 @@ namespace STDEXEC
 {
   namespace __facade
   {
-    template <class _Tag, class _Event>
-    struct __source_if
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // Attribute derivation: the attributes of a channel are the join, over the
+    // provenances of the channel's completions, of what the attributes report
+    // about each (see __facade_resolve.hpp). _Ctx is the context of a walk that
+    // succeeded.
+
+    // The provenances of the _Tag completions. A channel that has no
+    // completions has the provenance that the algorithm names for it, if any
+    // (see __defaults::__empty_channel_source).
+    template <class _Ctx, class _Tag>
+    consteval auto __channel(_Tag) noexcept
     {
-      using __t = __mlist<>;
-    };
+      constexpr auto __srcs = __facade::__sources_of(_Tag(), __facade::__events_of<_Ctx>());
+      if constexpr (__srcs.__size() != 0)
+        return __srcs;  // NOLINT(bugprone-branch-clone)
+      else if constexpr (__same_as<typename _Ctx::__algo_t::template __empty_channel_source<_Tag>,
+                                   void>)
+        return __srcs;
+      else
+        return __list<typename _Ctx::__algo_t::template __empty_channel_source<_Tag>>();
+    }
 
-    template <class _Tag, class... _Args, class _Src>
-    struct __source_if<_Tag, __walk_event<_Tag(_Args...), _Src>>
+    template <class _Ctx, class... _Srcs>
+    consteval auto __channel_behavior(__list<_Srcs...>) noexcept -> __behavior_t
     {
-      using __t = __mlist<_Src>;
-    };
+      return __facade::__join(__facade::__behavior_at<_Ctx>(_Srcs())...);
+    }
 
-    template <class _Tag, class _Events>
-    struct __sources_of;
-
-    template <class _Tag, class... _Events>
-    struct __sources_of<_Tag, __mlist<_Events...>>
+    template <class _Ctx, class... _Srcs>
+    consteval auto __channel_domain(__list<_Srcs...>) noexcept
     {
-      using __t = __mcall<__mconcat<__munique<>>, typename __source_if<_Tag, _Events>::__t...>;
-    };
+      return __facade::__join_domains(__facade::__domain_at<_Ctx>(_Srcs())...);
+    }
 
-    // The sources of a channel's completions. A channel that has none has the source that
-    // the algorithm names for it, if any (see __defaults::__empty_channel_source).
-    template <class _Algo, class _Tag, class _Sources>
-    struct __channel_sources
+    template <class _Ctx, class... _Srcs>
+    consteval auto __channel_scheduler(__list<_Srcs...>) noexcept
     {
-      using __t = _Sources;
-    };
-
-    template <class _Algo, class _Tag>
-      requires(!__same_as<typename _Algo::template __empty_channel_source<_Tag>, void>)
-    struct __channel_sources<_Algo, _Tag, __mlist<>>
-    {
-      using __t = __mlist<typename _Algo::template __empty_channel_source<_Tag>>;
-    };
-
-    template <class _Scheds>
-    struct __the_one_scheduler
-    {
-      using __t = void;
-    };
-
-    template <class _Sched>
-    struct __the_one_scheduler<__mlist<_Sched>>
-    {
-      using __t = _Sched;
-    };
-
-    template <class _Ctx, class _Sources, class... _QEnv>
-    struct __channel_join;
-
-    template <class _Ctx, class... _Srcs, class... _QEnv>
-    struct __channel_join<_Ctx, __mlist<_Srcs...>, _QEnv...>
-    {
-      static constexpr bool __has_events = sizeof...(_Srcs) != 0;
-
-      static constexpr __behavior_t __behavior = __facade::__join(
-        __resolve<_Ctx, _Srcs, _QEnv...>::__behavior...);
-
-      static consteval auto __get_domain() noexcept
-      {
-        if constexpr ((__same_as<typename __resolve<_Ctx, _Srcs, _QEnv...>::__domain_t, void>
-                       || ...))
-          return __mtype<void>();
-        else
-          return __mtype<
-            __domain_join_t<typename __resolve<_Ctx, _Srcs, _QEnv...>::__domain_t...>>();
-      }
-
-      using __domain_t = decltype(__get_domain())::__t;
-
-      // A completion scheduler is a runtime value, so report one only if every event on
-      // this channel gets its scheduler from the same place.
-      using __sched_t = __the_one_scheduler<
-        __mcall<__munique<>, typename __resolve<_Ctx, _Srcs, _QEnv...>::__sched_t...>>::__t;
-    };
-
-    template <class _Ctx, class _Src, class... _QEnv>
-    struct __dispatch_domain
-    {
-      using __t = __resolve<_Ctx, _Src, _QEnv...>::__domain_t;
-    };
-
-    template <class _Ctx, class... _QEnv>
-    struct __dispatch_domain<_Ctx, void, _QEnv...>
-    {
-      using __t = void;
-    };
-
-    // The domain of a nested operation's completion, if it can complete that way, or if its
-    // attributes say where it would (as the standard's SCHED-ATTRS do for continues_on, of a
-    // child that never completes with a value)
-    template <class _Ctx, class _Key, class _Tag, class _Src, class... _QEnv>
-    struct __dispatch_domain<_Ctx, __via<_Key, _Tag, _Src>, _QEnv...>
-    {
-      using __algo_t     = _Ctx::__algo_t;
-      using __sndr_t     = _Ctx::__sndr_t;
-      using __resolved_t = __resolve<_Ctx, __via<_Key, _Tag, _Src>, _QEnv...>;
-
-      static consteval auto __get() noexcept
-      {
-        if constexpr (__sends<_Tag,
-                              typename _Ctx::template __nested_sender_t<_Key>,
-                              __facade::__env_t<__algo_t, _Key, __sndr_t, _QEnv>...>)
-          return __mtype<typename __resolved_t::__domain_t>();
-        else if constexpr (__resolved_t::__has_own_domain || __resolved_t::__own_sched)
-          return __mtype<typename __resolved_t::__domain_t>();
-        else
-          return __mtype<void>();
-      }
-
-      using __t = decltype(__get())::__t;
-    };
+      return __facade::__join_schedulers(__facade::__scheduler_at<_Ctx>(_Srcs())...);
+    }
 
     // An object with no attributes
     struct __no_attrs
@@ -199,86 +124,86 @@ namespace STDEXEC
         return __no_attrs();
     }
 
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // The attributes of a sender of a facade algorithm
     STDEXEC_MODULE_EXPORT_AUTHORING
     template <class _Algo, class _Sender>
     struct __attrs
     {
-      template <class _Tag, class... _QEnv>
-      using __join_t = __channel_join<
-        __ctx<_Algo, _Sender, _QEnv...>,
-        typename __channel_sources<
-          _Algo,
-          _Tag,
-          typename __sources_of<_Tag, __events_t<_Algo, _Sender, _QEnv...>>::__t>::__t,
-        _QEnv...>;
-
       template <class... _QEnv>
-      using __dispatch_domain_t = __dispatch_domain<__ctx<_Algo, _Sender, _QEnv...>,
-                                                    typename _Algo::__dispatch_source,
-                                                    _QEnv...>::__t;
+      using __ctx_t = __ctx<_Algo, _Sender, _QEnv...>;
 
       using __item_source_ptr_t = __item_source_t<_Algo, _Sender> const *;
 
       using __fwd_attrs_t = env_of_t<
         decltype(__facade::__fwd_sender(__item_source_ptr_t(), __declval<_Sender const &>()))>;
 
-      // The domain in which to look for customizations of the algorithm: the dispatch domain,
-      // if the algorithm names one, and otherwise the domain of its value completions. Since
-      // it decides the customization, it is the sender's own, not the customized sender's.
+      // The domain in which to look for customizations of the algorithm: the
+      // dispatch domain, if the algorithm names one, and otherwise the domain
+      // of its value completions. Since it decides the customization, it is the
+      // sender's own, not the customized sender's.
       template <class... _QEnv>
-      static consteval auto __get_customizing_domain() noexcept
+      static consteval auto __customizing_domain() noexcept
       {
-        if constexpr (!__same_as<__dispatch_domain_t<_QEnv...>, void>)
-          return __mtype<__dispatch_domain_t<_QEnv...>>();
-        else if constexpr (__walk_ok<_Algo, _Sender, _QEnv...>)
-          return __mtype<typename __join_t<set_value_t, _QEnv...>::__domain_t>();
+        if constexpr (__facade::__known(__facade::__dispatch_domain<__ctx_t<_QEnv...>>(
+                        __mtype<typename _Algo::__dispatch_source>())))
+          return __facade::__dispatch_domain<__ctx_t<_QEnv...>>(
+            __mtype<typename _Algo::__dispatch_source>());
+        else if constexpr (__walk_ok<__ctx_t<_QEnv...>>)
+          return __facade::__channel_domain<__ctx_t<_QEnv...>>(
+            __facade::__channel<__ctx_t<_QEnv...>>(set_value_t()));
         else
           return __mtype<void>();
       }
 
-      template <class... _QEnv>
-      using __customizing_domain_t = decltype(__get_customizing_domain<_QEnv...>())::__t;
-
-      // The algorithm of the sender as a domain that re-tags customizes it in the
-      // environment, or void if none does. (Only the sender's own algorithm asks: a
-      // customized sender's attributes are not customized again.) The customizing domain is
-      // checked first, so that the attributes answer get_completion_domain<>() before the
-      // domain is asked how it customizes the sender. (Otherwise that query would fall back
-      // to the value completion domain, which would ask how the domain customizes the
+      // The algorithm of the sender as a domain that re-tags customizes it in
+      // the environment, or none. (Only the sender's own algorithm asks: a
+      // customized sender's attributes are not customized again.) The
+      // customizing domain is checked first, so that the attributes answer
+      // get_completion_domain<>() before the domain is asked how it customizes
+      // the sender. (Otherwise that query would fall back to the value
+      // completion domain, which would ask how the domain customizes the
       // sender.)
       template <class... _QEnv>
-      static consteval auto __get_customized_algo() noexcept
+      static consteval auto __customized_algo() noexcept
       {
         if constexpr (sizeof...(_QEnv) != 1
                       || !__same_as<_Algo, __algorithm<typename _Sender::__tag_t>>)
           return __mtype<void>();  // NOLINT(bugprone-branch-clone)
-        else if constexpr (!__retagging_domain<__customizing_domain_t<_QEnv...>>)
+        else if constexpr (!__facade::__retags(__customizing_domain<_QEnv...>()))
           return __mtype<void>();
         else
-          return __mtype<__customized_algo_t<_Sender, _QEnv...>>();
+          return __facade::__customized_algo<_Sender, _QEnv...>();
       }
 
+      // Is the sender customized, in the environment, by a domain that re-tags?
       template <class... _QEnv>
-      using __customized_t = decltype(__get_customized_algo<_QEnv...>())::__t;
+      static consteval auto __customized() noexcept -> bool
+      {
+        return __facade::__known(__customized_algo<_QEnv...>());
+      }
 
+      // The attributes of the customized sender
       template <class... _QEnv>
-      static constexpr bool __customized_v = !__same_as<__customized_t<_QEnv...>, void>;
+      using __customized_attrs_t = __attrs<__t<decltype(__customized_algo<_QEnv...>())>, _Sender>;
 
-      // Without an environment, a sender is not customized, so a sender that a domain that
-      // re-tags customizes in an environment can answer differently there. And a query
-      // function that gets no answer in an environment asks again without one (see
-      // get_completion_domain_t::__read_query_t), which would mix the customized sender's
-      // answers with the uncustomized sender's. So a sender that such a domain would
-      // customize (its customizing domain without an environment is one, and that domain
-      // changes it in an empty environment) does not answer the completion queries without
-      // an environment. (A sender that the domain has customized already, it leaves as it is.)
+      // Without an environment, a sender is not customized, so a sender that a
+      // domain that re-tags customizes in an environment can answer differently
+      // there. And a query function that gets no answer in an environment asks
+      // again without one (see get_completion_domain_t::__read_query_t), which
+      // would mix the customized sender's answers with the uncustomized
+      // sender's. So a sender that such a domain would customize (its
+      // customizing domain without an environment is one, and that domain
+      // changes it in an empty environment) does not answer the completion
+      // queries without an environment. (A sender that the domain has
+      // customized already, it leaves as it is.)
       template <class... _QEnv>
       static consteval auto __answers_without_env() noexcept -> bool
       {
         if constexpr (sizeof...(_QEnv) != 0
                       || !__same_as<_Algo, __algorithm<typename _Sender::__tag_t>>)
           return true;  // NOLINT(bugprone-branch-clone)
-        else if constexpr (!__retagging_domain<__customizing_domain_t<>>)
+        else if constexpr (!__facade::__retags(__customizing_domain<>()))
           return true;
         else if constexpr (__callable<transform_sender_t, _Sender, env<> const &>)
           return __same_as<__decay_t<__call_result_t<transform_sender_t, _Sender, env<> const &>>,
@@ -287,95 +212,134 @@ namespace STDEXEC
           return false;
       }
 
-      // Where the sender's _Tag completions get their completion scheduler from: the
-      // scheduler expression that the get_completion_scheduler<_Tag> query below evaluates,
-      // or void if the query has no answer. (See __sched_place_of.)
+      // Do the attributes derive the answers to the completion queries from the
+      // sender's events in the environment? They do if the sender type-checks
+      // there, unless they are the customized sender's there, or the sender
+      // does not answer without an environment.
+      template <class... _QEnv>
+      static consteval auto __derives() noexcept -> bool
+      {
+        if constexpr (sizeof...(_QEnv) > 1)
+          return false;  // NOLINT(bugprone-branch-clone)
+        else if constexpr (__customized<_QEnv...>())
+          return false;
+        else if constexpr (!__answers_without_env<_QEnv...>())
+          return false;
+        else
+          return __walk_ok<__ctx_t<_QEnv...>>;
+      }
+
+      // How the sender's _Tag completions happen in the environment:
+      // __behavior_t(), if it has none, or if the attributes do not say
       template <class _Tag, class... _QEnv>
-      static consteval auto __get_sched_place() noexcept
+      static consteval auto __behavior() noexcept -> __behavior_t
+      {
+        if constexpr (__derives<_QEnv...>())
+          return __facade::__channel_behavior<__ctx_t<_QEnv...>>(
+            __facade::__channel<__ctx_t<_QEnv...>>(_Tag()));
+        else
+          return __behavior_t();
+      }
+
+      // The domain in which they happen, or none. (get_completion_domain<>(),
+      // whose _Tag is void, is not about a kind of completion.)
+      template <class _Tag, class... _QEnv>
+      static consteval auto __domain() noexcept
+      {
+        if constexpr (__same_as<_Tag, void>)
+          return __mtype<void>();
+        else if constexpr (__derives<_QEnv...>())
+          return __facade::__channel_domain<__ctx_t<_QEnv...>>(
+            __facade::__channel<__ctx_t<_QEnv...>>(_Tag()));
+        else
+          return __mtype<void>();
+      }
+
+      // Where the sender's _Tag completions get their completion scheduler
+      // from: the scheduler expression that the get_completion_scheduler<_Tag>
+      // query below evaluates, or none if the query has no answer. (See
+      // __sched_place_of.)
+      template <class _Tag, class... _QEnv>
+      static consteval auto __scheduler() noexcept
       {
         if constexpr (sizeof...(_QEnv) > 1)
           return __mtype<void>();  // NOLINT(bugprone-branch-clone)
-        else if constexpr (__customized_v<_QEnv...>)
-          return __mtype<typename __attrs<__customized_t<_QEnv...>,
-                                          _Sender>::template __sched_place_t<_Tag, _QEnv...>>();
-        else if constexpr (!__answers_without_env<_QEnv...>()
-                           || !__walk_ok<_Algo, _Sender, _QEnv...>)
+        else if constexpr (__customized<_QEnv...>())
+          return __customized_attrs_t<_QEnv...>::template __scheduler<_Tag, _QEnv...>();
+        else if constexpr (!__derives<_QEnv...>())
           return __mtype<void>();
         else
-          return __mtype<typename __join_t<_Tag, _QEnv...>::__sched_t>();
+          return __facade::__channel_scheduler<__ctx_t<_QEnv...>>(
+            __facade::__channel<__ctx_t<_QEnv...>>(_Tag()));
       }
 
+      // Each completion query is available only if the sender type-checks in
+      // the query's environment.
       template <class _Tag, class... _QEnv>
-      using __sched_place_t = decltype(__get_sched_place<_Tag, _QEnv...>())::__t;
-
-      // Each completion query is available only if the sender type-checks in the query's
-      // environment.
-      template <class _Tag, class... _QEnv>
-        requires(sizeof...(_QEnv) <= 1) && (!__customized_v<_QEnv...>)
-             && (__answers_without_env<_QEnv...>())
-             && __walk_ok<_Algo, _Sender, _QEnv...> && __join_t<_Tag, _QEnv...>::__has_events
+        requires(__behavior<_Tag, _QEnv...>() != __behavior_t())
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
       constexpr auto query(__get_completion_behavior_t<_Tag>, _QEnv const &...) const noexcept
       {
-        return __completion_behavior::__constant_t<__join_t<_Tag, _QEnv...>::__behavior>();
+        return __completion_behavior::__constant_t<__behavior<_Tag, _QEnv...>()>();
       }
 
       // (get_completion_domain<>(), whose _Tag is void, is answered below.)
       template <class _Tag, class... _QEnv>
-        requires(sizeof...(_QEnv) <= 1) && (!__same_as<_Tag, void>) && (!__customized_v<_QEnv...>)
-             && (__answers_without_env<_QEnv...>()) && __walk_ok<_Algo, _Sender, _QEnv...>
-             && (!__same_as<typename __join_t<_Tag, _QEnv...>::__domain_t, void>)
+        requires(__facade::__known(__domain<_Tag, _QEnv...>()))
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
-      constexpr auto query(get_completion_domain_t<_Tag>, _QEnv const &...) const noexcept ->
-        typename __join_t<_Tag, _QEnv...>::__domain_t
+      constexpr auto query(get_completion_domain_t<_Tag>, _QEnv const &...) const noexcept
+        -> __t<decltype(__domain<_Tag, _QEnv...>())>
       {
         return {};
       }
 
       // The domain in which to look for customizations of the algorithm (see
-      // __get_customizing_domain). When the algorithm names a dispatch domain, this does not
-      // require the sender to type-check in the query's environment, unlike the other
-      // completion queries, because a customization can be what makes it type-check (for
-      // example, by giving a child a different environment).
+      // __customizing_domain). When the algorithm names a dispatch domain, this
+      // does not require the sender to type-check in the query's environment,
+      // unlike the other completion queries, because a customization can be
+      // what makes it type-check (for example, by giving a child a different
+      // environment).
       template <class... _QEnv>
-        requires(sizeof...(_QEnv) <= 1) && (!__same_as<__customizing_domain_t<_QEnv...>, void>)
+        requires(sizeof...(_QEnv) <= 1) && (__facade::__known(__customizing_domain<_QEnv...>()))
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
       constexpr auto query(get_completion_domain_t<>, _QEnv const &...) const noexcept
-        -> __customizing_domain_t<_QEnv...>
+        -> __t<decltype(__customizing_domain<_QEnv...>())>
       {
         return {};
       }
 
       template <class _Tag, class... _QEnv>
-        requires(sizeof...(_QEnv) <= 1) && (!__customized_v<_QEnv...>)
-             && (__answers_without_env<_QEnv...>()) && __walk_ok<_Algo, _Sender, _QEnv...>
-             && (!__same_as<typename __join_t<_Tag, _QEnv...>::__sched_t, void>)
+        requires(__derives<_QEnv...>()) && (__facade::__known(__scheduler<_Tag, _QEnv...>()))
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
       constexpr auto query(get_completion_scheduler_t<_Tag>, _QEnv const &...__env) const noexcept
       {
-        return __join_t<_Tag, _QEnv...>::__sched_t::template __eval<_Algo>(__sndr_, __env...);
+        using __sched_t = __t<decltype(__scheduler<_Tag, _QEnv...>())>;
+        return __sched_t::template __eval<_Algo>(__sndr_, __env...);
       }
 
-      // In an environment in which a domain that re-tags customizes the sender, the
-      // completion queries other than get_completion_domain<>() are answered as the
-      // customized sender's are. (Its algorithm computes them from the sender as it is: the
-      // parts of a re-tagged sender are the same.)
+      // In an environment in which a domain that re-tags customizes the sender,
+      // the completion queries other than get_completion_domain<>() are
+      // answered as the customized sender's are. (Its algorithm computes them
+      // from the sender as it is: the parts of a re-tagged sender are the
+      // same.)
       template <class _Query, class _QEnv>
         requires __completion_query<_Query> && (!__same_as<_Query, get_completion_domain_t<>>)
-              && __customized_v<_QEnv>
-              && __queryable_with<__attrs<__customized_t<_QEnv>, _Sender>, _Query, _QEnv const &>
+              && (__customized<_QEnv>())
+              && __queryable_with<__customized_attrs_t<_QEnv>, _Query, _QEnv const &>
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
       constexpr auto query(_Query, _QEnv const &__env) const noexcept -> decltype(auto)
       {
-        return __attrs<__customized_t<_QEnv>, _Sender>{__sndr_}.query(_Query(), __env);
+        return __customized_attrs_t<_QEnv>{__sndr_}.query(_Query(), __env);
       }
 
-      // Other forwarding queries are answered by the attributes the algorithm names. (The
-      // attributes' type is a template parameter so that it is checked only on use. The result
-      // type is deduced: compilers that substitute into the return type before checking the
-      // constraints, as Clang does through version 19, would otherwise ask those attributes a
-      // completion query, such as get_completion_domain<>(), in the environment of the query.
-      // The child must be asked in the environment that the algorithm gives it.)
+      // Other forwarding queries are answered by the attributes the algorithm
+      // names. (The attributes' type is a template parameter so that it is
+      // checked only on use. The result type is deduced: compilers that
+      // substitute into the return type before checking the constraints, as
+      // Clang does through version 19, would otherwise ask those attributes a
+      // completion query, such as get_completion_domain<>(), in the environment
+      // of the query. The child must be asked in the environment that the
+      // algorithm gives it.)
       template <class _FwdAttrs = __fwd_attrs_t, __forwarding_query _Query, class... _Args>
         requires(!__completion_query<_Query>) && __queryable_with<_FwdAttrs, _Query, _Args...>
       STDEXEC_ATTRIBUTE(nodiscard, host, device)

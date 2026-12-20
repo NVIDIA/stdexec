@@ -30,12 +30,13 @@ import stdexec;
 #  include "__concepts.hpp"
 #  include "__domain.hpp"
 #  include "__env.hpp"
+#  include "__facade_ctx.hpp"
 #  include "__facade_effects.hpp"
-#  include "__facade_resolve.hpp"
-#  include "__meta.hpp"
+#  include "__facade_join.hpp"
 #  include "__schedulers.hpp"
 #  include "__sender_concepts.hpp"
 #  include "__type_traits.hpp"
+#  include "__typeinfo.hpp"
 #  include "__utility.hpp"
 
 #  include "__prologue.hpp"
@@ -152,33 +153,53 @@ namespace STDEXEC
       _Where __where_;
     };
 
-    // The first of the completion tags _Tags, if completions of those kinds all
-    // get their completion scheduler from one place (see __sched_place_of), and
-    // so all complete on the scheduler that any one of them reports. Otherwise,
-    // void.
-    template <class _Attrs, class _Env, class... _Tags>
-    struct __one_sched_tag
+    // The completion tag _Tag, in a list, unless the predecessor never
+    // completes that way in the environment
+    template <class _Pred, class _Env, class _Tag>
+    consteval auto __tag_if_sent(_Tag) noexcept
     {
-      using __t = void;
-    };
+      if constexpr (__never_sends<_Tag, _Pred, _Env>)
+        return __list<>();
+      else
+        return __list<_Tag>();
+    }
+
+    // The first of the completion tags in a list, if completions of those
+    // kinds all get their completion scheduler from one place (see
+    // __sched_place_of), and so all complete on the scheduler that any one of
+    // them reports. Otherwise, none.
+    template <class _Attrs, class _Env>
+    consteval auto __one_sched_tag(__list<>) noexcept -> __mtype<void>
+    {
+      return {};
+    }
 
     template <class _Attrs, class _Env, class _Tag, class... _Tags>
-      requires __not_same_as<typename __sched_place_of<_Attrs, _Tag, _Env>::__t, void>
-            && (__same_as<typename __sched_place_of<_Attrs, _Tag, _Env>::__t,
-                          typename __sched_place_of<_Attrs, _Tags, _Env>::__t>
-                && ...)
-    struct __one_sched_tag<_Attrs, _Env, _Tag, _Tags...>
+    consteval auto __one_sched_tag(__list<_Tag, _Tags...>) noexcept
     {
-      using __t = _Tag;
-    };
+      if constexpr (!__facade::__known(
+                      __facade::__sched_place_of(__mtype<_Attrs>(), _Tag(), __mtype<_Env>())))
+        return __mtype<void>();  // NOLINT(bugprone-branch-clone)
+      else if constexpr ((__facade::__same(
+                            __facade::__sched_place_of(__mtype<_Attrs>(), _Tag(), __mtype<_Env>()),
+                            __facade::__sched_place_of(__mtype<_Attrs>(), _Tags(), __mtype<_Env>()))
+                          && ...))
+        return __mtype<_Tag>();
+      else
+        return __mtype<void>();
+    }
 
     // That tag, for the kinds of completion among _Tags that the predecessor
     // sends in the environment
     template <class _Pred, class _Env, class... _Tags>
-    using __one_sched_tag_t =
-      __mcall<__mremove_if<__mbind_back<__qi<__never_sends_t>, _Pred, _Env>,
-                           __mbind_front_q<__one_sched_tag, __decay_t<env_of_t<_Pred>>, _Env>>,
-              _Tags...>::__t;
+    consteval auto __one_sched_tag_of() noexcept
+    {
+      return __facade::__one_sched_tag<__decay_t<env_of_t<_Pred>>, _Env>(
+        __facade::__concat(__facade::__tag_if_sent<_Pred, _Env>(_Tags())...));
+    }
+
+    template <class _Pred, class _Env, class... _Tags>
+    using __one_sched_tag_t = decltype(__facade::__one_sched_tag_of<_Pred, _Env, _Tags...>())::__t;
 
     // Makes the secondary environment of an operation that is started when the
     // predecessor completes in one of the ways _Tags: for let_value, with a
