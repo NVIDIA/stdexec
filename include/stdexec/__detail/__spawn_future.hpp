@@ -99,12 +99,9 @@ namespace STDEXEC
     struct __future_completions
     {
       // this case handles _NothrowSyncWork == true
-      // this case is applicable when both conditions are true:
-      // - the results of all possible completions can be decay-copied into the
-      //   decayed-tuple that stores the results for later consumption by the
-      //   future; and
-      // - the stop token provided by the future's receiver can
-      //   no-throw-construct a stop callback in the future's operation state
+      // this case is applicable when the results of all possible completions
+      // can be decay-copied without throwing into the decayed-tuple that stores
+      // the results for later consumption by the future
       using type = __mcall<__munique<__q<completion_signatures>>,
                            set_stopped_t(),
                            __decayed_signature_t<_Sigs>...>;
@@ -125,12 +122,13 @@ namespace STDEXEC
       stop_token_of_t<_Env>,
       __future_stop_callback>;
 
+    // The completions of a future whose spawned sender has the completions
+    // _Sigs. They do not depend on the environment of the future's receiver, so
+    // a future is not a dependent sender.
     STDEXEC_MODULE_EXPORT_AUTHORING
-    template <class _Env, class... _Sigs>
+    template <class... _Sigs>
     using __future_completions_t =
-      __future_completions<__stop_callback_is_nothrow_constructible<_Env>
-                             && (__nothrow_storable_signature<_Sigs> && ...),
-                           _Sigs...>::type;
+      __future_completions<(__nothrow_storable_signature<_Sigs> && ...), _Sigs...>::type;
 
     // [exec.spawn.future] paragraph 3
     template <class _Completions>
@@ -140,13 +138,10 @@ namespace STDEXEC
     struct __spawn_future_state_base<completion_signatures<_Sigs...>> : __try_cancelable
     {
       using __variant_t = __results_storage<set_stopped_t(), _Sigs...>;
-      template <class _Env>
-      using __completions_t = __future_completions_t<_Env, _Sigs...>;
 
       // The completions with which a future's operation receives the results (see
       // __consume): an exception_ptr error is among them if storing the results can throw.
-      using __results_completions_t =
-        __future_completions<(__nothrow_storable_signature<_Sigs> && ...), _Sigs...>::type;
+      using __results_completions_t = __future_completions_t<_Sigs...>;
 
       __variant_t __result_;
 
@@ -674,10 +669,6 @@ namespace STDEXEC
     // the spawned operation's results (with the key __spawned), which it sends.
     struct __future_algo : __facade::__defaults
     {
-      // (The receiver's stop token decides whether starting can throw.)
-      template <class _Sender>
-      static constexpr bool __depends_on_env = true;
-
       // __data_of<_Sender> is a unique_ptr specialization
       template <class _Sender>
       using __spawn_future_state_t = __decay_t<__facade::__data_of_t<_Sender>>::element_type;
@@ -699,27 +690,8 @@ namespace STDEXEC
       template <class _State, class _Children>
       static constexpr auto __start(_State& __state, _Children&) noexcept
       {
-        using __waits_t = __facade::__effects<__facade::__starts<__spawned>>;
-        if constexpr (noexcept(__state.__run()))
-        {
-          __state.__run();
-          return __waits_t();
-        }
-        else
-        {
-          using __result_t =
-            __facade::__union_t<__waits_t, __facade::__effects<set_error_t(std::exception_ptr)>>;
-          STDEXEC_TRY
-          {
-            __state.__run();
-            return __result_t(__waits_t());
-          }
-          STDEXEC_CATCH_ALL
-          {
-            return __result_t(
-              __facade::__send(__state.__rcvr_, set_error_t(), std::current_exception()));
-          }
-        }
+        __state.__run();
+        return __facade::__effects<__facade::__starts<__spawned>>();
       }
 
       template <class _State, class _Tag, class... _Args>
@@ -763,14 +735,23 @@ namespace STDEXEC
 
       ~__future_operation() {}
 
-      void __run() noexcept(__stop_callback_is_nothrow_constructible<env_of_t<_Receiver>>)
+      void __run() noexcept
       {
-        // this might throw
+        // [stoptoken.concepts] does not let the construction of a stop callback
+        // exit with an exception unless the construction of the callback
+        // function does, and __future_stop_callback is an aggregate of one
+        // pointer. A stop token whose callback type does not declare that is
+        // rejected here, so that starting a future cannot fail, and so that a
+        // future's completions do not depend on the stop token of its receiver.
+        static_assert(__stop_callback_is_nothrow_constructible<env_of_t<_Receiver>>,
+                      "The stop token of the receiver connected to a spawn_future sender must "
+                      "have a callback type that can be constructed from the token and a "
+                      "non-throwing callback function without throwing.");
+
         std::construct_at(&__callback_,
                           STDEXEC::get_stop_token(STDEXEC::get_env(__rcvr_)),
                           __future_stop_callback{this->__future_.get()});
 
-        // this is no-throw
         this->__future_.release()->__consume(__inner_rcvr_);
       }
 
@@ -815,10 +796,9 @@ namespace STDEXEC
       };
 
       __receiver __inner_rcvr_{this};
-      // __callback_ is left unconstructed until __run() is called; if the
-      // constructor invocation throws then __callback_ is never constructed or
-      // destructed at all, otherwise, its destructor is invoked when the
-      // receiver contract is completed (see __destroy_callback).
+      // __callback_ is left unconstructed until __run() is called; its
+      // destructor is invoked when the receiver contract is completed (see
+      // __destroy_callback).
       union
       {
         stop_callback_for_t<stop_token_of_t<env_of_t<_Receiver>>, __future_stop_callback>

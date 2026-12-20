@@ -40,22 +40,21 @@ namespace
   {
     {
       using expected = ex::completion_signatures<ex::set_stopped_t()>;
-      using actual   = ex::__spawn_future::__future_completions_t<ex::env<>>;
+      using actual   = ex::__spawn_future::__future_completions_t<>;
 
       STATIC_REQUIRE(actual{} == expected{});
     }
 
     {
       using expected = ex::completion_signatures<ex::set_stopped_t(), ex::set_value_t()>;
-      using actual   = ex::__spawn_future::__future_completions_t<ex::env<>, ex::set_value_t()>;
+      using actual   = ex::__spawn_future::__future_completions_t<ex::set_value_t()>;
 
       STATIC_REQUIRE(actual{} == expected{});
     }
 
     {
       using expected = ex::completion_signatures<ex::set_stopped_t(), ex::set_value_t(std::string)>;
-      using actual =
-        ex::__spawn_future::__future_completions_t<ex::env<>, ex::set_value_t(std::string)>;
+      using actual   = ex::__spawn_future::__future_completions_t<ex::set_value_t(std::string)>;
 
       STATIC_REQUIRE(actual{} == expected{});
     }
@@ -65,10 +64,27 @@ namespace
                                                  ex::set_error_t(std::exception_ptr),
                                                  ex::set_value_t(std::string)>;
       using actual =
-        ex::__spawn_future::__future_completions_t<ex::env<>, ex::set_value_t(std::string const &)>;
+        ex::__spawn_future::__future_completions_t<ex::set_value_t(std::string const &)>;
 
       STATIC_REQUIRE(actual{} == expected{});
     }
+  }
+
+  // A future's completions are those of the spawned sender, plus
+  // set_stopped. Starting a future registers a stop callback with the stop
+  // token of its receiver, which cannot fail, so the completions are the same
+  // whatever that token is.
+  TEST_CASE("a future is not a dependent sender", "[adaptors][spawn_future]")
+  {
+    using future_t        = decltype(ex::spawn_future(ex::just(42), null_token{}));
+    using expected_t      = ex::__mset<ex::set_stopped_t(), ex::set_value_t(int)>;
+    using stoppable_env_t = ex::prop<ex::get_stop_token_t, ex::inplace_stop_token>;
+
+    STATIC_REQUIRE(!ex::dependent_sender<future_t>);
+    STATIC_REQUIRE(ex::__mset_eq<expected_t, ex::completion_signatures_of_t<future_t>>);
+    STATIC_REQUIRE(ex::__mset_eq<expected_t, ex::completion_signatures_of_t<future_t, ex::env<>>>);
+    STATIC_REQUIRE(
+      ex::__mset_eq<expected_t, ex::completion_signatures_of_t<future_t, stoppable_env_t>>);
   }
 
   TEST_CASE("spawn_future(just(...)) is equivalent to just(...)", "[adaptors][spawn_future]")
