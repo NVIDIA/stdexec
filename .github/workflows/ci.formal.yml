@@ -1,0 +1,105 @@
+name: CI (formal models)
+
+# Checks the models of std::execution in formal/: the Lean project must
+# build with no warnings (an unfinished proof is a warning), and TLC must
+# give the recorded result for every configuration of the TLA+ models. This
+# checks the models themselves, not stdexec against them.
+
+on:
+  push:
+    branches:
+      - main
+      - "pull-request/[0-9]+"
+    paths:
+      - "formal/**"
+      - ".github/workflows/ci.formal.yml"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "TLA+ configurations to run"
+        type: choice
+        default: all
+        options:
+          - fast
+          - all
+
+concurrency:
+  group: ${{ github.workflow }}-on-${{ github.event_name }}-from-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+
+  lean:
+    name: Lean
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: formal/lean
+    steps:
+      - uses: actions/checkout@v4
+
+      # elan reads the Lean version from formal/lean/lean-toolchain.
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Cache the Lean toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan/toolchains
+          key: elan-${{ runner.os }}-${{ hashFiles('formal/lean/lean-toolchain') }}
+
+      - name: Build
+        run: lake build --wfail
+
+  tla:
+    name: TLA+
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      # Bump the two together.
+      TLA_VERSION: v1.8.0
+      TLA_SHA256: b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
+      TLA2TOOLS_JAR: ${{ github.workspace }}/formal/tla/.tools/tla2tools.jar
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache tla2tools.jar
+        id: jar
+        uses: actions/cache@v4
+        with:
+          path: formal/tla/.tools
+          key: tla2tools-${{ env.TLA_VERSION }}-${{ env.TLA_SHA256 }}
+
+      - name: Download tla2tools.jar
+        if: steps.jar.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$(dirname "$TLA2TOOLS_JAR")"
+          curl -sSfL -o "$TLA2TOOLS_JAR" \
+            "https://github.com/tlaplus/tlaplus/releases/download/$TLA_VERSION/tla2tools.jar"
+
+      - name: Verify tla2tools.jar
+        run: echo "$TLA_SHA256  $TLA2TOOLS_JAR" | sha256sum --check
+
+      # A push runs the fast tier; the slow configurations (tens of millions
+      # of states) run on main and when the workflow is started by hand.
+      - name: Check the models
+        run: |
+          tier=fast
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            tier="${{ inputs.tier }}"
+          elif [ "${{ github.ref_name }}" = main ]; then
+            tier=all
+          fi
+          formal/tla/check.sh --tier "$tier"

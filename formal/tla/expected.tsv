@@ -1,0 +1,76 @@
+# The result TLC must give for each configuration. check.sh reads this file.
+#
+# Columns, separated by tabs:
+#   configuration   the .cfg file, without the extension
+#   module          the .tla file it is run against, without the extension
+#   expected        ok                  no error
+#                   invariant:NAME      the invariant NAME is violated
+#                   action:NAME         the action property NAME is violated
+#                   temporal:NAME       the temporal property NAME is violated
+#                   temporal:A,B        the temporal properties A and B are violated
+#                   deadlock            a deadlock is reached
+#   tier            fast, or slow for the ones with tens of millions of
+#                   states or a long search (minutes on a large machine)
+#
+# A configuration that is meant to fail is a control: it shows that the
+# property it violates is able to fail, or that a variant of the protocol is
+# wrong. README.md says what each one is.
+Associate	Associate	ok	fast
+AssociateDestroyAfterJoin	Associate	temporal:Finishes	fast
+AssociateReleaseFirst	Associate	invariant:JoinedMeansIdle	fast
+ConnectAwaitable	ConnectAwaitable	ok	fast
+ConnectAwaitableBody	ConnectAwaitable	invariant:DestroyedWhileSuspended	fast
+ConnectAwaitableTouches	ConnectAwaitable	invariant:NoUseAfterDestroy	fast
+CountingScope	CountingScope	ok	slow
+CountingScopeLive	CountingScope	ok	fast
+CountingScopeOutsideStop	CountingScope	invariant:NoNestedUseAfterDestroy	fast
+CountingScopeOutsideStopDestructor	CountingScope	ok	slow
+CountingScopeOverview	CountingScope	action:MatchesOverview	fast
+CountingScopeTouchAfterJoined	CountingScope	invariant:NoUseAfterDestroy	fast
+ParallelScheduler	ParallelScheduler	ok	fast
+ParallelSchedulerCapture	ParallelScheduler	ok	fast
+ParallelSchedulerDropLastRef	ParallelScheduler	invariant:NoUseAfterDestroy	fast
+ParallelSchedulerThrows	ParallelScheduler	invariant:NoTerminate	fast
+ParallelSchedulerUnordered	ParallelScheduler	invariant:NoUseAfterDestroy	fast
+RunLoop	RunLoop	ok	fast
+RunLoopLatePush	RunLoop	invariant:NoTerminate	fast
+RunLoopSplitStart	RunLoop	action:StateOrder	fast
+RunLoopTouchAfterPublish	RunLoop	invariant:NoUseAfterDestroy	fast
+SimpleCountingScope	CountingScope	ok	fast
+Spawn	Associate	ok	fast
+SpawnFuture	SpawnFuture	invariant:NoUseAfterDestroy	fast
+SpawnFutureAbandonStopsLast	SpawnFuture	invariant:NoUseAfterDestroy	fast
+SpawnFutureCancelUnguarded	SpawnFuture	invariant:NoUseAfterDestroy	fast
+SpawnFutureCompleteEager	SpawnFuture	invariant:NoUseAfterDestroy	fast
+SpawnFutureFixed	SpawnFuture	ok	fast
+SpawnFutureTssDestroys	SpawnFuture	invariant:OutlivesChild	fast
+SpawnReleaseFirst	Associate	invariant:JoinedMeansIdle	fast
+StopToken	StopToken	ok	fast
+StopTokenNonAtomic	StopToken	invariant:NoLostCallback	fast
+StopTokenNonBlocking	StopToken	invariant:QuietAfterDestroy	fast
+StopWhen	StopWhen	ok	fast
+StopWhenCross	StopWhen	temporal:Termination	fast
+StopWhenNoFlag	StopWhen	invariant:AtMostOnce	fast
+StopWhenOne	StopWhen	ok	fast
+StopWhenPair	StopWhen	invariant:NotDestroyedInConstructor	fast
+StopWhenSerial	StopWhen	invariant:Serial	fast
+Task	Task	invariant:FrameOnce	fast
+TaskCallback	Task	invariant:NoUseAfterDestroy	fast
+TaskCallbackDestructor	Task	ok	fast
+TaskCallbackHop	Task	ok	fast
+TaskResetLate	Task	invariant:NoUseAfterDestroy	fast
+TaskSameToken	Task	ok	fast
+TaskScheduler	TaskScheduler	ok	fast
+TaskSchedulerAfter	TaskScheduler	invariant:NoUseAfterDestroy	fast
+TaskSchedulerHeap	TaskScheduler	ok	fast
+TaskSchedulerHeapAfter	TaskScheduler	ok	fast
+TaskSchedulerLocal	TaskScheduler	invariant:NoUseAfterDestroy	fast
+TaskSchedulerLocalInline	TaskScheduler	ok	fast
+TaskSchedulerNever	TaskScheduler	temporal:OsDestroyed	fast
+TaskSnapshot	Task	temporal:Finishes,Completes	fast
+TaskStdexec	Task	ok	fast
+TaskStdexecPlainSource	Task	invariant:NoUseAfterDestroy	fast
+WhenAll	WhenAll	invariant:NoUseAfterDestroy	slow
+WhenAllCount	WhenAll	invariant:NoUseAfterDestroy	slow
+WhenAllDestructor	WhenAll	ok	slow
+WhenAllGuardedCount	WhenAll	ok	slow

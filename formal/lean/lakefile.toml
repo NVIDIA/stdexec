@@ -1,0 +1,5 @@
+name = "stdexec_formal"
+defaultTargets = ["StdExec"]
+
+[[lean_lib]]
+name = "StdExec"

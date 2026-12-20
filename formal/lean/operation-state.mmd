@@ -1,0 +1,22 @@
+---
+title: Operation-state protocol (StdExec/OperationState.lean)
+---
+stateDiagram-v2
+    direction LR
+    [*] --> idle
+    idle --> started : start
+    started --> completed : complete c<br/>(value | error | stopped)
+    completed --> [*]
+
+    note right of idle
+        Terminal if never started:
+        the only trace is []
+    end note
+    note right of started
+        Not terminal: a maximal trace
+        cannot stop here (liveness)
+    end note
+    note right of completed
+        Absorbing: no further events,
+        so exactly one completion
+    end note
