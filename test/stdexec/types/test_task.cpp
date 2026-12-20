@@ -1150,7 +1150,10 @@ namespace
     {
       auto outer = [](auto t) -> ex::task<bool>
       {
+        auto const id            = std::this_thread::get_id();
         bool const on_own_thread = co_await t();
+        // The awaiting task is back on its own scheduler.
+        CHECK(id == std::this_thread::get_id());
         co_return on_own_thread;
       };
       auto [on_own_thread] = ex::sync_wait(outer(t)).value();
@@ -1351,16 +1354,219 @@ namespace
 
   TEST_CASE("test completion domain of task", "[types][task]")
   {
-    // task is scheduler affine but not inline. Regardless, its completion
-    // domain is the same as the start scheduler's completion domain.
+    // A task whose scheduler wraps the start scheduler of the environment is
+    // scheduler affine but not inline. Its completion scheduler and domain are
+    // the start scheduler's.
     using attrs_t = ex::env_of_t<ex::task<int>>;
-    using env_t   = ex::prop<ex::get_start_scheduler_t, ex::parallel_scheduler>;
+    using pool_t  = exec::static_thread_pool::scheduler;
+    using env_t   = ex::prop<ex::get_start_scheduler_t, pool_t>;
     using sched_t =
       std::invoke_result_t<ex::get_completion_scheduler_t<ex::set_value_t>, attrs_t, env_t>;
     using domain_t =
       std::invoke_result_t<ex::get_completion_domain_t<ex::set_value_t>, attrs_t, env_t>;
-    STATIC_REQUIRE(std::same_as<sched_t, ex::parallel_scheduler>);
-    STATIC_REQUIRE(std::same_as<domain_t, ex::__parallel_scheduler_domain>);
+    STATIC_REQUIRE(std::same_as<sched_t, pool_t>);
+    STATIC_REQUIRE(
+      std::same_as<
+        domain_t,
+        std::invoke_result_t<ex::get_completion_domain_t<ex::set_value_t>, pool_t, env_t>>);
+  }
+
+  // A scheduler of another type that can be made from own_thread_scheduler. It
+  // could schedule anywhere.
+  struct converted_scheduler : own_thread_scheduler
+  {
+    converted_scheduler() = default;
+
+    explicit converted_scheduler(own_thread_scheduler) noexcept {}
+
+    struct attrs
+    {
+      [[nodiscard]]
+      constexpr auto
+      query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept -> converted_scheduler
+      {
+        return {};
+      }
+    };
+
+    struct sender : own_thread_scheduler::sender
+    {
+      [[nodiscard]]
+      constexpr auto get_env() const noexcept -> attrs
+      {
+        return {};
+      }
+    };
+
+    [[nodiscard]]
+    constexpr auto schedule() const noexcept -> sender
+    {
+      return {};
+    }
+
+    auto operator==(converted_scheduler const &) const noexcept -> bool = default;
+  };
+
+  struct converted_env
+  {
+    using start_scheduler_type = converted_scheduler;
+  };
+
+  // A sender that says it completes where it starts has the start scheduler of
+  // the environment as its completion scheduler. A task says nothing else
+  // about where it completes, so it has a completion scheduler only then.
+  template <class Task, class... Env>
+  concept completes_where_it_starts =
+    std::invocable<ex::get_completion_scheduler_t<ex::set_value_t>, ex::env_of_t<Task>, Env...>;
+
+  TEST_CASE("task says it completes where it starts only if its scheduler is the start scheduler",
+            "[types][task]")
+  {
+    using own_thread_env_t = ex::prop<ex::get_start_scheduler_t, own_thread_scheduler>;
+    using task_sched_env_t = ex::prop<ex::get_start_scheduler_t, ex::task_scheduler>;
+
+    // The task's scheduler is a copy of the start scheduler:
+    STATIC_REQUIRE(completes_where_it_starts<ex::task<int>, task_sched_env_t>);
+    STATIC_REQUIRE(completes_where_it_starts<ex::task<int, own_thread_env>, own_thread_env_t>);
+    // or a task_scheduler that wraps it.
+    STATIC_REQUIRE(completes_where_it_starts<ex::task<int>, own_thread_env_t>);
+
+    // The task makes its own scheduler:
+    STATIC_REQUIRE(!completes_where_it_starts<ex::task<int, own_thread_env>, task_sched_env_t>);
+    // or one of another type from the start scheduler, which is not trusted to
+    // schedule in the same place:
+    STATIC_REQUIRE(!completes_where_it_starts<ex::task<int, converted_env>, own_thread_env_t>);
+    // or one that completes inline, so that the task completes wherever the
+    // last sender it awaited did.
+    struct inline_env
+    {
+      using start_scheduler_type = ex::inline_scheduler;
+    };
+    STATIC_REQUIRE(!completes_where_it_starts<ex::task<int, inline_env>, task_sched_env_t>);
+
+    // Nothing is known without an environment.
+    STATIC_REQUIRE(!completes_where_it_starts<ex::task<int>>);
+  }
+
+  // A task returns to its scheduler after each sender it awaits. That has to
+  // hold for an awaited task whose scheduler is a different one.
+  TEST_CASE("task that awaits a task with another scheduler is resumed on its own scheduler",
+            "[types][task]")
+  {
+    exec::single_thread_context context;
+    own_thread_context = &context;
+
+    SECTION("when the awaited task completes with a value")
+    {
+      auto child = []() -> ex::task<bool, own_thread_env>
+      {
+        co_return std::this_thread::get_id() == own_thread_context->get_thread_id();
+      };
+      auto parent = [](auto child) -> ex::task<bool>
+      {
+        auto const id                  = std::this_thread::get_id();
+        bool const child_on_own_thread = co_await child();
+        CHECK(id == std::this_thread::get_id());
+        co_return child_on_own_thread;
+      };
+      auto [child_on_own_thread] = ex::sync_wait(parent(child)).value();
+      CHECK(child_on_own_thread);
+    }
+
+#  if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+    SECTION("when the awaited task completes with an error")
+    {
+      auto child = []() -> ex::task<int, own_thread_env>
+      {
+        throw std::runtime_error("error");
+        co_return 0;
+      };
+      auto parent = [](auto child) -> ex::task<bool>
+      {
+        auto const id = std::this_thread::get_id();
+        try
+        {
+          (void) co_await child();
+        }
+        catch (std::runtime_error const &)
+        {
+          co_return id == std::this_thread::get_id();
+        }
+        co_return false;
+      };
+      auto [caught_on_own_thread] = ex::sync_wait(parent(child)).value();
+      CHECK(caught_on_own_thread);
+    }
+#  endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+
+    SECTION("when the awaited task is stopped")
+    {
+      auto child = []() -> ex::task<int, own_thread_env>
+      {
+        co_await ex::just_stopped();
+        co_return 0;
+      };
+      auto parent = [](auto child) -> ex::task<int>
+      {
+        (void) co_await child();
+        FAIL("Expected the stopped task to stop the task that awaits it");
+        co_return 0;
+      };
+      auto const main_id    = std::this_thread::get_id();
+      auto       stopped_on = std::thread::id();
+      auto       res        = ex::sync_wait(parent(child)
+                               | ex::upon_stopped(
+                                 [&]() noexcept
+                                 {
+                                   stopped_on = std::this_thread::get_id();
+                                   return 0;
+                                 }));
+      CHECK(res.has_value());
+      CHECK(stopped_on == main_id);
+    }
+
+    SECTION("when the awaited task's scheduler is made from this task's scheduler")
+    {
+      auto child = []() -> ex::task<int, converted_env>
+      {
+        co_return 42;
+      };
+      auto parent = [](auto child) -> ex::task<int, own_thread_env>
+      {
+        auto const id = std::this_thread::get_id();
+        int const  i  = co_await child();
+        CHECK(id == std::this_thread::get_id());
+        co_return i;
+      };
+      auto [i] = ex::sync_wait(parent(child)).value();
+      CHECK(i == 42);
+    }
+
+    own_thread_context = nullptr;
+  }
+
+  // affine(task) is also a sender: connected to a receiver, it completes on the
+  // start scheduler of the receiver's environment.
+  TEST_CASE("affine(task) completes on the start scheduler when connected to a receiver",
+            "[types][task]")
+  {
+    exec::single_thread_context context;
+    own_thread_context = &context;
+
+    auto t = []() -> ex::task<int, own_thread_env>
+    {
+      co_return 42;
+    };
+    auto const main_id = std::this_thread::get_id();
+    auto [result]      = ex::sync_wait(ex::affine(t())
+                                  | ex::then([](int i) noexcept
+                                             { return std::pair{i, std::this_thread::get_id()}; }))
+                      .value();
+    auto [i, id] = result;
+    CHECK(i == 42);
+    CHECK(id == main_id);
+
+    own_thread_context = nullptr;
   }
 
   TEST_CASE("repro for NVIDIA/stdexec#2041", "[types][task]")
