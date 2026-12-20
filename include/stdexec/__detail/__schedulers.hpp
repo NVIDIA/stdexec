@@ -520,15 +520,18 @@ namespace STDEXEC
                                            _Env const &...>;
         return __declfn<__result_t>();
       }
-      // Otherwise, if we are asking a scheduler for a completion scheduler,
-      // return the scheduler itself, but only if _Env... is not empty. (If
+      // Otherwise, if we are asking a scheduler for its value completion
+      // scheduler, return the scheduler itself, but only if _Env... is not
+      // empty. There is no such default for the error and stopped channels:
+      // the scheduler's sender need not complete that way, and if it does,
+      // nothing says those completions happen on the scheduler. (If
       // `sched.query(get_completion_scheduler<...>)` is ill-formed, then it is
       // possible that we need to ask again later with an env; e.g., if `sched`
       // is an `inline_scheduler`. If instead we fall back to simply returning
       // `sched`, then we end up with different answers for the
       // `get_completion_scheduler<...>` query depending on whether we ask with
       // an environment or not. That would be weird.)
-      else if constexpr (scheduler<_Attrs> && sizeof...(_Env) != 0)
+      else if constexpr (scheduler<_Attrs> && __same_as<_Tag, set_value_t> && sizeof...(_Env) != 0)
       {
         return __declfn<__decay_t<_Attrs>>();
       }
