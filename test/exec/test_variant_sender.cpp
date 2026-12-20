@@ -73,6 +73,35 @@ namespace
       std::declval<throwing_variant_sender_t &>())));
   }
 
+  TEST_CASE("variant_sender - preserve the index of a repeated sender type",
+            "[types][variant_sender]")
+  {
+    using variant_t = variant_sender<just_int_t, just_int_t>;
+    variant_t source{just(0)};
+    source.emplace<1>(just(42));
+
+    variant_t copy{source};
+    CHECK(copy.index() == 1);
+    variant_t moved{std::move(source)};
+    CHECK(moved.index() == 1);
+
+    source.emplace<1>(just(42));
+    variant_t assigned{just(0)};
+    assigned = source;
+    CHECK(assigned.index() == 1);
+    variant_t target{just(0)};
+    target = std::move(source);
+    CHECK(target.index() == 1);
+
+    source.emplace<1>(just(42));
+    variant_t first{just(7)};
+    first.swap(source);
+    CHECK(first.index() == 1);
+    CHECK(source.index() == 0);
+    CHECK(std::get<0>(sync_wait(first).value()) == 42);
+    CHECK(std::get<0>(sync_wait(source).value()) == 7);
+  }
+
   TEST_CASE("variant_sender - using an overloaded then adaptor", "[types][variant_sender]")
   {
     variant_sender<just_void_t, just_int_t> variant = just();
