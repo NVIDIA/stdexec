@@ -490,6 +490,21 @@ namespace STDEXEC
     template <class _Sig>
     inline static constexpr get_domain_t (*signature)(_Sig) = nullptr;
 
+   private:
+    // The domain of the environment's start scheduler: the completion domain
+    // of the scheduler that its schedule sender completes on. (The scheduler
+    // is asked in an environment that does not name it, or its domain.)
+    template <class _Env>
+    using __start_scheduler_env_t = __hide_scheduler<__env::__held_t<_Env const &>>;
+
+    template <class _Env>
+    using __start_scheduler_domain_t = __detail::__scheduler_domain_t<
+      __call_result_t<get_completion_scheduler_t<set_value_t>,
+                      __call_result_t<get_start_scheduler_t, _Env const &>,
+                      __start_scheduler_env_t<_Env>>,
+      __start_scheduler_env_t<_Env>>;
+
+   public:
     // Query with a .query member function:
     template <class _Env>
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
@@ -497,15 +512,21 @@ namespace STDEXEC
     {
       if constexpr (__queryable_with<_Env const &, get_domain_t>)
       {
-        return __decay_t<__query_result_t<_Env, get_domain_t>>{};
+        using __domain_t = __decay_t<__query_result_t<_Env, get_domain_t>>;
+        // Sanity check: an environment that names both a domain and a start
+        // scheduler says twice where the operation is started. The domain
+        // must be the start scheduler's, or code that has only the domain and
+        // code that has the scheduler would find different customizations.
+        if constexpr (requires { typename __start_scheduler_domain_t<_Env>; })
+        {
+          static_assert(__same_as<__domain_t, __start_scheduler_domain_t<_Env>>,
+                        "the environment's domain is not the domain of its start scheduler");
+        }
+        return __domain_t{};
       }
       else if constexpr (__callable<get_start_scheduler_t, _Env const &>)
       {
-        using __sch_t = __call_result_t<get_start_scheduler_t, _Env const &>;
-        using __env_t = __hide_scheduler<__env::__held_t<_Env const &>>;
-        using __cmpl_sch_t =
-          __call_result_t<get_completion_scheduler_t<set_value_t>, __sch_t, __env_t>;
-        return __detail::__scheduler_domain_t<__cmpl_sch_t, __env_t>{};
+        return __start_scheduler_domain_t<_Env>{};
       }
       else
       {
