@@ -1287,9 +1287,12 @@ namespace
     using start_scheduler_type = converted_scheduler;
   };
 
+  // A sender that says it completes where it starts has the start scheduler of
+  // the environment as its completion scheduler. A task says nothing else
+  // about where it completes, so it has a completion scheduler only then.
   template <class Task, class... Env>
-  concept completes_where_it_starts = ex::__completion_behavior::__is_affine(
-    ex::__get_completion_behavior<ex::set_value_t, Task, Env...>());
+  concept completes_where_it_starts =
+    std::invocable<ex::get_completion_scheduler_t<ex::set_value_t>, ex::env_of_t<Task>, Env...>;
 
   TEST_CASE("task says it completes where it starts only if its scheduler is the start scheduler",
             "[types][task]")
@@ -1345,6 +1348,7 @@ namespace
       CHECK(child_on_own_thread);
     }
 
+#  if !STDEXEC_NO_STDCPP_EXCEPTIONS()
     SECTION("when the awaited task completes with an error")
     {
       auto child = []() -> ex::task<int, own_thread_env>
@@ -1368,6 +1372,7 @@ namespace
       auto [caught_on_own_thread] = ex::sync_wait(parent(child)).value();
       CHECK(caught_on_own_thread);
     }
+#  endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
 
     SECTION("when the awaited task is stopped")
     {
