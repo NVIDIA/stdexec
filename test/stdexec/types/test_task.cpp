@@ -33,6 +33,7 @@
 import std;
 #  else
 #    include <atomic>
+#    include <coroutine>
 #    include <functional>
 #    include <memory>
 #    include <memory_resource>
@@ -1157,6 +1158,130 @@ namespace
     }
 
     own_thread_context = nullptr;
+  }
+
+  // An awaitable (and so a sender only because it is awaitable) that yields a
+  // reference to global_int, and that resumes the coroutine that awaits it on
+  // another thread.
+  struct awaitable_of_lvalue_reference
+  {
+    static constexpr auto await_ready() noexcept -> bool
+    {
+      return false;
+    }
+
+    void await_suspend(std::coroutine_handle<> coro) const
+    {
+      *thread_ = std::thread([coro] { coro.resume(); });
+    }
+
+    static constexpr auto await_resume() noexcept -> int &
+    {
+      return global_int;
+    }
+
+    std::thread *thread_;
+  };
+
+  // An awaitable that yields a reference to global_int without suspending.
+  struct awaitable_of_lvalue_reference_inline
+  {
+    static constexpr auto await_ready() noexcept -> bool
+    {
+      return true;
+    }
+
+    static constexpr void await_suspend(std::coroutine_handle<>) noexcept {}
+
+    static constexpr auto await_resume() noexcept -> int &
+    {
+      return global_int;
+    }
+  };
+
+#  if !STDEXEC_MSVC()
+  // An awaitable that yields an rvalue reference to an object it refers to.
+  struct awaitable_of_rvalue_reference
+  {
+    static constexpr auto await_ready() noexcept -> bool
+    {
+      return true;
+    }
+
+    static constexpr void await_suspend(std::coroutine_handle<>) noexcept {}
+
+    auto await_resume() const noexcept -> std::unique_ptr<int> &&
+    {
+      return std::move(*value_);
+    }
+
+    std::unique_ptr<int> *value_;
+  };
+#  endif  // !STDEXEC_MSVC()
+
+  // A task whose scheduler is not inline awaits affine(awaitable), which saves
+  // what the awaitable yields by value while it returns to the scheduler. The
+  // task has to yield the reference all the same, as a task with an inline
+  // scheduler does.
+  TEST_CASE("task can co_await an awaitable of lvalue reference type", "[types][task]")
+  {
+    global_int = 42;
+    std::thread thread;
+    auto        t = [](std::thread &thread) -> ex::task<int &>
+    {
+      auto const id = std::this_thread::get_id();
+      auto     &&i  = co_await awaitable_of_lvalue_reference{&thread};
+      STATIC_REQUIRE(std::same_as<decltype(i), int &>);
+      CHECK(&i == &global_int);
+      // The coroutine is back on the task's scheduler.
+      CHECK(id == std::this_thread::get_id());
+      co_return i;
+    }(thread);
+    auto [i] = ex::sync_wait(std::move(t)).value();
+    CHECK(i == 42);
+    thread.join();
+  }
+
+  // MSVC (19.43 to 19.50) rejects a co_await expression whose await_resume
+  // returns an rvalue reference to a move-only type: it tries to copy the
+  // object ("attempting to reference a deleted function"), in the coroutine
+  // that awaits, whatever the awaiter is. So this case is not tested there.
+#  if !STDEXEC_MSVC()
+  TEST_CASE("task can co_await an awaitable of rvalue reference type", "[types][task]")
+  {
+    auto t = []() -> ex::task<int>
+    {
+      auto   value = std::make_unique<int>(42);
+      auto &&ptr   = co_await awaitable_of_rvalue_reference{&value};
+      STATIC_REQUIRE(std::same_as<decltype(ptr), std::unique_ptr<int> &&>);
+      // The reference is to the object, not to a copy of it.
+      CHECK(&ptr == &value);
+      co_return *ptr;
+    }();
+    auto [i] = ex::sync_wait(std::move(t)).value();
+    CHECK(i == 42);
+  }
+
+#  endif  // !STDEXEC_MSVC()
+
+  TEST_CASE("task with an inline scheduler can co_await an awaitable of reference type",
+            "[types][task]")
+  {
+    struct inline_env
+    {
+      using start_scheduler_type = ex::inline_scheduler;
+    };
+
+    global_int = 42;
+    auto t     = []() -> ex::task<int &, inline_env>
+    {
+      auto &&i = co_await awaitable_of_lvalue_reference_inline{};
+      STATIC_REQUIRE(std::same_as<decltype(i), int &>);
+      CHECK(&i == &global_int);
+      co_return i;
+    }();
+    auto [i] = ex::sync_wait(std::move(t)).value();
+    CHECK(i == 42);
   }
 
   struct inline_affine_stopped_sender
