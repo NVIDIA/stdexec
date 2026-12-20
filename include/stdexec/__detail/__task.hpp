@@ -540,6 +540,87 @@ namespace STDEXEC
       }
     }
 
+    ////////////////////////////////////////////////////////////////////////////
+    // Starting a task whose scheduler is not the one it was started on
+    //
+    // A task's scheduler is made from the start scheduler of the environment
+    // it is connected in, if it can be. The task is then started on its
+    // scheduler already, because that environment says where it is started.
+    //
+    // Otherwise the scheduler is made from an allocator, or from nothing, and
+    // is unrelated to where the task is started. The coroutine must not be
+    // resumed there: the environment that the task gives to the senders it
+    // awaits says that they are started on the task's scheduler. So the task
+    // first schedules on its scheduler, and resumes the coroutine from there.
+    //
+    // (A scheduler that completes where it is started, like inline_scheduler,
+    // needs no such step.)
+    template <class _Scheduler, class _ParentEnv>
+    concept __starts_on_own_scheduler =
+      !__same_start_scheduler<_Scheduler, _ParentEnv>
+      && !__sched_constructible_from_sched_and_alloc<_Scheduler, _ParentEnv>
+      && !__sched_constructible_from_sched<_Scheduler, _ParentEnv>
+      && !__completes_where_it_starts<set_value_t, env_of_t<schedule_result_t<_Scheduler>>, env<>>;
+
+    // Resumes a coroutine when the schedule operation completes.
+    struct __resume_receiver
+    {
+      using receiver_concept = receiver_tag;
+
+      void set_value() noexcept
+      {
+        STDEXEC::__coroutine_resume_nothrow(__coro_);
+      }
+
+      __std::coroutine_handle<> __coro_;
+    };
+
+    // Starts a task's coroutine: by resuming it, or by scheduling on the task's
+    // scheduler first (see above).
+    template <class _Scheduler, class _ParentEnv>
+    struct __starter
+    {
+      static constexpr bool __schedules = false;
+
+      constexpr explicit __starter(_Scheduler const &, __std::coroutine_handle<>) noexcept {}
+
+      static constexpr void __schedule() noexcept {}
+    };
+
+    template <class _Scheduler, class _ParentEnv>
+      requires __starts_on_own_scheduler<_Scheduler, _ParentEnv>
+    struct __starter<_Scheduler, _ParentEnv>
+    {
+      // The receiver has no way to report that the task could not get to its
+      // scheduler. (Awaiting any sender in the task requires as much of the
+      // scheduler: see affine.)
+      static_assert(__infallible_scheduler<_Scheduler, env<>>,
+                    "A task that is not started on its scheduler schedules on it before it "
+                    "resumes its coroutine, so the scheduler's schedule sender must complete "
+                    "with set_value() only.");
+
+      using __opstate_t =
+        connect_result_t<schedule_result_t<_Scheduler const &>, __resume_receiver>;
+
+      static constexpr bool __schedules = true;
+
+      constexpr explicit __starter(_Scheduler const & __sch, __std::coroutine_handle<> __coro)
+        noexcept(__nothrow_callable<schedule_t, _Scheduler const &>
+                 && __nothrow_connectable<schedule_result_t<_Scheduler const &>, __resume_receiver>)
+        : __opstate_(STDEXEC::connect(STDEXEC::schedule(__sch), __resume_receiver{__coro}))
+      {}
+
+      constexpr void __schedule() noexcept
+      {
+        STDEXEC::start(__opstate_);
+      }
+
+      __opstate_t __opstate_;
+    };
+
+    template <class _TaskEnv, class _Env>
+    using __starter_t = __starter<__start_scheduler_type<_TaskEnv>, __decay_t<_Env>>;
+
     template <class _TaskEnv, class _Env>
     consteval bool __nothrow_opstate_constructible() noexcept
     {
@@ -558,7 +639,10 @@ namespace STDEXEC
       return __nothrow_mk_own_env<_TaskEnv, __env_t>()
           && (__same_as<__box_env_t, __mk_env_t>
               || __nothrow_constructible_from<__box_env_t, __mk_env_t>)
-          && __nothrow_opstate_constructible<_TaskEnv, __env_t>();
+          && __nothrow_opstate_constructible<_TaskEnv, __env_t>()
+          && __nothrow_constructible_from<__starter_t<_TaskEnv, _Env>,
+                                          __start_scheduler_type<_TaskEnv> const &,
+                                          __std::coroutine_handle<>>;
     }
   }  // namespace __task
 
@@ -761,11 +845,13 @@ namespace STDEXEC
       : __own_env_box<env_of_t<_ParentPromise>>
       , __awaiter_base
       , __stop_callback_box_t<env_of_t<_ParentPromise>>
+      , __task::__starter_t<_TaskEnv, env_of_t<_ParentPromise>>
     {
       constexpr explicit __awaiter(task&& __task, _ParentPromise& __parent)
         noexcept(__task::__nothrow_connectable<_TaskEnv, env_of_t<_ParentPromise>>())
         : __awaiter::__own_env_box{__task::__mk_own_env<_TaskEnv>(STDEXEC::get_env(__parent))}
         , __awaiter_base(static_cast<task&&>(__task), STDEXEC::get_env(__parent), this->__own_env_)
+        , __awaiter::__starter(this->__sch_, this->__handle())
         , __continuation_(__std::coroutine_handle<_ParentPromise>::from_promise(__parent))
       {}
 
@@ -785,7 +871,17 @@ namespace STDEXEC
         // exception is rethrown at the suspension point.
         this->__register_callback(STDEXEC::get_env(__continuation.promise()),
                                   __task_promise.__stop_);
-        return this->__handle();
+        if constexpr (__awaiter::__starter::__schedules)
+        {
+          // The task is not being started on its scheduler. Its coroutine is
+          // resumed when the schedule operation completes.
+          this->__schedule();
+          return __std::noop_coroutine();
+        }
+        else
+        {
+          return this->__handle();
+        }
       }
 
       constexpr auto await_resume() -> _Ty
@@ -837,12 +933,14 @@ namespace STDEXEC
       : __own_env_box<env_of_t<_Receiver>>
       , __awaiter_base
       , __stop_callback_box_t<env_of_t<_Receiver>>
+      , __task::__starter_t<_TaskEnv, env_of_t<_Receiver>>
     {
       constexpr explicit __opstate(task&& __task, _Receiver&& __rcvr)
         noexcept(__task::__nothrow_connectable<_TaskEnv, env_of_t<_Receiver>>()
                  && __nothrow_move_constructible<_Receiver>)
         : __opstate::__own_env_box{__task::__mk_own_env<_TaskEnv>(STDEXEC::get_env(__rcvr))}
         , __awaiter_base(static_cast<task&&>(__task), STDEXEC::get_env(__rcvr), this->__own_env_)
+        , __opstate::__starter(this->__sch_, this->__handle())
         , __rcvr_(static_cast<_Receiver&&>(__rcvr))
       {}
 
@@ -851,14 +949,23 @@ namespace STDEXEC
       void start() & noexcept
       {
         // Register a stop callback that forwards stop requests from the
-        // receiver's stop token to the task's stop source, then resume the
+        // receiver's stop token to the task's stop source, then start the
         // task's coroutine.
         auto& __task_promise    = this->__handle().promise();
         __task_promise.__state_ = this;
         STDEXEC_TRY
         {
           this->__register_callback(STDEXEC::get_env(__rcvr_), __task_promise.__stop_);
-          STDEXEC::__coroutine_resume_nothrow(this->__handle());
+          if constexpr (__opstate::__starter::__schedules)
+          {
+            // The task is not being started on its scheduler. Its coroutine is
+            // resumed when the schedule operation completes.
+            this->__schedule();
+          }
+          else
+          {
+            STDEXEC::__coroutine_resume_nothrow(this->__handle());
+          }
         }
         STDEXEC_CATCH_ALL
         {
