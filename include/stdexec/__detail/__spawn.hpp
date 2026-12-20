@@ -158,14 +158,17 @@ namespace STDEXEC
   //! specification.
   //!
   //! @code{.cpp}
-  //! exec::async_scope scope;
+  //! stdexec::simple_counting_scope scope;
+  //! int result = 0;
   //!
-  //! stdexec::spawn(stdexec::just(42) | stdexec::then([](int x) {
-  //!   std::println("background work produced {}", x);
-  //! }), scope.get_token());
+  //! stdexec::spawn(
+  //!   stdexec::just(42)
+  //!   | stdexec::then([&result](int x) noexcept { result = x * 2; }),
+  //!   scope.get_token());
   //!
   //! // Later, before destroying scope:
   //! stdexec::sync_wait(scope.join());
+  //! // result == 84
   //! @endcode
   //!
   //! **Completion requirements.**

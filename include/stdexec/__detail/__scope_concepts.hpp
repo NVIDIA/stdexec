@@ -126,7 +126,7 @@ namespace STDEXEC
   //! @c .join() member that returns a sender).
   //!
   //! A @c scope_token is a small, copyable handle to such a scope. User
-  //! code typically obtains a token from an @c exec::async_scope via
+  //! code typically obtains a token from a @c stdexec::simple_counting_scope via
   //! `scope.get_token()` and passes it into @c spawn or
   //! @c spawn_future.
   //!
