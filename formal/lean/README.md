@@ -10,6 +10,10 @@ models. Core Lean 4 only, no Mathlib.
     cd formal/lean
     lake build
 
+The `CI (formal models)` workflow runs `lake build --wfail` whenever
+something under `formal/` changes, so a warning, including the one for a
+`sorry`, fails the build.
+
 ## Layout
 
 - `StdExec/OperationState.lean` — the operation-state protocol: no completion

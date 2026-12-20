@@ -17,6 +17,21 @@ java -cp tla2tools.jar tlc2.TLC -config WhenAll.cfg WhenAll.tla
 
 The TLA+ extension for VS Code runs the same checks from the editor.
 
+`check.sh` runs every configuration and compares each result with the one
+recorded in `expected.tsv`, including the configurations that are meant to
+fail:
+
+```sh
+./check.sh              # all but the slow configurations
+./check.sh --tier all   # every configuration
+./check.sh StopToken    # the ones named
+```
+
+It looks for the jar in `.tools/tla2tools.jar`, or where `TLA2TOOLS_JAR`
+says. The `CI (formal models)` workflow runs it, and builds the Lean project,
+whenever something under `formal/` changes. A new configuration needs a line
+in `expected.tsv`; the script fails if one is missing.
+
 When a property fails, TLC writes `*_TTrace_*` files next to the module. Pass
 `-noGenerateSpecTE` to turn that off.
 
@@ -393,8 +408,9 @@ resumed (inline, or through the start scheduler as `affine` arranges), and
 the order in which the coroutine frame, the stop source and the operation
 state are destroyed.
 
-Results are from TLC version 2026.12.16, run with `-deadlock`: a child that
-waits forever for a stop request that never comes is a legitimate end state.
+Results are from TLC version 2026.12.16. The configurations turn deadlock
+checking off: a child that waits forever for a stop request that never comes
+is a legitimate end state.
 
 ### How the draft's wording is read
 
@@ -483,7 +499,8 @@ destroys everything. In `spawn` mode the user calls `spawn`. Copying a
 sender and connecting one may throw. Meanwhile the scope may be closed, and
 its owner joins it and then destroys the resources the scope protects.
 
-Results are from TLC version 2026.12.16, run with `-deadlock`.
+Results are from TLC version 2026.12.16. The configurations turn deadlock
+checking off.
 
 ### Properties
 
