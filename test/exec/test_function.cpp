@@ -707,6 +707,71 @@ namespace
     }
   };
 
+  //! A scheduler in Domain that completes where it is started. An environment
+  //! that names a domain and a start scheduler has to name the scheduler's
+  //! domain, so the test below writes one of these next to the domain.
+  template <class Domain>
+  struct inline_scheduler_in
+  {
+    using scheduler_concept = ex::scheduler_tag;
+
+    struct attrs
+    {
+      [[nodiscard]]
+      constexpr auto
+      query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept -> inline_scheduler_in
+      {
+        return {};
+      }
+    };
+
+    template <class Receiver>
+    struct opstate
+    {
+      using operation_state_concept = ex::operation_state_tag;
+
+      void start() & noexcept
+      {
+        ex::set_value(std::move(rcvr_));
+      }
+
+      Receiver rcvr_;
+    };
+
+    struct sender
+    {
+      using sender_concept        = ex::sender_tag;
+      using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
+
+      template <class Receiver>
+      [[nodiscard]]
+      constexpr auto connect(Receiver rcvr) const -> opstate<Receiver>
+      {
+        return {std::move(rcvr)};
+      }
+
+      [[nodiscard]]
+      constexpr auto get_env() const noexcept -> attrs
+      {
+        return {};
+      }
+    };
+
+    [[nodiscard]]
+    constexpr auto schedule() const noexcept -> sender
+    {
+      return {};
+    }
+
+    [[nodiscard]]
+    constexpr auto query(ex::get_completion_domain_t<ex::set_value_t>) const noexcept -> Domain
+    {
+      return {};
+    }
+
+    auto operator==(inline_scheduler_in const &) const noexcept -> bool = default;
+  };
+
   //! A noexcept function type whose implementation's environment answers
   //! get_domain with a Domain
   template <class Domain>
@@ -913,8 +978,11 @@ namespace
 
       nothrow_function_in<nothrow_transform> sndr(returns_nothrow_connect_sender);
 
-      auto [ret] = ex::sync_wait(std::move(sndr)
-                                 | ex::write_env(ex::prop(ex::get_domain, nothrow_transform())))
+      auto [ret] = ex::sync_wait(
+                     std::move(sndr)
+                     | ex::write_env(ex::env{ex::prop(ex::get_start_scheduler,
+                                                      inline_scheduler_in<nothrow_transform>()),
+                                             ex::prop(ex::get_domain, nothrow_transform())}))
                      .value();
 
       // the other_nothrow_connect_sender ran, so the domain did rewrite the

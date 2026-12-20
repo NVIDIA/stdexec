@@ -81,6 +81,7 @@ set(stdexec_test_sources
     stdexec/queries/test_forwarding_queries.cpp
     stdexec/queries/test_get_completion_behavior.cpp
     stdexec/queries/test_get_completion_scheduler.cpp
+    stdexec/queries/test_get_domain.cpp
     stdexec/queries/test_get_forward_progress_guarantee.cpp
     stdexec/queries/test_get_start_scheduler.cpp
     stdexec/schedulers/test_task_scheduler.cpp
@@ -298,6 +299,10 @@ if(NOT STDEXEC_BUILD_MODULES)
   stdexec_add_build_failure_test(
     NAME test_into_variant_fail1 SOURCE
     stdexec/algos/adaptors/test_into_variant_fail1.cpp LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_get_domain_fail1 SOURCE stdexec/queries/test_get_domain_fail1.cpp
+    LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
     NAME test_upon_stopped_fail1 SOURCE
