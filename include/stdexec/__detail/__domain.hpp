@@ -168,8 +168,53 @@ namespace STDEXEC
                    __q<__indeterminate_domain_t>>,
               _DomainSet...>;
 
+    // The domains that _Domain stands for: those of an indeterminate_domain
+    // that names some, and otherwise _Domain itself. (indeterminate_domain<>
+    // names none. It says that nothing is known, and stays as it is.)
+    template <class _Domain>
+    struct __domain_leaves
+    {
+      using __t = __mlist<_Domain>;
+    };
+
+    template <class _Domain, class... _Domains>
+    struct __domain_leaves<indeterminate_domain<_Domain, _Domains...>>
+    {
+      using __t = __mcall<__mconcat<>,
+                          typename __domain_leaves<_Domain>::__t,
+                          typename __domain_leaves<_Domains>::__t...>;
+    };
+
+    // The domain that stands for a set of domains: the one domain, or an
+    // indeterminate_domain of all of them.
+    //
+    // The result does not depend on the order of _Domains, or on how they are
+    // grouped: indeterminate_domains among them are replaced by the domains
+    // they name, duplicates are removed, and the rest is sorted. So senders
+    // that complete on the same set of domains report the same type, however
+    // their completion domains were combined, and no indeterminate_domain
+    // made here has another among its arguments.
+    STDEXEC_MODULE_EXPORT_AUTHORING
     template <class... _Domains>
-    using __make_domain_t = __mcall<__munique<__q<__domain_from_set_t>>, _Domains...>;
+    using __make_domain_t =
+      __mapply<__munique<__msort<__q<__domain_from_set_t>>>,
+               __mcall<__mconcat<>, typename __domain_leaves<_Domains>::__t...>>;
+
+    // Whether two domains are the same for the purpose of comparing what a
+    // sender or scheduler claims with what is known. indeterminate_domains
+    // that name the same set of domains are, whatever the order of their
+    // arguments: they all dispatch to default_domain.
+    template <class _Domain1, class _Domain2>
+    inline constexpr bool __same_domain_v = __same_as<_Domain1, _Domain2>;
+
+    template <class... _Domains1, class... _Domains2>
+    inline constexpr bool
+      __same_domain_v<indeterminate_domain<_Domains1...>, indeterminate_domain<_Domains2...>> =
+        __same_as<__make_domain_t<_Domains1...>, __make_domain_t<_Domains2...>>;
+
+    STDEXEC_MODULE_EXPORT_AUTHORING
+    template <class _Domain1, class _Domain2>
+    concept __same_domain_as = __same_domain_v<_Domain1, _Domain2>;
 
     // Common domain for a set of domains
     template <class... _Domains>
@@ -313,10 +358,10 @@ namespace STDEXEC
     template <class _Sch, class... _Env, class _Domain>
     static consteval auto __check_domain_(_Domain) noexcept
     {
-      static_assert(__same_as<_Domain, __detail::__scheduler_domain_t<_Sch, _Env const &...>>,
-                    "the sender claims to complete on a domain that is not the domain of its "
-                    "completion "
-                    "scheduler");
+      static_assert(
+        __detail::__same_domain_as<_Domain, __detail::__scheduler_domain_t<_Sch, _Env const &...>>,
+        "the sender claims to complete on a domain that is not the domain of its completion "
+        "scheduler");
     }
 
     template <class _Attrs, class... _Env, class _Domain>

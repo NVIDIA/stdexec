@@ -317,7 +317,8 @@ namespace experimental::execution
 
     template <class _ActualDomain, class _ExpectedDomain>
     concept __completion_domain_matches_impl =
-      __same_as<_ExpectedDomain, __common_domain_t<_ActualDomain, _ExpectedDomain>>;
+      __detail::__same_domain_as<_ExpectedDomain,
+                                 __common_domain_t<_ActualDomain, _ExpectedDomain>>;
 
     //! A function makes no claim about where it completes with a tag for which
     //! it declares no completion domain, so only declared domains are checked.
