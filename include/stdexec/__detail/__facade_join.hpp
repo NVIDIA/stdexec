@@ -103,7 +103,7 @@ namespace STDEXEC
       if constexpr (__mcallable_q<std::common_type_t, _Domains...>)
         return __mtype<std::common_type_t<_Domains...>>();
       else
-        return __mtype<indeterminate_domain<_Domains...>>();
+        return __mtype<__detail::__make_domain_t<_Domains...>>();
     }
 
     template <class _D0, class _D1, class... _Ds>

@@ -488,9 +488,11 @@ namespace STDEXEC
       {
         using __domain_t =
           __call_result_t<get_completion_domain_t<_Tag>, _Attrs const &, _Env const &...>;
-        static_assert(__same_as<__domain_t, __detail::__scheduler_domain_t<_Sch, _Env const &...>>,
-                      "the sender claims to complete on a domain that is not the domain of its "
-                      "completion scheduler");
+        static_assert(
+          __detail::__same_domain_as<__domain_t,
+                                     __detail::__scheduler_domain_t<_Sch, _Env const &...>>,
+          "the sender claims to complete on a domain that is not the domain of its completion "
+          "scheduler");
       }
       return __sch;
     }
