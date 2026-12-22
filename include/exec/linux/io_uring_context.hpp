@@ -573,10 +573,10 @@ namespace experimental::execution
             // the door for new submissions.
             __n_submissions_in_flight_.store(0, STDEXEC::__std::memory_order_release);
           }
-          else
+          else if (__n_total_submitted_ == 0)
           {
-            // This can only happen for the very first pass of
-            // run_until_stopped()
+            // If the last run ended without a stop request, then the wakeup
+            // operation is still submitted and must not be started again.
             __wakeup_operation_.start();
           }
         }
