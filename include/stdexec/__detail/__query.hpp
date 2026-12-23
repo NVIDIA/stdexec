@@ -40,6 +40,7 @@ import stdexec;
 namespace STDEXEC
 {
   // [exec.queries.queryable]
+  STDEXEC_MODULE_EXPORT_AUTHORING
   template <class T>
   concept __queryable = __std::destructible<T>;
 
@@ -98,7 +99,7 @@ namespace STDEXEC
 
     // Query with a .query member function:
     template <class _Qy = _Query, class _Env, class... _Args>
-      requires __queryable_with<_Env const &, _Qy, _Args...>
+      requires __queryable_with<_Env, _Qy, _Args...>
     STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
     constexpr auto operator()(_Env const &__env, _Args &&...__args) const
       noexcept(__nothrow_queryable_with<_Env, _Qy, _Args...>)
