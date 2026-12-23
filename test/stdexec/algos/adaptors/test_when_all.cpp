@@ -22,6 +22,7 @@
 #include <exec/env.hpp>
 #include <exec/sender_for.hpp>
 #include <exec/split.hpp>
+#include <test_common/forwarding_queries.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -652,5 +653,29 @@ namespace
       exec::any_receiver<ex::completion_signatures<ex::set_value_t(int), ex::set_value_t(double)>>>;
     ex::sync_wait(ex::when_all_with_variant(any_sender{ex::just(1)}));
     SUCCEED();
+  }
+
+  TEST_CASE("when_all gives its children the receiver's environment forwarded",
+            "[adaptors][when_all]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // Without a stop source, the children see the queries that are forwarded to children...
+    auto fwd = ex::when_all(ex::read_env(fwd_query), ex::just());
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::when_all(ex::read_env(local_query), ex::just());
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
+
+    // So they do with one (when_all needs one if a child can be stopped)...
+    auto fwd_stoppable = ex::when_all(ex::read_env(fwd_query), ex::just_stopped());
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd_stoppable), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local_stoppable = ex::when_all(ex::read_env(local_query), ex::just_stopped());
+    STATIC_REQUIRE(!ex::sender_in<decltype(local_stoppable), fwd_and_local_env_t>);
   }
 }  // namespace

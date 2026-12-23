@@ -25,17 +25,8 @@ import stdexec;
 
 #  include "__execution_fwd.hpp"
 
-#  include "../functional.hpp"
-#  include "__completion_signatures.hpp"
 #  include "__concepts.hpp"
-#  include "__diagnostics.hpp"
-#  include "__partition_completion_signatures.hpp"
-#  include "__receivers.hpp"
 #  include "__sender_facade.hpp"
-
-#  if !STDEXEC_USE_MODULES()
-#    include <exception>
-#  endif
 
 #  include "__prologue.hpp"
 
@@ -50,7 +41,7 @@ namespace STDEXEC
     // completions invoke the function, and its result is sent as a value. Other completions
     // are passed through. _AlgoTag names the algorithm in diagnostics.
     template <class _AlgoTag, class _SetTag>
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       // Customizations of the algorithm are found in the domain where the
       // child completes with _SetTag, which is where the function is called.

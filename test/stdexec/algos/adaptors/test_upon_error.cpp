@@ -18,6 +18,7 @@
 #include <stdexec/execution.hpp>
 
 #include <exec/sender_for.hpp>
+#include <test_common/forwarding_queries.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -228,5 +229,21 @@ namespace
     using domain_t = decltype(ex::get_completion_domain<>(ex::get_env(snd), ex::env<>{}));
     STATIC_REQUIRE(std::same_as<domain_t, upon_error_test_domain>);
     wait_for_value(std::move(snd), 42);
+  }
+
+  TEST_CASE("upon_error gives its child the receiver's environment forwarded",
+            "[adaptors][upon_error]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The child sees the queries that are forwarded to children...
+    auto fwd = ex::upon_error(ex::read_env(fwd_query), [](auto&&) {});
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::upon_error(ex::read_env(local_query), [](auto&&) {});
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
   }
 }  // namespace

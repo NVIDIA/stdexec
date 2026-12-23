@@ -31,7 +31,6 @@ import stdexec;
 #  include "__domain.hpp"
 #  include "__just.hpp"
 #  include "__let.hpp"
-#  include "__queries.hpp"
 #  include "__sender_adaptor_closure.hpp"
 #  include "__sender_facade.hpp"
 #  include "__senders.hpp"
@@ -206,7 +205,7 @@ namespace STDEXEC
     // completion becomes an error completion with err, which happens where the child stops.
     // The facade derives the sender's attributes from this. Its completion signatures are
     // those of the lowered sender.
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       template <class _State, class _Tag, class... _Args>
       STDEXEC_ATTRIBUTE(host, device)

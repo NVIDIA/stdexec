@@ -22,6 +22,7 @@
 #include <exec/start_detached.hpp>
 #include <exec/static_thread_pool.hpp>
 #include <test_common/constexpr.hpp>
+#include <test_common/forwarding_queries.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/type_helpers.hpp>
@@ -859,5 +860,38 @@ namespace
                        ex::let_value(ex::just(), []() noexcept { return start_scheduler_probe{}; }))
                        .value();
     CHECK(visible);
+  }
+
+  TEST_CASE("let_value gives its child the receiver's environment forwarded",
+            "[adaptors][let_value]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The child sees the queries that are forwarded to children...
+    auto fwd = ex::let_value(ex::read_env(fwd_query), [](int) { return ex::just(); });
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::let_value(ex::read_env(local_query), [](int) { return ex::just(); });
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
+  }
+
+  TEST_CASE("let_value gives the sender that the function returns the receiver's environment "
+            "forwarded",
+            "[adaptors][let_value]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The sender that the function returns sees the queries that are forwarded to children...
+    auto fwd = ex::let_value(ex::just(), [] { return ex::read_env(fwd_query); });
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::let_value(ex::just(), [] { return ex::read_env(local_query); });
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
   }
 }  // namespace

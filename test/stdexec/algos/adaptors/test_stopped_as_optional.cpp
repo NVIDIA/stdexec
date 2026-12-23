@@ -17,6 +17,7 @@
 
 #include <stdexec/execution.hpp>
 
+#include <test_common/forwarding_queries.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -181,5 +182,21 @@ namespace
       auto     snd = ex::just(42) | ex::stopped_as_optional();
       CHECK(ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(snd), env) == sch1);
     }
+  }
+
+  TEST_CASE("stopped_as_optional gives its child the receiver's environment forwarded",
+            "[adaptors][stopped_as_optional]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The child sees the queries that are forwarded to children...
+    auto fwd = ex::stopped_as_optional(ex::read_env(fwd_query));
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::stopped_as_optional(ex::read_env(local_query));
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
   }
 }  // namespace

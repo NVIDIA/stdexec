@@ -18,6 +18,7 @@
 #include <stdexec/execution.hpp>
 
 #include <exec/sender_for.hpp>
+#include <test_common/forwarding_queries.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -210,5 +211,21 @@ namespace
       auto     snd = ex::just_stopped() | ex::stopped_as_error(-1);
       CHECK(ex::get_completion_scheduler<ex::set_error_t>(ex::get_env(snd), env) == sch1);
     }
+  }
+
+  TEST_CASE("stopped_as_error gives its child the receiver's environment forwarded",
+            "[adaptors][stopped_as_error]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The child sees the queries that are forwarded to children...
+    auto fwd = ex::stopped_as_error(ex::read_env(fwd_query), 42);
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::stopped_as_error(ex::read_env(local_query), 42);
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
   }
 }  // namespace
