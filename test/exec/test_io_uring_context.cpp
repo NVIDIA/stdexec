@@ -141,6 +141,45 @@ namespace
     CHECK(!context.stop_requested());
   }
 
+  TEST_CASE("io_uring_context Call io_uring::run_until_empty more than once",
+            "[types][io_uring][schedulers]")
+  {
+    io_uring_context   context;
+    io_uring_scheduler scheduler = context.get_scheduler();
+    int                n_calls   = 0;
+    for (int i = 1; i <= 3; ++i)
+    {
+      exec::start_detached(schedule(scheduler) | then([&] { ++n_calls; }));
+      context.run_until_empty();
+      CHECK(n_calls == i);
+      CHECK(!context.is_running());
+      CHECK(!context.stop_requested());
+    }
+  }
+
+  TEST_CASE("io_uring_context Call io_uring::run_until_stopped again after finish",
+            "[types][io_uring][schedulers]")
+  {
+    io_uring_context   context;
+    io_uring_scheduler scheduler = context.get_scheduler();
+    for (int i = 0; i < 3; ++i)
+    {
+      jthread io_thread{[&] { context.run_until_stopped(); }};
+      bool    is_called = false;
+      sync_wait(schedule(scheduler)
+                | then(
+                  [&]
+                  {
+                    CHECK(io_thread.get_id() == std::this_thread::get_id());
+                    is_called = true;
+                  }));
+      CHECK(is_called);
+      context.finish();
+    }
+    CHECK(!context.is_running());
+    CHECK(!context.stop_requested());
+  }
+
   TEST_CASE("io_uring_context Call now(io_uring) is running clock", "[types][io_uring][schedulers]")
   {
     io_uring_context   context;
