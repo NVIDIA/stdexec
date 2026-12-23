@@ -66,6 +66,15 @@
   "     auto sndr2 = " STDEXEC_PP_STRINGIZE(STDEXEC) "::then(sndr, fn);\n"
 
 ////////////////////////////////////////////////////////////////////////////////
+#define STDEXEC_ERROR_SENDER_ADAPTOR_IS_NOT_A_SENDER                                            \
+  "\n"                                                                                             \
+  "\n"                                                                                             \
+  "The given type is a sender adaptor object. Call the adaptor with a sender and\n"                \
+  "any other arguments it requires to produce a sender. For example:\n"                          \
+  "\n"                                                                                             \
+  "     auto sndr2 = " STDEXEC_PP_STRINGIZE(STDEXEC) "::then(sndr, fn);\n"
+
+////////////////////////////////////////////////////////////////////////////////
 #define STDEXEC_ERROR_CANNOT_COMPUTE_COMPLETION_SIGNATURES                                       \
   "\n"                                                                                             \
   "\n"                                                                                             \

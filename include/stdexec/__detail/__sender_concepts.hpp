@@ -309,6 +309,25 @@ namespace STDEXEC
     template <class _Sender>
     concept __is_sender_adaptor_closure =
       __std::derived_from<__decay_t<_Sender>, sender_adaptor_closure<__decay_t<_Sender>>>;
+
+    // The built-in adaptors that are not themselves sender adaptor closures.
+    template <class _Ty>
+    concept __is_builtin_sender_adaptor = __one_of<_Ty,
+                                                   then_t,
+                                                   upon_error_t,
+                                                   upon_stopped_t,
+                                                   let_value_t,
+                                                   let_error_t,
+                                                   let_stopped_t,
+                                                   starts_on_t,
+                                                   continues_on_t,
+                                                   on_t,
+                                                   schedule_from_t,
+                                                   bulk_t,
+                                                   bulk_chunked_t,
+                                                   bulk_unchunked_t,
+                                                   stopped_as_error_t,
+                                                   __write_env_t>;
   }  // namespace __detail
 
   // Used to report a meaningful error message when the sender_in<Sndr, Env>
@@ -323,6 +342,9 @@ namespace STDEXEC
       if constexpr (__detail::__is_sender_adaptor_closure<__decayed_sender>)
         static_assert(enable_sender<__decayed_sender>,
                       STDEXEC_ERROR_SENDER_ADAPTOR_CLOSURE_IS_NOT_A_SENDER);
+      else if constexpr (__detail::__is_builtin_sender_adaptor<__decayed_sender>)
+        static_assert(enable_sender<__decayed_sender>,
+                      STDEXEC_ERROR_SENDER_ADAPTOR_IS_NOT_A_SENDER);
       else
         static_assert(enable_sender<__decayed_sender>, STDEXEC_ERROR_ENABLE_SENDER_IS_FALSE);
     }

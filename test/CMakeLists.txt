@@ -324,6 +324,10 @@ if(NOT STDEXEC_BUILD_MODULES)
     NAME test_sync_wait_fail1 SOURCE
     stdexec/algos/consumers/test_sync_wait_fail1.cpp LIBRARIES stdexec)
 
+  stdexec_add_build_failure_test(
+    NAME test_sync_wait_fail2 SOURCE
+    stdexec/algos/consumers/test_sync_wait_fail2.cpp LIBRARIES stdexec)
+
   # With STDEXEC_ENABLE_EXTRA_TYPE_CHECKING, connect reports a sender that
   # completes with a result it did not declare as a deprecation warning. When
   # stdexec is not the main project, its include directory is a SYSTEM one, and
