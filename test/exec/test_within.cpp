@@ -292,11 +292,7 @@ namespace
     auto             enter = start_env_probe{&scope_report}
                | ::STDEXEC::then([&]() noexcept { return start_env_probe{&exit_report}; });
     ::STDEXEC::sync_wait(
-      ::STDEXEC::write_env(::exec::within(
-                             start_env_probe{
-                               &work_report
-    },
-                             std::move(enter)),
+      ::STDEXEC::write_env(::exec::within(start_env_probe{&work_report}, std::move(enter)),
                            start_env_with_private_query(1)));
     CHECK(scope_report.started);
     CHECK_FALSE(scope_report.has_private_query);

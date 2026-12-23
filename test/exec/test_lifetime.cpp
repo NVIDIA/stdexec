@@ -128,8 +128,7 @@ namespace
         return start_env_probe{&report};
       },
       object_on{2});
-    ::STDEXEC::sync_wait(::STDEXEC::write_env(std::move(sender),
-                                              start_env_with_private_query(1)));
+    ::STDEXEC::sync_wait(::STDEXEC::write_env(std::move(sender), start_env_with_private_query(1)));
     CHECK(value == 5);
     CHECK(report.started);
     CHECK(report.start_scheduler_id == 2);
