@@ -432,17 +432,6 @@ namespace STDEXEC
       __stopped
     };
 
-    template <class _Env>
-    constexpr auto __mk_env(_Env&& __env, inplace_stop_source const & __stop_source) noexcept
-    {
-      return __env::__join(prop{get_stop_token, __stop_source.get_token()},
-                           static_cast<_Env&&>(__env));
-    }
-
-    template <class _Env>
-    using __stoppable_env_t = decltype(__when_all::__mk_env(__declval<_Env>(),
-                                                            __declval<inplace_stop_source&>()));
-
     struct _THE_GIVEN_SENDER_CAN_COMPLETE_SUCCESSFULLY_IN_MORE_THAN_ONE_WAY_;
     struct _USE_WHEN_ALL_WITH_VARIANT_INSTEAD_;
 
@@ -450,13 +439,6 @@ namespace STDEXEC
     concept __can_fail = _CmplSigs::__count(set_error) != 0    //
                       || _CmplSigs::__count(set_stopped) != 0  //
                       || !__nothrow_decay_copyable_results_t<_CmplSigs>();
-
-    template <class _Env, class... _CvSenders>
-    using __uses_stop_source_t =
-      __mbool<(__can_fail<__completion_signatures_of_t<_CvSenders, _Env>> || ...)>;
-
-    template <class _Env, class... _CvSenders>
-    using __env_t = __if<__uses_stop_source_t<_Env, _CvSenders...>, __stoppable_env_t<_Env>, _Env>;
 
     struct __algo;
 
@@ -478,14 +460,16 @@ namespace STDEXEC
     }
 
     // Does when_all need a stop source, whose token its children see? Only if a child can
-    // fail. This is decided in the environment of the receiver, before the children's
-    // environment is known.
+    // fail. This is decided in the forwarded environment of the receiver, before the
+    // children's environment is known. (Without a stop source, that is the children's
+    // environment in the walk, so they are not analyzed in two.)
     template <class _Sexpr, class _Indices, class... _Env>
     inline constexpr bool __uses_stop_source_v = false;
 
     template <class _Sexpr, std::size_t... _Is, class... _Env>
     inline constexpr bool __uses_stop_source_v<_Sexpr, __indices<_Is...>, _Env...> =
-      (__when_all::__can_fail_in<__facade::__nth_child_of_t<_Sexpr, _Is>, _Env...>() || ...);
+      (__when_all::__can_fail_in<__facade::__nth_child_of_t<_Sexpr, _Is>, __fwd_env_t<_Env>...>()
+       || ...);
 
     // (when_all_with_variant(sndrs...) is when_all(into_variant(sndrs)...), whose children
     // can always fail, because into_variant declares an exception_ptr error. Unless there is
@@ -685,7 +669,8 @@ namespace STDEXEC
     // child as a variant of tuples, as into_variant does, and completes with the variants.
     struct __algo : __facade::__defaults
     {
-      // The children see when_all's stop token, if it has a stop source.
+      // The children see the receiver's environment forwarded, and when_all's stop token,
+      // if it has a stop source.
       template <std::size_t _Idx, class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(__facade::__child<_Idx>,
@@ -694,9 +679,9 @@ namespace STDEXEC
       {
         if constexpr (__uses_stop_source<_Sender, _Env>)
           return __env::__join(prop{get_stop_token, inplace_stop_token{}},
-                               static_cast<_Env&&>(__env));
+                               __fwd_env(static_cast<_Env&&>(__env)));
         else
-          return static_cast<_Env>(static_cast<_Env&&>(__env));
+          return __fwd_env(static_cast<_Env&&>(__env));
       }
 
       template <std::size_t _Idx, class _State>
@@ -706,9 +691,9 @@ namespace STDEXEC
       {
         if constexpr (_State::__uses_stop_source)
           return __env::__join(prop{get_stop_token, __state.__stop_source_.get_token()},
-                               STDEXEC::get_env(__state.__rcvr_));
+                               __fwd_env(STDEXEC::get_env(__state.__rcvr_)));
         else
-          return STDEXEC::get_env(__state.__rcvr_);
+          return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
       }
 
       // A child that completes successfully in more than one way is an error: use

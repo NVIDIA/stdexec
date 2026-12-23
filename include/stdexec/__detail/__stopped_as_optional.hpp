@@ -69,7 +69,7 @@ namespace STDEXEC
 
     // stopped_as_optional(sndr): the child's value becomes an engaged optional, and its
     // stopped completion an empty one. Errors are forwarded.
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       template <class _Sender, class _Receiver>
       using __state_t =

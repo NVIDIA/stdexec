@@ -113,7 +113,7 @@ namespace STDEXEC
 
     // into_variant(sndr): the child's values become a variant of tuples of them. Other
     // completions are forwarded.
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       template <class _Sender, class _Receiver>
       using __state_type =
@@ -148,12 +148,15 @@ namespace STDEXEC
 
       // The standard says that the sender sends a variant, and an exception_ptr error, even
       // if the child never completes with a value, or if saving its values cannot throw. So
-      // the completion signatures are given here, not derived.
+      // the completion signatures are given here, not derived. (The child is asked in the
+      // environment that it sees, which is the receiver's forwarded.)
       template <class _Sender, class... _Env>
       static consteval auto __get_completion_signatures()
       {
         static_assert(__sender_for<_Sender, into_variant_t>);
-        auto __completions = STDEXEC::get_completion_signatures<__child_of<_Sender>, _Env...>();
+        auto __completions = STDEXEC::get_completion_signatures<
+          __child_of<_Sender>,
+          __facade::__env_t<__algo, __facade::__child<0>, _Sender, _Env>...>();
         STDEXEC_IF_OK(__completions)
         {
           using __variant_t = __variant_for_t<__child_of<_Sender>, decltype(__completions)>;

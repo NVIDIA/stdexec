@@ -21,6 +21,7 @@
 #include <exec/start_detached.hpp>
 #include <exec/static_thread_pool.hpp>
 #include <test_common/constexpr.hpp>
+#include <test_common/forwarding_queries.hpp>
 #include <test_common/non_completion_query.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
@@ -564,6 +565,22 @@ namespace
     CHECK_THROWS_AS(ex::sync_wait(ex::let_value(ex::just(), fn)), std::logic_error);
   }
 #endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+
+  TEST_CASE("starts_on gives its child the receiver's environment forwarded",
+            "[adaptors][starts_on]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The child sees the queries that are forwarded to children...
+    auto fwd = ex::starts_on(ex::inline_scheduler{}, ex::read_env(fwd_query));
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::starts_on(ex::inline_scheduler{}, ex::read_env(local_query));
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
+  }
 }  // namespace
 
 STDEXEC_PRAGMA_POP()

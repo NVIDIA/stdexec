@@ -46,6 +46,16 @@ namespace STDEXEC
 
     struct __algo;
 
+    // The part of the child's environment that makes the scheduler its start scheduler.
+    // Where the schedule operation completes is asked in the environment that the operation
+    // sees: the receiver's, forwarded.
+    template <class _Scheduler, class _Env>
+    STDEXEC_ATTRIBUTE(always_inline, host, device)
+    constexpr auto __mk_child_sch_env(_Scheduler const & __sch, _Env const & __env) noexcept
+    {
+      return STDEXEC::__mk_sch_env(__sch, __fwd_env(__env));
+    }
+
     // The state of a starts_on: its schedule operation. (The facade connects the
     // child, or subscribes it if the starts_on is subscribed. _Subscribing says
     // which, for __facade::__children_of.)
@@ -54,8 +64,8 @@ namespace STDEXEC
     {
       using __env_t        = env_of_t<_Receiver>;
       using __scheduler_t  = __decay_t<__data_of<_Sender>>;
-      using __env2_t       = decltype(STDEXEC::__mk_sch_env(__declval<__scheduler_t>(),
-                                                      __declval<__cref_t<__env_t>>()));
+      using __env2_t       = decltype(__starts_on::__mk_child_sch_env(__declval<__scheduler_t>(),
+                                                                __declval<__cref_t<__env_t>>()));
       using __sched_sndr_t = schedule_result_t<__scheduler_t const &>;
       using __sched_rcvr_t =
         __facade::__receiver_t<__algo, __sched_op, __state, _Sender, _Receiver>;
@@ -65,7 +75,8 @@ namespace STDEXEC
         noexcept(__nothrow_callable<schedule_t, __scheduler_t const &>
                  && __nothrow_connectable<__sched_sndr_t, __sched_rcvr_t>)
         : __rcvr_(static_cast<_Receiver&&>(__rcvr))
-        , __env2_(STDEXEC::__mk_sch_env(__facade::__get_data(__sndr), STDEXEC::get_env(__rcvr_)))
+        , __env2_(__starts_on::__mk_child_sch_env(__facade::__get_data(__sndr),
+                                                  STDEXEC::get_env(__rcvr_)))
         , __sched_op_(__facade::__make_state_op<_Receiver>(
             STDEXEC::connect,
             STDEXEC::schedule(static_cast<__scheduler_t const &>(__facade::__get_data(__sndr))),
@@ -105,19 +116,31 @@ namespace STDEXEC
       template <class _Tag>
       using __empty_channel_source = __if_c<__same_as<_Tag, set_value_t>, __sched_value_t, void>;
 
-      // The child sees the scheduler as its start scheduler. (The schedule operation sees
-      // the environment of the receiver: the default.)
-      using __facade::__defaults::__env_for;
-      using __facade::__defaults::__get_env;
+      // The schedule operation sees the receiver's environment forwarded.
+      template <class _Sender, class _Env>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __env_for(__sched_op, _Sender const &, _Env&& __env) noexcept
+        -> __fwd_env_t<_Env>
+      {
+        return __fwd_env(static_cast<_Env&&>(__env));
+      }
 
+      template <class _State>
+      STDEXEC_ATTRIBUTE(always_inline, host, device)
+      static constexpr auto __get_env(__sched_op, _State const & __state) noexcept -> decltype(auto)
+      {
+        return __fwd_env(STDEXEC::get_env(__state.__rcvr_));
+      }
+
+      // So does the child, which also sees the scheduler as its start scheduler.
       template <class _Sender, class _Env>
       STDEXEC_ATTRIBUTE(host, device)
       static constexpr auto __env_for(__facade::__child<0>,
                                       _Sender const & __sndr,
                                       _Env&&          __env) noexcept
       {
-        return __env::__join(STDEXEC::__mk_sch_env(__facade::__get_data(__sndr), __env),
-                             static_cast<_Env&&>(__env));
+        return __env::__join(__starts_on::__mk_child_sch_env(__facade::__get_data(__sndr), __env),
+                             __fwd_env(static_cast<_Env&&>(__env)));
       }
 
       template <class _State>
@@ -125,7 +148,8 @@ namespace STDEXEC
       static constexpr auto __get_env(__facade::__child<0>, _State const & __state) noexcept
       {
         using __env2_t = __decay_t<decltype(__state.__env2_)>;
-        return __env::__join(__env2_t(__state.__env2_), STDEXEC::get_env(__state.__rcvr_));
+        return __env::__join(__env2_t(__state.__env2_),
+                             __fwd_env(STDEXEC::get_env(__state.__rcvr_)));
       }
 
       template <class _Sender, class... _Env>

@@ -17,6 +17,7 @@
 
 #include "exec/finally.hpp"
 #include "test_common/constexpr.hpp"
+#include "test_common/forwarding_queries.hpp"
 #include "test_common/receivers.hpp"
 #include "test_common/schedulers.hpp"
 #include "test_common/senders.hpp"
@@ -33,22 +34,6 @@ namespace
   // operation, and are stored in an __optional
   static_assert(constexpr_connect_and_start(exec::finally(just(5), just())) == 5);
 #endif
-
-  // A query that is forwarded to children, and one that is not
-  struct fwd_query_t
-    : __query<fwd_query_t>
-    , forwarding_query_t
-  {
-    using __query<fwd_query_t>::operator();
-  };
-
-  struct local_query_t : __query<local_query_t>
-  {
-    using __query<local_query_t>::operator();
-  };
-
-  inline constexpr fwd_query_t   fwd_query{};
-  inline constexpr local_query_t local_query{};
 
   TEST_CASE("finally is a sender", "[adaptors][finally]")
   {
@@ -236,7 +221,9 @@ namespace
   TEST_CASE("finally gives the initial sender the receiver's environment forwarded",
             "[adaptors][finally]")
   {
-    using env_t = ex::env<ex::prop<fwd_query_t, int>, ex::prop<local_query_t, int>>;
+    using test_common::fwd_query;
+    using test_common::local_query;
+    using env_t = test_common::fwd_and_local_env_t;
 
     // The initial sender sees the queries that are forwarded to children...
     auto fwd = exec::finally(read_env(fwd_query), just());

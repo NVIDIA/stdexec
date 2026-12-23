@@ -260,7 +260,7 @@ namespace STDEXEC
     // that fn returns is connected and started, and its completions are the operation's.
     // Other completions of the child are passed through.
     template <class _LetTag, class _SetTag>
-    struct __algo : __facade::__defaults
+    struct __algo : __facade::__forwarding_defaults
     {
       // Without an environment, it is not known whether connecting the senders that the
       // function returns can throw.
@@ -276,7 +276,8 @@ namespace STDEXEC
         __facade::__via<__facade::__child<0>, _SetTag, __facade::__from_start>;
 
       // The sender that the function returns starts where the child completed,
-      // which its environment says (see __facade::__mk_env2_t).
+      // which its environment says (see __facade::__mk_env2_t). Otherwise it sees
+      // the receiver's environment forwarded, as the child does.
       //
       // NOT TO SPEC: the specification does not hide the receiver's start
       // scheduler and domain from that sender when the child does not complete
@@ -288,18 +289,18 @@ namespace STDEXEC
                                       _Env&&          __env) noexcept
       {
         return __mk_env2_t<_SetTag>()(__facade::__get_child<0>(__sndr), __env)
-          .__join(static_cast<_Env&&>(__env));
+          .__join(__fwd_env(static_cast<_Env&&>(__env)));
       }
 
       template <class... _Ts, class _State>
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __get_env(__result_op<_Ts...>, _State const & __state) noexcept
       {
-        return __state.__env2_.__join(STDEXEC::get_env(__state.__rcvr_));
+        return __state.__env2_.__join(__fwd_env(STDEXEC::get_env(__state.__rcvr_)));
       }
 
-      using __facade::__defaults::__env_for;
-      using __facade::__defaults::__get_env;
+      using __facade::__forwarding_defaults::__env_for;
+      using __facade::__forwarding_defaults::__get_env;
 
       // The sender that the function returns is created at run time, so it is known only by
       // its type.

@@ -23,6 +23,7 @@
 #include <exec/split.hpp>
 #include <exec/start_detached.hpp>
 #include <exec/static_thread_pool.hpp>
+#include <test_common/forwarding_queries.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
 #include <test_common/senders.hpp>
@@ -463,5 +464,38 @@ namespace
                              [](auto) noexcept { return ex::just(2); });
     auto domain = ex::get_env(snd).query(ex::get_completion_domain<ex::set_value_t>, ex::env<>{});
     static_assert(std::same_as<decltype(domain), let_error_value_domain>);
+  }
+
+  TEST_CASE("let_error gives its child the receiver's environment forwarded",
+            "[adaptors][let_error]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The child sees the queries that are forwarded to children...
+    auto fwd = ex::let_error(ex::read_env(fwd_query), [](auto&&) { return ex::just(0); });
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::let_error(ex::read_env(local_query), [](auto&&) { return ex::just(0); });
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
+  }
+
+  TEST_CASE("let_error gives the sender that the function returns the receiver's environment "
+            "forwarded",
+            "[adaptors][let_error]")
+  {
+    using test_common::fwd_and_local_env_t;
+    using test_common::fwd_query;
+    using test_common::local_query;
+
+    // The sender that the function returns sees the queries that are forwarded to children...
+    auto fwd = ex::let_error(ex::just_error(0), [](int) { return ex::read_env(fwd_query); });
+    STATIC_REQUIRE(ex::sender_in<decltype(fwd), fwd_and_local_env_t>);
+
+    // ...and not the others.
+    auto local = ex::let_error(ex::just_error(0), [](int) { return ex::read_env(local_query); });
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
   }
 }  // namespace
