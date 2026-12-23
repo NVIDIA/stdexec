@@ -108,6 +108,25 @@ namespace STDEXEC
     // that the handlers return are for the walk; at run time, the receivers and
     // the operation state discard them.
 
+    // The type error in the token that a handler returns (see __type_error), or __msuccess if
+    // there is none. (Outside the walk, a handler can return something other than a token.)
+    template <class _Token>
+    struct __token_error
+    {
+      using __t = __msuccess;
+    };
+
+    template <class... _Items>
+    struct __token_error<__effects<_Items...>>
+    {
+      using __t = __mfind_error<_Items...>;
+    };
+
+    // The type error that the algorithm's handler reports for the completion _Tag(_As...)
+    template <class _Algo, class _Key, class _State, class _Tag, class... _As>
+    using __completion_error_t = __token_error<
+      decltype(_Algo::__complete(_Key(), __declval<_State &>(), _Tag(), __declval<_As>()...))>::__t;
+
     // The receiver of a child operation that the facade connects. (Child
     // operations are stored outside the algorithm's state.) _Env is the type of
     // its environment, __env_t<_Algo, _Key, _Sender, env_of_t<_Receiver>> for
@@ -117,6 +136,11 @@ namespace STDEXEC
     // operation names its receiver, and the algorithm's operation names every
     // child operation, so its type, and the debug info that names it, would
     // grow with the square of the sender's size.)
+    //
+    // (The walk checks the completions that the operation's sender declares. A
+    // handler can still reject one that the sender does not declare, and then it
+    // does nothing, so the algorithm would never complete. The receiver reports
+    // that error instead of discarding it.)
     template <class _Algo, class _Key, class _State, class _Env>
     struct __receiver : _Algo::__receiver_base
     {
@@ -132,6 +156,8 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr void set_value(_As &&...__as) noexcept
       {
+        static_assert(__ok<__completion_error_t<_Algo, _Key, _State, set_value_t, _As...>>,
+                      "a sender must declare every completion that it sends");
         (void) _Algo::__complete(_Key(), *__state_, set_value_t(), static_cast<_As &&>(__as)...);
       }
 
@@ -139,12 +165,16 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr void set_error(_Error &&__err) noexcept
       {
+        static_assert(__ok<__completion_error_t<_Algo, _Key, _State, set_error_t, _Error>>,
+                      "a sender must declare every completion that it sends");
         (void) _Algo::__complete(_Key(), *__state_, set_error_t(), static_cast<_Error &&>(__err));
       }
 
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr void set_stopped() noexcept
       {
+        static_assert(__ok<__completion_error_t<_Algo, _Key, _State, set_stopped_t>>,
+                      "a sender must declare every completion that it sends");
         (void) _Algo::__complete(_Key(), *__state_, set_stopped_t());
       }
 

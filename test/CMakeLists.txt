@@ -269,6 +269,10 @@ if(NOT STDEXEC_BUILD_MODULES)
     LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
+    NAME test_then_fail2 SOURCE stdexec/algos/adaptors/test_then_fail2.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
     NAME test_on_fail1 SOURCE stdexec/algos/adaptors/test_on_fail1.cpp
     LIBRARIES stdexec)
 
@@ -283,6 +287,10 @@ if(NOT STDEXEC_BUILD_MODULES)
   stdexec_add_build_failure_test(
     NAME test_let_stopped_fail1 SOURCE
     stdexec/algos/adaptors/test_let_stopped_fail1.cpp LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_let_stopped_fail2 SOURCE
+    stdexec/algos/adaptors/test_let_stopped_fail2.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
     NAME test_let_value_fail2 SOURCE
@@ -311,6 +319,10 @@ if(NOT STDEXEC_BUILD_MODULES)
   stdexec_add_build_failure_test(
     NAME test_upon_error_fail1 SOURCE
     stdexec/algos/adaptors/test_upon_error_fail1.cpp LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
+    NAME test_upon_error_fail2 SOURCE
+    stdexec/algos/adaptors/test_upon_error_fail2.cpp LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
     NAME test_bulk_fail1 SOURCE stdexec/algos/adaptors/test_bulk_fail1.cpp
