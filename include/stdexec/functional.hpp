@@ -219,6 +219,7 @@ namespace STDEXEC
     };
   }  // namespace __invoke_
 
+  STDEXEC_MODULE_EXPORT_AUTHORING
   STDEXEC_GLOBAL_CONSTANT __invoke_::__invoke_t __invoke{};
 
   STDEXEC_MODULE_EXPORT_AUTHORING
