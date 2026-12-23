@@ -62,6 +62,8 @@ jobs:
     container:
       options: -u root --cap-add SYS_PTRACE --security-opt label=disable --security-opt seccomp=unconfined
       image: rapidsai/devcontainers:latest-cpp-${{ matrix.tag }}
+    env:
+      CPM_SOURCE_CACHE: /home/coder/.cache/CPM
     permissions:
       id-token: write # This is required for configure-aws-credentials
       contents: read  # This is required for actions/checkout
@@ -212,6 +214,21 @@ jobs:
           EOF
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --allow-downgrades g++-14-multilib gcc-multilib
+      # Dependencies fetched at configure time (Catch2, Boost, ...) are cached so
+      # that most jobs never touch github.com, which is intermittently flaky.
+      # The cache holds sources only, so one entry is shared by every job.
+      - name: Restore CPM source cache
+        id: cpm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/coder/.cache/CPM
+          key: cpm-${{ runner.os }}-${{ hashFiles('stdexec/CMakeLists.txt', 'stdexec/cmake/**') }}
+          restore-keys: cpm-${{ runner.os }}-
+      - name: Prepare CPM source cache
+        shell: bash
+        run: |
+          mkdir -p /home/coder/.cache/CPM
+          chown -R coder:coder /home/coder/.cache
       - name: Build and test CPU schedulers
         env:
           ASAN_OPTIONS: alloc_dealloc_mismatch=0
@@ -252,6 +269,7 @@ jobs:
           cd ~/stdexec;
 
           # Configure
+          bash .github/workflows/retry-configure.sh build \
           cmake -S . -B build -GNinja \
             -DCMAKE_BUILD_TYPE=${{ matrix.build }} \
             -DCMAKE_CXX_FLAGS="${{ matrix.cxxflags }}" \
@@ -298,6 +316,12 @@ jobs:
           # Tests
           SCCACHE_NO_CACHE=1 SCCACHE_NO_DIST_COMPILE=1 \
           ctest --test-dir build --verbose --output-on-failure --timeout 60;
+      - if: ${{ success() && steps.cpm-cache.outputs.cache-hit != 'true' }}
+        name: Save CPM source cache
+        uses: actions/cache/save@v4
+        with:
+          path: /home/coder/.cache/CPM
+          key: ${{ steps.cpm-cache.outputs.cache-primary-key }}
       - if: ${{ !cancelled() }}
         name: Upload sccache logs
         uses: actions/upload-artifact@v4
@@ -325,6 +349,7 @@ jobs:
 
       - name: Build run_loop reproducer
         run: |
+          bash .github/workflows/retry-configure.sh build \
           cmake -S . -B build -GNinja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_CXX_STANDARD=20 \
@@ -434,10 +459,30 @@ jobs:
           }
           exit 1
 
+      - name: Set the CPM source cache location
+        shell: pwsh
+        run: |
+          "CPM_SOURCE_CACHE=$env:RUNNER_TEMP\cpm" | Add-Content -Path $env:GITHUB_ENV
+
+      - name: Restore CPM source cache
+        id: cpm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}\cpm
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: cpm-${{ runner.os }}-
+
       - name: Build and test CPU schedulers (Windows)
         shell: pwsh
         run: |
           .github/workflows/test-windows.ps1 -Compiler '${{ matrix.compiler }}' -Config '${{ matrix.build }}'
+
+      - if: ${{ success() && steps.cpm-cache.outputs.cache-hit != 'true' }}
+        name: Save CPM source cache
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\cpm
+          key: ${{ steps.cpm-cache.outputs.cache-primary-key }}
 
   ci-cpu-windows:
     runs-on: windows-latest
@@ -468,10 +513,20 @@ jobs:
           brew install ninja
         shell: bash
 
+      - name: Restore CPM source cache
+        id: cpm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/CPM
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: cpm-${{ runner.os }}-
+
       - name: Build and test CPU schedulers (MacOS)
         shell: bash
         run: |
+          export CPM_SOURCE_CACHE="${HOME}/.cache/CPM"
           mkdir build
+          bash .github/workflows/retry-configure.sh build \
           cmake -S. -Bbuild -GNinja \
             -DCMAKE_BUILD_TYPE=${{ matrix.build }} \
             -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} \
@@ -483,6 +538,13 @@ jobs:
           cmake --build build/ -v
           cd build
           ctest --output-on-failure
+
+      - if: ${{ success() && steps.cpm-cache.outputs.cache-hit != 'true' }}
+        name: Save CPM source cache
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/CPM
+          key: ${{ steps.cpm-cache.outputs.cache-primary-key }}
 
   ci-cpu-macos:
     runs-on: macos-latest-large

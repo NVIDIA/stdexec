@@ -34,6 +34,8 @@ jobs:
       image: rapidsai/devcontainers:26.12-cpp-${{ matrix.tag }}
       env:
         NVIDIA_VISIBLE_DEVICES: "${{ env.NVIDIA_VISIBLE_DEVICES }}"
+    env:
+      CPM_SOURCE_CACHE: /home/coder/.cache/CPM
     permissions:
       id-token: write # This is required for configure-aws-credentials
       contents: read  # This is required for actions/checkout
@@ -60,6 +62,21 @@ jobs:
           aws-region: us-east-2
           role-duration-seconds: 28800 # 8 hours
           role-to-assume: arn:aws:iam::279114543810:role/gha-oidc-NVIDIA
+      # Dependencies fetched at configure time (Catch2, Boost, ...) are cached so
+      # that most jobs never touch github.com, which is intermittently flaky.
+      # The cache holds sources only, so one entry is shared by every job.
+      - name: Restore CPM source cache
+        id: cpm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/coder/.cache/CPM
+          key: cpm-${{ runner.os }}-${{ hashFiles('stdexec/CMakeLists.txt', 'stdexec/cmake/**') }}
+          restore-keys: cpm-${{ runner.os }}-
+      - name: Prepare CPM source cache
+        shell: bash
+        run: |
+          mkdir -p /home/coder/.cache/CPM
+          chown -R coder:coder /home/coder/.cache
       - name: Build and test GPU schedulers
         env:
           NVCC_APPEND_FLAGS: "-t=100"
@@ -98,6 +115,7 @@ jobs:
           cd ~/stdexec;
 
           # Configure
+          bash .github/workflows/retry-configure.sh build \
           cmake -S . -B build -GNinja \
             -DSTDEXEC_ENABLE_CUDA=ON \
             -DSTDEXEC_ENABLE_IO_URING=OFF \
@@ -125,6 +143,12 @@ jobs:
           ./build/examples/nvexec/maxwell_cpu_st --iterations=1000 --N=512 --run-cpp --run-inline-scheduler;
           ./build/examples/nvexec/maxwell_cpu_mt --iterations=1000 --N=512 --run-std --run-stdpar --run-thread-pool-scheduler;
           ./build/examples/nvexec/maxwell_gpu_s --iterations=1000 --N=512 --run-cuda --run-stdpar --run-stream-scheduler;
+      - if: ${{ success() && steps.cpm-cache.outputs.cache-hit != 'true' }}
+        name: Save CPM source cache
+        uses: actions/cache/save@v4
+        with:
+          path: /home/coder/.cache/CPM
+          key: ${{ steps.cpm-cache.outputs.cache-primary-key }}
       - if: ${{ !cancelled() }}
         name: Upload sccache logs
         uses: actions/upload-artifact@v4

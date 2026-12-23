@@ -19,7 +19,38 @@ if (Test-Path -PathType Container $BuildDirectory) {
 }
 New-Item -ItemType Directory $BuildDirectory | Out-Null
 
-Invoke-NativeCommand cmake -B $BuildDirectory -G Ninja `
+# Fetching dependencies at configure time fails now and then because of
+# transient network errors (a 5xx from github.com, an empty download, ...).
+# Retry the configure step when that is the cause; any other error is final.
+# Same patterns as retry-configure.sh.
+function Invoke-CMakeConfigure($Directory) {
+	$transient = 'returned error: (429|5[0-9]{2})' +
+		'|hash mismatch \[got=d41d8cd98f00b204e9800998ecf8427e' +
+		"|Could not resolve host|Couldn't connect|Failed to connect" +
+		'|Connection (timed out|reset)|Operation timed out|Timeout was reached' +
+		'|SSL_(ERROR|read)|SSL connect error|Empty reply from server' +
+		'|Recv failure|Send failure|early EOF|RPC failed|unexpected disconnect'
+	$attempts = 4
+	$log = New-TemporaryFile
+	try {
+		for ($attempt = 1; $attempt -le $attempts; ++$attempt) {
+			& cmake $Args 2>&1 | Tee-Object -FilePath $log
+			if ($LASTEXITCODE -eq 0) { return }
+			if ($attempt -eq $attempts -or -not (Select-String -Path $log -Pattern $transient -Quiet)) {
+				throw "cmake: $LASTEXITCODE"
+			}
+			$delay = 15 * $attempt
+			Write-Host "::warning::configure failed on a transient network error (attempt $attempt/$attempts); retrying in ${delay}s"
+			Remove-Item -Recurse -Force $Directory
+			New-Item -ItemType Directory $Directory | Out-Null
+			Start-Sleep -Seconds $delay
+		}
+	} finally {
+		Remove-Item -Force $log
+	}
+}
+
+Invoke-CMakeConfigure $BuildDirectory -B $BuildDirectory -G Ninja `
 	"-DCMAKE_BUILD_TYPE=$Config" `
 	"-DCMAKE_VERBOSE_MAKEFILE:BOOL=ON" `
 	"-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT:STRING=Embedded" `
