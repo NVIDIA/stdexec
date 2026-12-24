@@ -557,7 +557,7 @@ namespace experimental::execution
           shared_state_.data_.emplace(std::in_place_type<tuple_t>, static_cast<As &&>(as)...);
         }
 
-        if (shared_state_.shape_)
+        if (Shape{} < shared_state_.shape_)
         {
           enqueue();
         }
