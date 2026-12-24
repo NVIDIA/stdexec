@@ -404,6 +404,9 @@ them, even ones that are errors:
   is reachable from a handler must not `static_assert` about the types it
   handles. Let the walk report the problem instead. (A sender whose walk
   fails cannot be connected, so the bad branch never runs.)
+* The walk sees only the completions that a sender declares. If a sender
+  completes in another way, and the handler rejects it, a `static_assert` in
+  the facade's receivers reports the handler's error.
 * The state's type must be well-formed even for inputs that the handlers
   reject, or a hard error hides the handler's diagnostic. For example, if a
   function returns something that cannot be connected, `let_value`'s state
