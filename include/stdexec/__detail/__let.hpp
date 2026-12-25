@@ -150,13 +150,42 @@ namespace STDEXEC
       using __algo_t    = __algo<_LetTag, __set_tag_t>;
       using __fn_t      = __decay_t<__data_of<_Sender>>;
       using __env_t     = env_of_t<_Receiver>;
-      using __env2_t =
-        __call_result_t<__mk_env2_t<__set_tag_t>, __cref_t<__child_of<_Sender>>, __cref_t<__env_t>>;
 
       // The results of the child's __set_tag_t completions, decayed
       using __args_lists_t = __args_lists<
         __set_tag_t,
         __facade::__completions_of_t<__algo_t, __facade::__child<0>, _Sender, _Receiver>>::__t;
+
+      template <class _List>
+      struct __env2_slot;
+
+      template <class... _Ts>
+      struct __env2_slot<__mlist<_Ts...>>
+      {
+        using __env2_t = __call_result_t<__facade::__mk_env2_for_t<__set_tag_t, _Ts...>,
+                                         __cref_t<__child_of<_Sender>>,
+                                         __cref_t<__env_t>>;
+
+        template <class _Pred, class _Env>
+        constexpr explicit __env2_slot(_Pred const & __pred, _Env const & __env) noexcept
+          : __env2_(__facade::__mk_env2_for_t<__set_tag_t, _Ts...>()(__pred, __env))
+        {}
+
+        STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
+        __env2_t const __env2_;
+      };
+
+      template <class _Lists>
+      struct __env2_slots_t;
+
+      template <class... _Lists>
+      struct __env2_slots_t<__mlist<_Lists...>> : __env2_slot<_Lists>...
+      {
+        template <class _Pred, class _Env>
+        constexpr explicit __env2_slots_t(_Pred const & __pred, _Env const & __env) noexcept
+          : __env2_slot<_Lists>(__pred, __env)...
+        {}
+      };
 
       template <class... _Ts>
       using __sender2_t = __invoke_result_t<__fn_t, _Ts&...>;
@@ -232,8 +261,7 @@ namespace STDEXEC
         , __fn_(
             STDEXEC::__allocator_aware_forward(__facade::__get_data(static_cast<_Sender&&>(__sndr)),
                                                __rcvr_))
-        , __env2_(
-            __mk_env2_t<__set_tag_t>()(__facade::__get_child<0>(__sndr), STDEXEC::get_env(__rcvr_)))
+        , __env2_slots_(__facade::__get_child<0>(__sndr), STDEXEC::get_env(__rcvr_))
       {
         __facade::__emplace_state_op<_Receiver>(__ops_,
                                                 STDEXEC::connect,
@@ -244,11 +272,11 @@ namespace STDEXEC
 
       STDEXEC_IMMOVABLE(__state);
 
-      _Receiver      __rcvr_;
+      _Receiver                            __rcvr_;
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      __fn_t         __fn_;
+      __fn_t                               __fn_;
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      __env2_t const __env2_;
+      __env2_slots_t<__args_lists_t> const __env2_slots_;
       // The results of the child, and the operation of the child, and then of the sender
       // that the function returned
       typename __variants_t::__args_t __args_{__no_init};
@@ -288,7 +316,9 @@ namespace STDEXEC
                                       _Sender const & __sndr,
                                       _Env&&          __env) noexcept
       {
-        return __mk_env2_t<_SetTag>()(__facade::__get_child<0>(__sndr), __env)
+        return __facade::__mk_env2_for_t<_SetTag, __decay_t<_Ts>...>()(__facade::__get_child<0>(
+                                                                         __sndr),
+                                                                       __env)
           .__join(__fwd_env(static_cast<_Env&&>(__env)));
       }
 
@@ -296,7 +326,9 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       static constexpr auto __get_env(__result_op<_Ts...>, _State const & __state) noexcept
       {
-        return __state.__env2_.__join(__fwd_env(STDEXEC::get_env(__state.__rcvr_)));
+        using __slot_t = typename _State::template __env2_slot<__mlist<__decay_t<_Ts>...>>;
+        return static_cast<__slot_t const &>(__state.__env2_slots_)
+          .__env2_.__join(__fwd_env(STDEXEC::get_env(__state.__rcvr_)));
       }
 
       using __facade::__forwarding_defaults::__env_for;

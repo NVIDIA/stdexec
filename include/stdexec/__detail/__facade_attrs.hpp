@@ -78,6 +78,22 @@ namespace STDEXEC
         return __list<typename _Ctx::__algo_t::template __empty_channel_source<_Tag>>();
     }
 
+    template <class _Ctx, class _Tag, class... _Ts>
+    consteval auto __sig_channel(_Tag, __list<_Ts...>) noexcept
+    {
+      constexpr auto __srcs = __facade::__sources_of_sig(_Tag(),
+                                                         __list<_Ts...>(),
+                                                         __facade::__events_of<_Ctx>());
+      if constexpr (__srcs.__size() != 0)
+        return __srcs;
+      else
+        return __facade::__channel<_Ctx>(_Tag());
+    }
+
+    template <class _Tag, class... _Ts>
+    struct __get_completion_scheduler_for_t
+    {};
+
     template <class _Ctx, class... _Srcs>
     consteval auto __channel_behavior(__list<_Srcs...>) noexcept -> __behavior_t
     {
@@ -314,6 +330,31 @@ namespace STDEXEC
       constexpr auto query(get_completion_scheduler_t<_Tag>, _QEnv const &...__env) const noexcept
       {
         using __sched_t = __t<decltype(__scheduler<_Tag, _QEnv...>())>;
+        return __sched_t::template __eval<_Algo>(__sndr_, __env...);
+      }
+
+      template <class _Tag, class _SigList, class... _QEnv>
+      static consteval auto __sig_scheduler() noexcept
+      {
+        if constexpr (sizeof...(_QEnv) > 1)
+          return __mtype<void>();  // NOLINT(bugprone-branch-clone)
+        else if constexpr (__customized<_QEnv...>())
+          return __scheduler<_Tag, _QEnv...>();
+        else if constexpr (!__derives<_QEnv...>())
+          return __mtype<void>();
+        else
+          return __facade::__channel_scheduler<__ctx_t<_QEnv...>>(
+            __facade::__sig_channel<__ctx_t<_QEnv...>>(_Tag(), _SigList()));
+      }
+
+      template <class _Tag, class... _Ts, class... _QEnv>
+        requires(__derives<_QEnv...>())
+             && (__facade::__known(__sig_scheduler<_Tag, __list<_Ts...>, _QEnv...>()))
+      STDEXEC_ATTRIBUTE(nodiscard, host, device)
+      constexpr auto query(__get_completion_scheduler_for_t<_Tag, _Ts...>,
+                           _QEnv const &...__env) const noexcept
+      {
+        using __sched_t = __t<decltype(__sig_scheduler<_Tag, __list<_Ts...>, _QEnv...>())>;
         return __sched_t::template __eval<_Algo>(__sndr_, __env...);
       }
 

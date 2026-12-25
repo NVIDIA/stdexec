@@ -498,4 +498,44 @@ namespace
     auto local = ex::let_error(ex::just_error(0), [](int) { return ex::read_env(local_query); });
     STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
   }
+
+  TEST_CASE("let_error provides per-signature start scheduler for many-completion predecessors",
+            "[adaptors][let_error]")
+  {
+    struct val_domain
+    {};
+    struct err_domain
+    {};
+    struct stop_domain
+    {};
+
+    using val_sched_t  = basic_inline_scheduler<val_domain>;
+    using err_sched_t  = basic_inline_scheduler<err_domain>;
+    using stop_sched_t = basic_inline_scheduler<stop_domain>;
+
+    auto pred = make_per_channel_scheduler_sender(val_sched_t{}, err_sched_t{}, stop_sched_t{})
+              | ex::then([](int) -> int { throw std::runtime_error("boom"); });
+
+    // pred has set_error_t(std::exception_ptr) on val_sched_t and set_error_t(int) on err_sched_t,
+    // so get_completion_scheduler<set_error_t> is unknown, yet each let_error branch receives
+    // its signature's start scheduler.
+    STATIC_REQUIRE(!has_completion_scheduler<ex::set_error_t, decltype(pred), ex::env<>>);
+
+    struct handler_t
+    {
+      auto operator()(std::exception_ptr) const
+      {
+        return ex::read_env(ex::get_start_scheduler) | ex::then([](val_sched_t) { return 1; });
+      }
+
+      auto operator()(int) const
+      {
+        return ex::read_env(ex::get_start_scheduler) | ex::then([](err_sched_t) { return 2; });
+      }
+    };
+
+    auto snd = ex::let_error(pred, handler_t{});
+    STATIC_REQUIRE(ex::sender_in<decltype(snd), ex::env<>>);
+    CHECK(!ex::sync_wait(std::move(snd)).has_value());
+  }
 }  // namespace
