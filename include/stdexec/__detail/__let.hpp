@@ -64,7 +64,7 @@ namespace STDEXEC
 
     template <class _LetTag, class _Fun, class _Sender>
     struct __let_sender : __facade::__sender<_LetTag, _Fun, _Sender>
-    {};
+    { };
 
     template <class _LetTag, class _Fun, class _Sender>
     STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
@@ -95,7 +95,7 @@ namespace STDEXEC
     // completes with arguments whose decayed types are _Ts...
     template <class... _Ts>
     struct __result_op
-    {};
+    { };
 
     template <class _LetTag, class _SetTag>
     struct __algo;
@@ -128,7 +128,7 @@ namespace STDEXEC
     // must still be well-formed, so that the walk gets as far as reporting it.
     template <class... _Ts>
     struct __no_result_op
-    {};
+    { };
 
     template <class _Sender2, class _Receiver2, class... _Ts>
     struct __result_op_of
@@ -169,7 +169,7 @@ namespace STDEXEC
         template <class _Pred, class _Env>
         constexpr explicit __env2_slot(_Pred const & __pred, _Env const & __env) noexcept
           : __env2_(__facade::__mk_env2_for_t<__set_tag_t, _Ts...>()(__pred, __env))
-        {}
+        { }
 
         STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
         __env2_t const __env2_;
@@ -184,7 +184,7 @@ namespace STDEXEC
         template <class _Pred, class _Env>
         constexpr explicit __env2_slots_t(_Pred const & __pred, _Env const & __env) noexcept
           : __env2_slot<_Lists>(__pred, __env)...
-        {}
+        { }
       };
 
       template <class... _Ts>
@@ -272,9 +272,9 @@ namespace STDEXEC
 
       STDEXEC_IMMOVABLE(__state);
 
-      _Receiver      __rcvr_;
+      _Receiver                            __rcvr_;
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
-      __fn_t         __fn_;
+      __fn_t                               __fn_;
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       __env2_slots_t<__args_lists_t> const __env2_slots_;
       // The results of the child, and the operation of the child, and then of the sender
@@ -316,8 +316,9 @@ namespace STDEXEC
                                       _Sender const & __sndr,
                                       _Env&&          __env) noexcept
       {
-        return __facade::__mk_env2_for_t<_SetTag, __decay_t<_Ts>...>()(
-                 __facade::__get_child<0>(__sndr), __env)
+        return __facade::__mk_env2_for_t<_SetTag, __decay_t<_Ts>...>()(__facade::__get_child<0>(
+                                                                         __sndr),
+                                                                       __env)
           .__join(__fwd_env(static_cast<_Env&&>(__env)));
       }
 
@@ -410,7 +411,7 @@ namespace STDEXEC
           constexpr bool __nothrow_v = __nothrow_decay_copyable<_Args...>
                                     && __nothrow_invocable<__fn_t, __decay_t<_Args>&...>
                                     && __nothrow_connectable<__sender2_t, __receiver2_t>;
-          using __started_t = __facade::__effects<__facade::__starts<__key_t>>;
+          using __started_t          = __facade::__effects<__facade::__starts<__key_t>>;
 
           // In a walk, only the effects matter (and the state holds no operations to make).
           if constexpr (_State::__walking())
@@ -428,11 +429,11 @@ namespace STDEXEC
             // the sender it returns then destroys the child's operation.
             auto __start_next = [&]()
             {
-              auto&          __tupl  = __state.__args_.__emplace_from(__mktuple,
+              auto& __tupl = __state.__args_.__emplace_from(__mktuple,
                                                             static_cast<_Args&&>(__args)...);
               decltype(auto) __sndr2 = STDEXEC::__apply(static_cast<__fn_t&&>(__state.__fn_),
                                                         __tupl);
-              auto&          __op    = __state.__ops_.__emplace_from(STDEXEC::connect,
+              auto& __op = __state.__ops_.__emplace_from(STDEXEC::connect,
                                                          static_cast<__sender2_t&&>(__sndr2),
                                                          __receiver2_t{&__state});
               return __facade::__start_nested<__key_t>(__op);
@@ -792,15 +793,15 @@ namespace STDEXEC
 
   template <>
   struct __facade::__algorithm<let_value_t> : __let::__algo<let_value_t, set_value_t>
-  {};
+  { };
 
   template <>
   struct __facade::__algorithm<let_error_t> : __let::__algo<let_error_t, set_error_t>
-  {};
+  { };
 
   template <>
   struct __facade::__algorithm<let_stopped_t> : __let::__algo<let_stopped_t, set_stopped_t>
-  {};
+  { };
 }  // namespace STDEXEC
 
 #  include "__epilogue.hpp"

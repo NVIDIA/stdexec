@@ -81,8 +81,9 @@ namespace STDEXEC
     template <class _Ctx, class _Tag, class... _Ts>
     consteval auto __sig_channel(_Tag, __list<_Ts...>) noexcept
     {
-      constexpr auto __srcs =
-        __facade::__sources_of_sig(_Tag(), __list<_Ts...>(), __facade::__events_of<_Ctx>());
+      constexpr auto __srcs = __facade::__sources_of_sig(_Tag(),
+                                                         __list<_Ts...>(),
+                                                         __facade::__events_of<_Ctx>());
       if constexpr (__srcs.__size() != 0)
         return __srcs;
       else
@@ -91,7 +92,7 @@ namespace STDEXEC
 
     template <class _Tag, class... _Ts>
     struct __get_completion_scheduler_for_t
-    {};
+    { };
 
     template <class _Ctx, class... _Srcs>
     consteval auto __channel_behavior(__list<_Srcs...>) noexcept -> __behavior_t
@@ -350,8 +351,8 @@ namespace STDEXEC
         requires(__derives<_QEnv...>())
              && (__facade::__known(__sig_scheduler<_Tag, __list<_Ts...>, _QEnv...>()))
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
-      constexpr auto
-        query(__get_completion_scheduler_for_t<_Tag, _Ts...>, _QEnv const &...__env) const noexcept
+      constexpr auto query(__get_completion_scheduler_for_t<_Tag, _Ts...>,
+                           _QEnv const &...__env) const noexcept
       {
         using __sched_t = __t<decltype(__sig_scheduler<_Tag, __list<_Ts...>, _QEnv...>())>;
         return __sched_t::template __eval<_Algo>(__sndr_, __env...);

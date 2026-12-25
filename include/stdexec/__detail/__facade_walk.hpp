@@ -62,7 +62,7 @@ namespace STDEXEC
     // The events that a walk finds
     template <class... _Events>
     struct __events
-    {};
+    { };
 
     // Concatenates lists of events, or returns the first error. (Errors are
     // returned only when constexpr exceptions are not available; otherwise they
@@ -305,7 +305,8 @@ namespace STDEXEC
 
     template <class _Tag, class... _Ts, class... _Args, class _Src>
       requires __same_as<__list<__decay_t<_Args>...>, __list<_Ts...>>
-    consteval auto __source_if_sig(_Tag, __list<_Ts...>, __walk_event<_Tag(_Args...), _Src>) noexcept
+    consteval auto
+    __source_if_sig(_Tag, __list<_Ts...>, __walk_event<_Tag(_Args...), _Src>) noexcept
       -> __list<_Src>
     {
       return {};

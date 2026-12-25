@@ -76,9 +76,9 @@ namespace STDEXEC
       }
 
       template <class _Tag, class... _Env>
-      [[nodiscard]] STDEXEC_ATTRIBUTE(host, device) constexpr auto query(
-        __get_completion_behavior_t<_Tag>,
-        _Env const &...) const noexcept
+      [[nodiscard]]
+      STDEXEC_ATTRIBUTE(host, device) constexpr auto query(__get_completion_behavior_t<_Tag>,
+                                                           _Env const &...) const noexcept
       {
         return STDEXEC::__get_completion_behavior<_Tag,
                                                   schedule_result_t<__scheduler_t const &>,
@@ -271,8 +271,7 @@ namespace STDEXEC
             get_env(__pred).query(__get_completion_scheduler_for_t<_Tag, _Ts...>(),
                                   __fwd_env(__env)),
             __fwd_env(__env));
-          return __env2<decltype(__where), __at_start>{
-            static_cast<decltype(__where) &&>(__where)};
+          return __env2<decltype(__where), __at_start>{static_cast<decltype(__where) &&>(__where)};
         }
         else
         {

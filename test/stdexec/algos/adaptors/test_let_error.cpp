@@ -161,7 +161,7 @@ namespace
   {
     ex::sender auto snd = ex::just_stopped()
                         | ex::let_error([](std::exception_ptr) { return ex::just(17); });
-    auto op = ex::connect(std::move(snd), expect_stopped_receiver{});
+    auto            op  = ex::connect(std::move(snd), expect_stopped_receiver{});
     ex::start(op);
   }
 
@@ -176,7 +176,7 @@ namespace
                               called = true;
                               return ex::just(0);
                             });
-    auto op = ex::connect(std::move(snd), expect_value_receiver{13});
+    auto            op  = ex::connect(std::move(snd), expect_value_receiver{13});
     ex::start(op);
     CHECK_FALSE(called);
   }
@@ -186,13 +186,13 @@ namespace
     bool              called{false};
     stopped_scheduler sched;
     ex::sender auto   snd = ex::just(13) | ex::continues_on(sched)
-                        | ex::let_error(
-                            [&](std::exception_ptr)
-                            {
+                          | ex::let_error(
+                              [&](std::exception_ptr)
+                              {
                               called = true;
                               return ex::just(0);
-                            });
-    auto op = ex::connect(std::move(snd), expect_stopped_receiver{});
+                              });
+    auto              op  = ex::connect(std::move(snd), expect_stopped_receiver{});
     ex::start(op);
     CHECK_FALSE(called);
   }
@@ -204,7 +204,7 @@ namespace
 
     explicit my_type(bool* p_called)
       : p_called_(p_called)
-    {}
+    { }
 
     my_type(my_type&& rhs)
       : p_called_(rhs.p_called_)
@@ -261,7 +261,7 @@ namespace
                               fun_called = true;
                               return ex::just(13) | ex::continues_on(sched);
                             });
-    int res{0};
+    int             res{0};
     {
       auto op = ex::connect(std::move(snd), expect_value_receiver_ex{res});
       ex::start(op);
@@ -415,7 +415,7 @@ namespace
   }
 
   struct let_error_value_domain
-  {};
+  { };
 
   TEST_CASE("let_error has a value completion domain", "[adaptors][let_error]")
   {
@@ -447,7 +447,7 @@ namespace
   {
     runtime_id_scheduler sch{42};
     auto                 snd = ex::let_error(ex::continues_on(ex::just(1), sch),
-                             [](auto) noexcept { return ex::just(2); });
+                                             [](auto) noexcept { return ex::just(2); });
     auto csch = ex::get_completion_scheduler<ex::set_value_t>(ex::get_env(snd), ex::env<>{});
     CHECK(csch.id_ == 42);
   }
@@ -461,7 +461,7 @@ namespace
     // domain is sch's domain.
     basic_inline_scheduler<let_error_value_domain> sch{};
     auto snd    = ex::let_error(ex::continues_on(ex::just_error(1), sch),
-                             [](auto) noexcept { return ex::just(2); });
+                                [](auto) noexcept { return ex::just(2); });
     auto domain = ex::get_env(snd).query(ex::get_completion_domain<ex::set_value_t>, ex::env<>{});
     static_assert(std::same_as<decltype(domain), let_error_value_domain>);
   }
@@ -503,11 +503,11 @@ namespace
             "[adaptors][let_error]")
   {
     struct val_domain
-    {};
+    { };
     struct err_domain
-    {};
+    { };
     struct stop_domain
-    {};
+    { };
 
     using val_sched_t  = basic_inline_scheduler<val_domain>;
     using err_sched_t  = basic_inline_scheduler<err_domain>;
