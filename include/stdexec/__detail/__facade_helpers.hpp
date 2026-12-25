@@ -252,6 +252,34 @@ namespace STDEXEC
         }
       }
     };
+
+    template <class _Tag, class... _Ts>
+    struct __mk_env2_for_t
+    {
+      template <class _Pred, class _Env>
+      STDEXEC_ATTRIBUTE(nodiscard, host, device)
+      constexpr auto operator()(_Pred const &__pred, _Env const &__env) const noexcept
+      {
+        using __env_t = __fwd_env_t<_Env const &>;
+        if constexpr (sender_in<_Pred, __decay_t<__env_t>>
+                      && __queryable_with<env_of_t<_Pred>,
+                                          __get_completion_scheduler_for_t<_Tag, _Ts...>,
+                                          __env_t>)
+        {
+          constexpr bool __at_start = __stays_put_for<_Tag, _Pred, __env_t>;
+          auto           __where    = STDEXEC::__mk_sch_env(
+            get_env(__pred).query(__get_completion_scheduler_for_t<_Tag, _Ts...>(),
+                                  __fwd_env(__env)),
+            __fwd_env(__env));
+          return __env2<decltype(__where), __at_start>{
+            static_cast<decltype(__where) &&>(__where)};
+        }
+        else
+        {
+          return __mk_env2_t<_Tag>()(__pred, __env);
+        }
+      }
+    };
   }  // namespace __facade
 }  // namespace STDEXEC
 

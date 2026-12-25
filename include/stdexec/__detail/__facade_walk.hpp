@@ -294,6 +294,30 @@ namespace STDEXEC
     {
       return __facade::__unique(__facade::__concat(__facade::__source_if(_Tag(), _Events())...));
     }
+
+    // The provenance of an event, if the event is a _Tag(_Ts...) completion
+    // matching decayed argument types
+    template <class _Tag, class _DecayArgs, class _Event>
+    consteval auto __source_if_sig(_Tag, _DecayArgs, _Event) noexcept -> __list<>
+    {
+      return {};
+    }
+
+    template <class _Tag, class... _Ts, class... _Args, class _Src>
+      requires __same_as<__list<__decay_t<_Args>...>, __list<_Ts...>>
+    consteval auto __source_if_sig(_Tag, __list<_Ts...>, __walk_event<_Tag(_Args...), _Src>) noexcept
+      -> __list<_Src>
+    {
+      return {};
+    }
+
+    // The provenances of the _Tag(_Ts...) completions among the events
+    template <class _Tag, class _DecayArgs, class... _Events>
+    consteval auto __sources_of_sig(_Tag, _DecayArgs, __events<_Events...>) noexcept
+    {
+      return __facade::__unique(
+        __facade::__concat(__facade::__source_if_sig(_Tag(), _DecayArgs(), _Events())...));
+    }
   }  // namespace __facade
 }  // namespace STDEXEC
 
