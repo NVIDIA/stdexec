@@ -74,7 +74,7 @@ namespace experimental::execution
     __io_uring_setup(unsigned __entries, ::io_uring_params& __params) -> safe_file_descriptor
     {
       int rc = static_cast<int>(::syscall(__NR_io_uring_setup, __entries, &__params));
-      __throw_error_code_if(rc < 0, -rc);
+      __throw_error_code_if(rc < 0, errno);
       return safe_file_descriptor{rc};
     }
 
