@@ -32,7 +32,9 @@
 
 #  include <exception>
 #  include <future>
+#  include <limits>
 #  include <stop_token>
+#  include <system_error>
 
 using namespace STDEXEC;
 using namespace exec;
@@ -81,6 +83,23 @@ namespace
   {
     io_uring_context context;
     CHECK(context.is_running() == false);
+  }
+
+  TEST_CASE("io_uring_context Constructor throws the error of io_uring_setup",
+            "[types][io_uring][schedulers]")
+  {
+    // The kernel rejects this many entries with EINVAL
+    constexpr unsigned entries = (std::numeric_limits<unsigned>::max)();
+
+    try
+    {
+      io_uring_context context{entries};
+      FAIL_CHECK("io_uring_setup should have failed");
+    }
+    catch (std::system_error const & error)
+    {
+      CHECK(error.code() == std::errc::invalid_argument);
+    }
   }
 
   TEST_CASE("io_uring_context Satisfy concepts", "[types][io_uring][schedulers]")
