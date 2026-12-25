@@ -76,9 +76,9 @@ namespace STDEXEC
       }
 
       template <class _Tag, class... _Env>
-      [[nodiscard]]
-      STDEXEC_ATTRIBUTE(host, device) constexpr auto query(__get_completion_behavior_t<_Tag>,
-                                                           _Env const &...) const noexcept
+      [[nodiscard]] STDEXEC_ATTRIBUTE(host, device) constexpr auto query(
+        __get_completion_behavior_t<_Tag>,
+        _Env const &...) const noexcept
       {
         return STDEXEC::__get_completion_behavior<_Tag,
                                                   schedule_result_t<__scheduler_t const &>,

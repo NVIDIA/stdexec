@@ -92,7 +92,7 @@ namespace STDEXEC
 
     template <class _Tag, class... _Ts>
     struct __get_completion_scheduler_for_t
-    { };
+    {};
 
     template <class _Ctx, class... _Srcs>
     consteval auto __channel_behavior(__list<_Srcs...>) noexcept -> __behavior_t

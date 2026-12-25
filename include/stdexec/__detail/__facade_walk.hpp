@@ -62,7 +62,7 @@ namespace STDEXEC
     // The events that a walk finds
     template <class... _Events>
     struct __events
-    { };
+    {};
 
     // Concatenates lists of events, or returns the first error. (Errors are
     // returned only when constexpr exceptions are not available; otherwise they
