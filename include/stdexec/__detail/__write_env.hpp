@@ -75,6 +75,8 @@ namespace STDEXEC
 
   struct __write_env_t
   {
+    using __sender_adaptor = void;
+
     template <sender _Sender, class _Env>
     constexpr auto operator()(_Sender &&__sndr, _Env __env) const
     {

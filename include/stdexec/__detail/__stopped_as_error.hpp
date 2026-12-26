@@ -140,6 +140,8 @@ namespace STDEXEC
   //!                                      sender-returning callback
   struct stopped_as_error_t
   {
+    using __sender_adaptor = void;
+
     //! @brief Construct a sender that translates @c __sndr's @c set_stopped
     //!        completion into a @c set_error completion carrying @c __err.
     //!

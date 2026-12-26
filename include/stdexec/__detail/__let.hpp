@@ -73,6 +73,8 @@ namespace STDEXEC
     template <class _LetTag>
     struct __let_t
     {
+      using __sender_adaptor = void;
+
       template <sender _Sender, __movable_value _Fun>
       constexpr auto operator()(_Sender&& __sndr, _Fun __fn) const -> __well_formed_sender auto
       {

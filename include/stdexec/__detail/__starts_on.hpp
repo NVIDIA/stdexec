@@ -294,6 +294,8 @@ namespace STDEXEC
   //!                                the original context
   struct starts_on_t
   {
+    using __sender_adaptor = void;
+
     //! @brief Construct a sender that runs @c __sndr on @c __sched's
     //!        execution resource.
     //!
