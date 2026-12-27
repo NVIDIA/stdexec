@@ -550,7 +550,7 @@ namespace experimental::execution
         }
       }
 
-      void run_until_stopped()
+      void __run(until __mode)
       {
         bool expected_running = false;
         // Only one thread of execution is allowed to drive the io context.
@@ -588,7 +588,8 @@ namespace experimental::execution
           run_some();
           if (__n_total_submitted_ == 0
               || (__n_total_submitted_ == 1
-                  && __break_loop_.load(STDEXEC::__std::memory_order_acquire)))
+                  && (__mode == until::empty
+                      || __break_loop_.load(STDEXEC::__std::memory_order_acquire))))
           {
             __break_loop_.store(false, STDEXEC::__std::memory_order_relaxed);
             break;
@@ -674,19 +675,13 @@ namespace experimental::execution
                                                           __on_stop{__context_});
           STDEXEC_TRY
           {
-            if (__mode_ == until::stopped)
-            {
-              __context_.run_until_stopped();
-            }
-            else
-            {
-              __context_.run_until_empty();
-            }
+            __context_.__run(__mode_);
           }
           STDEXEC_CATCH_ALL
           {
             __callback.reset();
             STDEXEC::set_error(static_cast<_Rcvr&&>(__rcvr_), std::current_exception());
+            return;
           }
           __callback.reset();
           if (__context_.stop_requested())
@@ -731,10 +726,14 @@ namespace experimental::execution
         return __run_sender{this, __mode};
       }
 
+      void run_until_stopped()
+      {
+        __run(until::stopped);
+      }
+
       void run_until_empty()
       {
-        __break_loop_.store(true, STDEXEC::__std::memory_order_relaxed);
-        run_until_stopped();
+        __run(until::empty);
       }
 
       auto get_scheduler() noexcept -> __scheduler;

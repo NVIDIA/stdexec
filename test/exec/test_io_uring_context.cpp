@@ -29,6 +29,7 @@
 #  include "exec/when_any.hpp"
 
 #  include "test_common/catch2.hpp"
+#  include "test_common/receivers.hpp"
 
 #  include <exception>
 #  include <future>
@@ -178,6 +179,38 @@ namespace
     }
     CHECK(!context.is_running());
     CHECK(!context.stop_requested());
+  }
+
+  TEST_CASE("io_uring_context Call io_uring::run on a running context",
+            "[types][io_uring][schedulers]")
+  {
+    io_uring_context   context;
+    io_uring_scheduler scheduler = context.get_scheduler();
+    jthread            io_thread{[&] { context.run_until_stopped(); }};
+    scope_guard        guard{[&]() noexcept { context.request_stop(); }};
+    sync_wait(schedule(scheduler));
+
+    // Checks that set_error is the only completion
+    auto op = connect(context.run(), expect_error_receiver<>{});
+    start(op);
+
+    CHECK_THROWS_AS(context.run_until_stopped(), std::runtime_error);
+    CHECK(context.is_running());
+  }
+
+  TEST_CASE("io_uring_context Call io_uring::run_until_empty on a running context",
+            "[types][io_uring][schedulers]")
+  {
+    io_uring_context context;
+    auto             run = std::async(std::launch::async, [&] { context.run_until_stopped(); });
+    scope_guard      guard{[&]() noexcept { context.request_stop(); }};
+    sync_wait(schedule(context.get_scheduler()));
+
+    CHECK_THROWS_AS(context.run_until_empty(), std::runtime_error);
+
+    // The run on the other thread goes on
+    context.wakeup();
+    CHECK(run.wait_for(100ms) == std::future_status::timeout);
   }
 
   TEST_CASE("io_uring_context Call now(io_uring) is running clock", "[types][io_uring][schedulers]")
