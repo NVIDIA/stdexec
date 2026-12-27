@@ -780,6 +780,7 @@ namespace STDEXEC
 
 #  elif STDEXEC_NVCC() && STDEXEC_MSVC()
 
+  // MSVC rejects the pack expansion in nvcc's generated code for the fallback below.
   template <std::size_t _Np, class... _Ts>
     requires(_Np < sizeof...(_Ts))
   using __m_at_c = std::tuple_element_t<_Np, std::tuple<_Ts...>>;
