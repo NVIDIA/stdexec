@@ -202,14 +202,7 @@ namespace STDEXEC
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_start_scheduler_t const get_start_scheduler;
   STDEXEC_MODULE_EXPORT
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_delegation_scheduler_t const get_delegation_scheduler;
-#  if STDEXEC_NVCC() && STDEXEC_MSVC()
-  STDEXEC_MODULE_EXPORT
-  template <__completion_tag _CPO>
-  STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_scheduler_t<_CPO> get_completion_scheduler{};
-  STDEXEC_MODULE_EXPORT
-  template <class _CPO = void>
-  STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_domain_t<_CPO> get_completion_domain{};
-#  else
+#  if !(STDEXEC_NVCC() && STDEXEC_MSVC())
   STDEXEC_MODULE_EXPORT
   template <__completion_tag _CPO>
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT_TEMPLATE get_completion_scheduler_t<_CPO>

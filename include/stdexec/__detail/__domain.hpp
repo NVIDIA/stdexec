@@ -259,13 +259,13 @@ namespace STDEXEC
 
     template <class _Tag, class _Sender, class... _Env>
     using __completing_domain_t =
-      decltype(STDEXEC::get_completion_domain<_Tag>(__declval<env_of_t<_Sender>>(),
-                                                    __declval<_Env const &>()...));
+      decltype(__declval<get_completion_domain_t<_Tag> const &>()(__declval<env_of_t<_Sender>>(),
+                                                                  __declval<_Env const &>()...));
 
     template <class _Sch, class... _Env>
     using __scheduler_domain_t =
-      decltype(STDEXEC::get_completion_domain<set_value_t>(__declval<_Sch>(),
-                                                           __declval<_Env>()...));
+      decltype(__declval<get_completion_domain_t<set_value_t> const &>()(__declval<_Sch>(),
+                                                                         __declval<_Env>()...));
 
     constexpr auto __find_pos(bool const *const __begin, bool const *const __end) noexcept -> size_t
     {
@@ -542,7 +542,9 @@ namespace STDEXEC
   };
 
 #  if STDEXEC_NVCC() && STDEXEC_MSVC()
-  // Defined in __execution_fwd.hpp for this compiler pair.
+  STDEXEC_MODULE_EXPORT
+  template <class _Tag = void>
+  STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_domain_t<_Tag> get_completion_domain{};
 #  elif !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <class _Tag>
   STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_domain_t<_Tag> get_completion_domain{};
