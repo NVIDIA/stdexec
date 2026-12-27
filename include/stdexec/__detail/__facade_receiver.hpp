@@ -127,6 +127,15 @@ namespace STDEXEC
     using __completion_error_t = __token_error<
       decltype(_Algo::__complete(_Key(), __declval<_State &>(), _Tag(), __declval<_As>()...))>::__t;
 
+    // Reports _Error if it is a type error. (It is a template argument so that every compiler prints
+    // it: nvc++ does not print the types in the condition of a static_assert.)
+    template <class _Error>
+    consteval bool __check_completion() noexcept
+    {
+      static_assert(__ok<_Error>, "a sender must declare every completion that it sends");
+      return true;
+    }
+
     // The receiver of a child operation that the facade connects. (Child
     // operations are stored outside the algorithm's state.) _Env is the type of
     // its environment, __env_t<_Algo, _Key, _Sender, env_of_t<_Receiver>> for
@@ -156,8 +165,8 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr void set_value(_As &&...__as) noexcept
       {
-        static_assert(__ok<__completion_error_t<_Algo, _Key, _State, set_value_t, _As...>>,
-                      "a sender must declare every completion that it sends");
+        static_assert(
+          __check_completion<__completion_error_t<_Algo, _Key, _State, set_value_t, _As...>>());
         (void) _Algo::__complete(_Key(), *__state_, set_value_t(), static_cast<_As &&>(__as)...);
       }
 
@@ -165,16 +174,16 @@ namespace STDEXEC
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr void set_error(_Error &&__err) noexcept
       {
-        static_assert(__ok<__completion_error_t<_Algo, _Key, _State, set_error_t, _Error>>,
-                      "a sender must declare every completion that it sends");
+        static_assert(
+          __check_completion<__completion_error_t<_Algo, _Key, _State, set_error_t, _Error>>());
         (void) _Algo::__complete(_Key(), *__state_, set_error_t(), static_cast<_Error &&>(__err));
       }
 
       STDEXEC_ATTRIBUTE(always_inline, host, device)
       constexpr void set_stopped() noexcept
       {
-        static_assert(__ok<__completion_error_t<_Algo, _Key, _State, set_stopped_t>>,
-                      "a sender must declare every completion that it sends");
+        static_assert(
+          __check_completion<__completion_error_t<_Algo, _Key, _State, set_stopped_t>>());
         (void) _Algo::__complete(_Key(), *__state_, set_stopped_t());
       }
 
