@@ -198,6 +198,29 @@ namespace
     CHECK(indices == std::vector<int>{0, 1, 2, 3});
   }
 
+  TEST_CASE("libdispatch bulk function is not called with a negative shape")
+  {
+    exec::libdispatch_queue queue;
+    auto                    sch   = queue.get_scheduler();
+    auto                    check = [&](auto policy)
+    {
+      std::atomic<int> calls{0};
+
+      auto chunked = STDEXEC::schedule(sch)
+                   | STDEXEC::bulk_chunked(policy, -1, [&](int, int) { ++calls; });
+      REQUIRE(STDEXEC::sync_wait(std::move(chunked)).has_value());
+
+      auto unchunked = STDEXEC::schedule(sch)
+                     | STDEXEC::bulk_unchunked(policy, -1, [&](int) { ++calls; });
+      REQUIRE(STDEXEC::sync_wait(std::move(unchunked)).has_value());
+
+      CHECK(calls.load() == 0);
+    };
+
+    check(STDEXEC::par);
+    check(STDEXEC::seq);
+  }
+
   TEST_CASE("libdispatch bulk accepts values without a default constructor")
   {
     struct value
