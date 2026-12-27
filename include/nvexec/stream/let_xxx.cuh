@@ -82,9 +82,6 @@ namespace nv::execution::_strm
       using child_t = __facade::__nth_child_of_t<Sender, 0>;
       using child_rcvr_t =
         __facade::__receiver_t<algo_t, __facade::__child<0>, state, Sender, Receiver>;
-      using env2_t = __call_result_t<__facade::__mk_env2_t<SetTag>,
-                                     __cref_t<child_t>,
-                                     __cref_t<env_of_t<Receiver>>>;
 
       template <class... Ts>
       using result_rcvr_t =
@@ -94,6 +91,11 @@ namespace nv::execution::_strm
       using args_lists_t = STDEXEC::__let::__args_lists<
         SetTag,
         __facade::__completions_of_t<algo_t, __facade::__child<0>, Sender, Receiver>>::__t;
+
+      // The secondary environments of the senders that the function returns: one for each
+      // list of results (see __facade::__env2s)
+      using env2s_t =
+        __facade::__env2s<SetTag, __decay_t<child_t>, __decay_t<env_of_t<Receiver>>, args_lists_t>;
 
       template <class List>
       struct op_of
@@ -127,8 +129,7 @@ namespace nv::execution::_strm
       explicit state(Sender&& sndr, Receiver&& rcvr, context ctx)
         : _strm::opstate_base<Receiver>(static_cast<Receiver&&>(rcvr), ctx)
         , fn_(__facade::__get_data(static_cast<Sender&&>(sndr)))
-        , env2_(__facade::__mk_env2_t<SetTag>()(__facade::__get_child<0>(sndr),
-                                                STDEXEC::get_env(this->rcvr_)))
+        , env2s_(__facade::__get_child<0>(sndr), STDEXEC::get_env(this->rcvr_))
         , child_op_(
             _strm::connect_stream_child(*this,
                                         __facade::__get_child<0>(static_cast<Sender&&>(sndr)),
@@ -145,9 +146,9 @@ namespace nv::execution::_strm
 
       STDEXEC_IMMOVABLE(state);
 
-      fn_t         fn_;
-      env2_t const env2_;
-      std::size_t  temp_size_{0};
+      fn_t          fn_;
+      env2s_t const env2s_;
+      std::size_t   temp_size_{0};
       // The child's operation is kept alive until the operation's: a stream operation must
       // not be destroyed while it completes.
       stream_child_op_t<child_t, child_rcvr_t> child_op_;
@@ -187,13 +188,13 @@ namespace nv::execution::_strm
         return state.make_env();
       }
 
-      // The sender that the function returns starts where the child completed,
-      // which its environment says (see __facade::__mk_env2_t). It shares the
-      // stream.
+      // The sender that the function returns starts where the child completed
+      // with the results that the function was called with, which its
+      // environment says (see __facade::__mk_env2_for_t). It shares the stream.
       template <class... Ts, class Sender, class Env>
       static auto __env_for(result_op<Ts...>, Sender const & sndr, Env&& env) noexcept
       {
-        return __facade::__mk_env2_t<SetTag>()(__facade::__get_child<0>(sndr), env)
+        return __facade::__mk_env2_for_t<SetTag, Ts...>()(__facade::__get_child<0>(sndr), env)
           .__join(_strm::make_stream_env(static_cast<Env&&>(env),
                                          static_cast<stream_provider*>(nullptr)));
       }
@@ -201,7 +202,7 @@ namespace nv::execution::_strm
       template <class... Ts, class State>
       static auto __get_env(result_op<Ts...>, State const & state) noexcept
       {
-        return state.env2_.__join(state.make_env());
+        return state.env2s_.template __get<Ts...>().__join(state.make_env());
       }
 
       // The sender that the function returns is created at run time, so it is known only by

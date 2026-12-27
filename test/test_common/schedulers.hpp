@@ -301,6 +301,70 @@ namespace
     };
   };
 
+  //! An inline scheduler that reports another scheduler, \c CompletionSched, as the one
+  //! on which its operations complete. (\c get_completion_scheduler resolves a scheduler
+  //! to the scheduler on which its operations complete.) Useful for checking that a
+  //! scheduler is resolved as a completion scheduler is.
+  template <class CompletionSched>
+  struct relaying_inline_scheduler
+  {
+    using scheduler_concept = ex::scheduler_tag;
+
+    auto operator==(relaying_inline_scheduler const &) const noexcept -> bool = default;
+
+    [[nodiscard]]
+    auto schedule() const noexcept
+    {
+      return sender{};
+    }
+
+    [[nodiscard]]
+    auto query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept -> CompletionSched
+    {
+      return {};
+    }
+
+   private:
+    template <class Receiver>
+    struct opstate : immovable
+    {
+      void start() & noexcept
+      {
+        ex::set_value(static_cast<Receiver &&>(rcvr_));
+      }
+
+      Receiver rcvr_;
+    };
+
+    struct attrs
+    {
+      [[nodiscard]]
+      auto query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept -> CompletionSched
+      {
+        return {};
+      }
+    };
+
+    struct sender
+    {
+      using sender_concept        = STDEXEC::sender_tag;
+      using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
+
+      template <class Receiver>
+      [[nodiscard]]
+      auto connect(Receiver rcvr) const -> opstate<Receiver>
+      {
+        return {{}, static_cast<Receiver &&>(rcvr)};
+      }
+
+      [[nodiscard]]
+      auto get_env() const noexcept
+      {
+        return attrs{};
+      }
+    };
+  };
+
   //! A scheduler with a runtime identity, whose schedule sender completes inline with a
   //! value. Its completion scheduler for the value (and, if `Errors` is true, the error)
   //! channel is itself. Useful for checking *which* scheduler a completion scheduler query

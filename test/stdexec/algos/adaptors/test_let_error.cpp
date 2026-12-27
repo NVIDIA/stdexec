@@ -499,8 +499,13 @@ namespace
     STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
   }
 
-  TEST_CASE("let_error provides per-signature start scheduler for many-completion predecessors",
-            "[adaptors][let_error]")
+  // A predecessor's completions on one channel can happen in several places: an error of a
+  // sender can be one that its child sent, on the child's error scheduler, or an exception
+  // that its function threw, on the child's value scheduler. Then the channel has no
+  // completion scheduler. But the function of let_error is called with one error, and the
+  // sender it returns starts where that error was sent, so its environment says where
+  // whenever every error of that type is sent from one place.
+  namespace per_signature
   {
     struct val_domain
     {};
@@ -513,14 +518,19 @@ namespace
     using err_sched_t  = basic_inline_scheduler<err_domain>;
     using stop_sched_t = basic_inline_scheduler<stop_domain>;
 
-    auto pred = make_per_channel_scheduler_sender(val_sched_t{}, err_sched_t{}, stop_sched_t{})
-              | ex::then([](int) -> int { throw std::runtime_error("boom"); });
+    // Completes with set_value(42) on val_sched_t, with set_error(13) on err_sched_t, or
+    // with set_stopped() on stop_sched_t.
+    auto source(completion_channel channel)
+    {
+      return make_per_channel_scheduler_sender(val_sched_t{},
+                                               err_sched_t{},
+                                               stop_sched_t{},
+                                               channel);
+    }
 
-    // pred has set_error_t(std::exception_ptr) on val_sched_t and set_error_t(int) on err_sched_t,
-    // so get_completion_scheduler<set_error_t> is unknown, yet each let_error branch receives
-    // its signature's start scheduler.
-    STATIC_REQUIRE(!has_completion_scheduler<ex::set_error_t, decltype(pred), ex::env<>>);
-
+    // The function of a let_error whose sender says where it starts: 1 for val_sched_t, and
+    // 2 for err_sched_t. It does not compile unless an exception_ptr comes with val_sched_t
+    // as the start scheduler, and an int with err_sched_t.
     struct handler_t
     {
       auto operator()(std::exception_ptr) const
@@ -534,8 +544,171 @@ namespace
       }
     };
 
-    auto snd = ex::let_error(pred, handler_t{});
+    // A sender that completes with a value where it starts, and with an error on
+    // err_sched_t
+    struct inline_value_sender
+    {
+      using sender_concept = ex::sender_tag;
+      using completion_signatures =
+        ex::completion_signatures<ex::set_value_t(int), ex::set_error_t(int)>;
+
+      struct attrs
+      {
+        [[nodiscard]]
+        static constexpr auto query(exec::get_completion_behavior_t<ex::set_value_t>) noexcept
+        {
+          return exec::completion_behavior::inline_completion;
+        }
+
+        [[nodiscard]]
+        auto query(ex::get_completion_scheduler_t<ex::set_error_t>) const noexcept -> err_sched_t
+        {
+          return {};
+        }
+      };
+
+      template <class Receiver>
+      struct operation
+      {
+        void start() & noexcept
+        {
+          ex::set_value(static_cast<Receiver&&>(rcvr_), 42);
+        }
+
+        Receiver rcvr_;
+      };
+
+      template <class Receiver>
+      auto connect(Receiver rcvr) const -> operation<Receiver>
+      {
+        return {static_cast<Receiver&&>(rcvr)};
+      }
+
+      [[nodiscard]]
+      auto get_env() const noexcept -> attrs
+      {
+        return {};
+      }
+    };
+
+    // A domain that customizes bulk, as the domain of an execution resource would
+    template <char Id>
+    struct bulk_domain
+    {
+      template <exec::sender_for<ex::bulk_t> Sender, class... Env>
+      static auto transform_sender(STDEXEC::set_value_t, Sender&&, Env const &...)
+      {
+        return ex::just(Id);
+      }
+    };
+  }  // namespace per_signature
+
+  TEST_CASE("let_error tells each secondary sender on which scheduler its error was sent",
+            "[adaptors][let_error]")
+  {
+    using namespace per_signature;
+
+    auto make = [](completion_channel channel)
+    {
+      return source(channel) | ex::then([](int) -> int { throw std::runtime_error("boom"); });
+    };
+
+    // set_error_t(std::exception_ptr) is sent on val_sched_t and set_error_t(int) on
+    // err_sched_t, so the error channel has no completion scheduler.
+    STATIC_REQUIRE(!has_completion_scheduler<ex::set_error_t,
+                                             decltype(make(completion_channel::value)),
+                                             ex::env<>>);
+
+    auto snd = ex::let_error(make(completion_channel::value), handler_t{});
     STATIC_REQUIRE(ex::sender_in<decltype(snd), ex::env<>>);
-    CHECK(!ex::sync_wait(std::move(snd)).has_value());
+
+    // The exception is thrown where the predecessor completed with a value.
+    wait_for_value(ex::let_error(make(completion_channel::value), handler_t{}), 1);
+    // The predecessor's own error is sent on its error scheduler.
+    wait_for_value(ex::let_error(make(completion_channel::error), handler_t{}), 2);
+  }
+
+  TEST_CASE("let_error does not tell a secondary sender where it starts when its error is sent "
+            "on several schedulers",
+            "[adaptors][let_error]")
+  {
+    using namespace per_signature;
+
+    // set_error_t(int) is sent on err_sched_t by the source, and on val_sched_t by the
+    // sender that the function of let_value returns.
+    auto pred = source(completion_channel::error)
+              | ex::let_value([](int) noexcept { return ex::just_error(7); });
+    STATIC_REQUIRE(!has_completion_scheduler<ex::set_error_t, decltype(pred), ex::env<>>);
+
+    auto local = ex::let_error(pred,
+                               [](int) noexcept { return ex::read_env(ex::get_start_scheduler); });
+    STATIC_REQUIRE(!ex::sender_in<decltype(local), ex::env<>>);
+
+    // The secondary sender still starts, without that knowledge.
+    wait_for_value(ex::let_error(pred, [](int i) noexcept { return ex::just(i); }), 13);
+  }
+
+  TEST_CASE("let_error resolves the scheduler on which one error is sent as a completion "
+            "scheduler is resolved",
+            "[adaptors][let_error]")
+  {
+    using namespace per_signature;
+
+    // The exception is thrown where the operation starts, and the int is sent on
+    // err_sched_t.
+    auto pred = inline_value_sender{}
+              | ex::then([](int) -> int { throw std::runtime_error("boom"); });
+
+    // The operation starts on a scheduler whose operations complete on another scheduler,
+    // which is where get_completion_scheduler says the sender completes.
+    using landing_sched_t = basic_inline_scheduler<>;
+    using takeoff_sched_t = relaying_inline_scheduler<landing_sched_t>;
+    using env_t           = ex::prop<ex::get_start_scheduler_t, takeoff_sched_t>;
+    STATIC_REQUIRE(!has_completion_scheduler<ex::set_error_t, decltype(pred), env_t>);
+    STATIC_REQUIRE(
+      std::same_as<ex::__completion_scheduler_of_t<ex::set_value_t, decltype(ex::just()), env_t>,
+                   landing_sched_t>);
+
+    struct handler_t
+    {
+      auto operator()(std::exception_ptr) const
+      {
+        return ex::read_env(ex::get_start_scheduler) | ex::then([](landing_sched_t) { return 1; });
+      }
+
+      auto operator()(int) const
+      {
+        return ex::read_env(ex::get_start_scheduler) | ex::then([](err_sched_t) { return 2; });
+      }
+    };
+
+    auto snd = ex::let_error(pred, handler_t{});
+    STATIC_REQUIRE(ex::sender_in<decltype(snd), env_t>);
+  }
+
+  TEST_CASE("let_error lets the domain in which one error is sent customize the secondary "
+            "sender",
+            "[adaptors][let_error]")
+  {
+    using namespace per_signature;
+
+    using val_sched_t = basic_inline_scheduler<bulk_domain<'v'>>;
+    using err_sched_t = basic_inline_scheduler<bulk_domain<'e'>>;
+
+    auto make = [](completion_channel channel)
+    {
+      return make_per_channel_scheduler_sender(val_sched_t{},
+                                               err_sched_t{},
+                                               stop_sched_t{},
+                                               channel)
+           | ex::then([](int) -> char { throw std::runtime_error("boom"); })
+           | ex::let_error([](auto) noexcept
+                           { return ex::just() | ex::bulk(ex::par, 1, [](int) noexcept {}); });
+    };
+
+    // Both domains customize bulk, so the secondary sender type-checks only if it is known
+    // in which of the two it starts.
+    wait_for_value(make(completion_channel::value), 'v');
+    wait_for_value(make(completion_channel::error), 'e');
   }
 }  // namespace

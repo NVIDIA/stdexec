@@ -25,6 +25,7 @@
 #include <test_common/forwarding_queries.hpp>
 #include <test_common/receivers.hpp>
 #include <test_common/schedulers.hpp>
+#include <test_common/senders.hpp>
 #include <test_common/type_helpers.hpp>
 
 #if STDEXEC_USE_MODULES()
@@ -893,5 +894,154 @@ namespace
     // ...and not the others.
     auto local = ex::let_value(ex::just(), [] { return ex::read_env(local_query); });
     STATIC_REQUIRE(!ex::sender_in<decltype(local), fwd_and_local_env_t>);
+  }
+
+  TEST_CASE("let_value resolves the scheduler on which the predecessor completes as a "
+            "completion scheduler is resolved",
+            "[adaptors][let_value]")
+  {
+    // The operation starts on a scheduler whose operations complete on another scheduler,
+    // which is where get_completion_scheduler says that a sender that completes where it
+    // starts completes.
+    using landing_sched_t = basic_inline_scheduler<>;
+    using takeoff_sched_t = relaying_inline_scheduler<landing_sched_t>;
+    using env_t           = ex::prop<ex::get_start_scheduler_t, takeoff_sched_t>;
+
+    auto pred = ex::just(1) | ex::then([](int i) noexcept { return i; });
+    STATIC_REQUIRE(
+      std::same_as<ex::__completion_scheduler_of_t<ex::set_value_t, decltype(pred), env_t>,
+                   landing_sched_t>);
+
+    // The secondary sender starts where the predecessor completed.
+    auto snd = ex::let_value(pred,
+                             [](int) noexcept
+                             {
+                               return ex::read_env(ex::get_start_scheduler)
+                                    | ex::then([](landing_sched_t) noexcept {});
+                             });
+    STATIC_REQUIRE(ex::sender_in<decltype(snd), env_t>);
+  }
+
+  // A sender with the given value completions, which all happen on one scheduler. (It is
+  // only connected.)
+  template <class Sched, class... Values>
+  struct many_values_sender
+  {
+    using sender_concept        = ex::sender_tag;
+    using completion_signatures = ex::completion_signatures<ex::set_value_t(Values)...>;
+
+    struct attrs
+    {
+      [[nodiscard]]
+      auto query(ex::get_completion_scheduler_t<ex::set_value_t>) const noexcept -> Sched
+      {
+        return sched_;
+      }
+
+      Sched sched_;
+    };
+
+    template <class Receiver>
+    struct operation
+    {
+      void start() & noexcept
+      {
+        std::terminate();
+      }
+
+      Receiver rcvr_;
+    };
+
+    template <class Receiver>
+    auto connect(Receiver rcvr) const -> operation<Receiver>
+    {
+      return {static_cast<Receiver&&>(rcvr)};
+    }
+
+    [[nodiscard]]
+    auto get_env() const noexcept -> attrs
+    {
+      return {sched_};
+    }
+
+    Sched sched_;
+  };
+
+  TEST_CASE("let_value keeps one copy of the scheduler on which the predecessor completes, "
+            "however many value completions the predecessor has",
+            "[adaptors][let_value]")
+  {
+    using sched_t = runtime_id_scheduler;  // (a scheduler with state)
+
+    auto fn = [](auto) noexcept
+    {
+      return ex::just();
+    };
+    auto id = [](auto value) noexcept
+    {
+      return value;
+    };
+
+    // Value completions with results of one size, so that the operations differ only in
+    // what they keep for each completion.
+    using one_t  = many_values_sender<sched_t, int>;
+    using many_t = many_values_sender<sched_t, int, unsigned, float, char32_t, wchar_t>;
+
+    // After a sender that is not a facade sender...
+    using one_op_t =
+      ex::connect_result_t<decltype(ex::let_value(one_t{{1}}, fn)), empty_recv::recv0>;
+    using many_op_t =
+      ex::connect_result_t<decltype(ex::let_value(many_t{{1}}, fn)), empty_recv::recv0>;
+    STATIC_REQUIRE(sizeof(many_op_t) == sizeof(one_op_t));
+
+    // ...and after one that is.
+    using one_facade_op_t =
+      ex::connect_result_t<decltype(ex::let_value(one_t{{1}} | ex::then(id), fn)),
+                           empty_recv::recv0>;
+    using many_facade_op_t =
+      ex::connect_result_t<decltype(ex::let_value(many_t{{1}} | ex::then(id), fn)),
+                           empty_recv::recv0>;
+    STATIC_REQUIRE(sizeof(many_facade_op_t) == sizeof(one_facade_op_t));
+  }
+
+  TEST_CASE("let_value tells each secondary sender on which scheduler its value was sent",
+            "[adaptors][let_value]")
+  {
+    struct val_domain
+    {};
+    struct err_domain
+    {};
+
+    using val_sched_t = basic_inline_scheduler<val_domain>;
+    using err_sched_t = basic_inline_scheduler<err_domain>;
+
+    // set_value_t(int) is sent on val_sched_t, and set_value_t(double) on err_sched_t,
+    // where the function of upon_error is called.
+    auto make = [](completion_channel channel)
+    {
+      return make_per_channel_scheduler_sender(val_sched_t{}, err_sched_t{}, err_sched_t{}, channel)
+           | ex::upon_error([](int) noexcept { return 1.5; });
+    };
+    STATIC_REQUIRE(!has_completion_scheduler<ex::set_value_t,
+                                             decltype(make(completion_channel::value)),
+                                             ex::env<>>);
+
+    // (It does not compile unless an int comes with val_sched_t as the start scheduler,
+    // and a double with err_sched_t.)
+    struct fn_t
+    {
+      auto operator()(int) const
+      {
+        return ex::read_env(ex::get_start_scheduler) | ex::then([](val_sched_t) { return 1; });
+      }
+
+      auto operator()(double) const
+      {
+        return ex::read_env(ex::get_start_scheduler) | ex::then([](err_sched_t) { return 2; });
+      }
+    };
+
+    wait_for_value(ex::let_value(make(completion_channel::value), fn_t{}), 1);
+    wait_for_value(ex::let_value(make(completion_channel::error), fn_t{}), 2);
   }
 }  // namespace

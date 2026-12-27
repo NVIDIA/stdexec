@@ -32,7 +32,10 @@ import stdexec;
 #  include "__env.hpp"
 #  include "__facade_ctx.hpp"
 #  include "__facade_effects.hpp"
+#  include "__facade_fwd.hpp"
 #  include "__facade_join.hpp"
+#  include "__meta.hpp"
+#  include "__query.hpp"
 #  include "__schedulers.hpp"
 #  include "__sender_concepts.hpp"
 #  include "__type_traits.hpp"
@@ -253,23 +256,94 @@ namespace STDEXEC
       }
     };
 
+    ////////////////////////////////////////////////////////////////////////////////////////
+    // The environment of an operation that is started when another completes
+    // with one signature
+    //
+    // The predecessor's completions of one kind can happen in several places.
+    // (The errors of then(sndr, fn) are those of sndr, and the exception that
+    // fn threw where sndr completed with a value.) Then nothing says where an
+    // operation starts that is started when the predecessor completes that
+    // way, and __mk_env2_t<_Tag> names no scheduler. But an algorithm that
+    // starts a different operation for each list of results, as let_value
+    // does, knows more about each of them: it is started by the completions
+    // with one signature, which may all happen in one place.
+
+    // Attributes that answer get_completion_scheduler<_Tag> with the scheduler
+    // of the completions whose signature, once their arguments are decayed, is
+    // _Tag(_Ts...). (See __get_completion_scheduler_for_t.) They are asked with
+    // get_completion_scheduler<_Tag>, so that the scheduler is resolved as any
+    // other completion scheduler is.
+    template <class _Attrs, class _Tag, class... _Ts>
+    struct __sig_attrs
+    {
+      template <class... _Env>
+        requires __queryable_with<_Attrs,
+                                  __get_completion_scheduler_for_t<_Tag, _Ts...>,
+                                  _Env const &...>
+      STDEXEC_ATTRIBUTE(nodiscard, host, device)
+      constexpr auto query(get_completion_scheduler_t<_Tag>, _Env const &...__env) const noexcept
+      {
+        return __attrs_.query(__get_completion_scheduler_for_t<_Tag, _Ts...>(), __env...);
+      }
+
+      _Attrs __attrs_;
+    };
+
+    // Does a secondary environment say on which scheduler the predecessor
+    // completed?
+    template <class _Where, bool _AtStart>
+    consteval auto __names_start_scheduler(__mtype<__env2<_Where, _AtStart>>) noexcept -> bool
+    {
+      return __queryable_with<_Where, get_start_scheduler_t>;
+    }
+
+    // Makes the secondary environment of an operation that is started when the
+    // predecessor completes with _Tag and with results whose decayed types are
+    // _Ts. It is the one that __mk_env2_t<_Tag> makes, unless that one does not
+    // say on which scheduler the predecessor completes and the predecessor's
+    // completions with that signature all get their scheduler from one place.
+    // Then it names that scheduler. (Only a facade sender says where its
+    // completions with one signature get their scheduler from.)
+    //
+    // The algorithm keeps the secondary environments in its state, in an
+    // __env2s, and its two environment hooks build the same environment from
+    // the same parts:
+    //
+    //   __env_for(key<Ts...>, sndr, env):
+    //     __mk_env2_for_t<Tag, Ts...>()(pred, env).__join(static_cast<Env&&>(env))
+    //   __get_env(key<Ts...>, state):
+    //     state.__env2s_.template __get<Ts...>().__join(get_env(state.__rcvr_))
     template <class _Tag, class... _Ts>
     struct __mk_env2_for_t
     {
+      template <class _Pred>
+      using __attrs_t = __sig_attrs<env_of_t<_Pred const &>, _Tag, _Ts...>;
+
+      // Is the environment its own, and not the one that __mk_env2_t<_Tag>
+      // makes? (_Pred and _Env are not references.)
+      template <class _Pred, class _Env>
+      static consteval auto __refines() noexcept -> bool
+      {
+        using __env_t = __fwd_env_t<_Env const &>;
+        if constexpr (__facade::__names_start_scheduler(
+                        __mtype<__call_result_t<__mk_env2_t<_Tag>, _Pred const &, _Env const &>>()))
+          return false;
+        else
+          return __queryable_with<__attrs_t<_Pred>, get_completion_scheduler_t<_Tag>, __env_t>;
+      }
+
       template <class _Pred, class _Env>
       STDEXEC_ATTRIBUTE(nodiscard, host, device)
       constexpr auto operator()(_Pred const &__pred, _Env const &__env) const noexcept
       {
-        using __env_t = __fwd_env_t<_Env const &>;
-        if constexpr (sender_in<_Pred, __decay_t<__env_t>>
-                      && __queryable_with<env_of_t<_Pred>,
-                                          __get_completion_scheduler_for_t<_Tag, _Ts...>,
-                                          __env_t>)
+        if constexpr (__refines<_Pred, _Env>())
         {
+          using __env_t             = __fwd_env_t<_Env const &>;
           constexpr bool __at_start = __stays_put_for<_Tag, _Pred, __env_t>;
           auto           __where    = STDEXEC::__mk_sch_env(
-            get_env(__pred).query(__get_completion_scheduler_for_t<_Tag, _Ts...>(),
-                                  __fwd_env(__env)),
+            get_completion_scheduler<_Tag>(__attrs_t<_Pred>{STDEXEC::get_env(__pred)},
+                                           __fwd_env(__env)),
             __fwd_env(__env));
           return __env2<decltype(__where), __at_start>{static_cast<decltype(__where) &&>(__where)};
         }
@@ -278,6 +352,71 @@ namespace STDEXEC
           return __mk_env2_t<_Tag>()(__pred, __env);
         }
       }
+    };
+
+    // The secondary environment of the operation that is started when the
+    // predecessor completes with _Tag and with the results in _List (an
+    // __mlist of decayed types), if that operation has one of its own (see
+    // __mk_env2_for_t). Otherwise its secondary environment is the one that all
+    // such operations share, and this is empty.
+    template <class _Tag, class _Pred, class _Env, class _List>
+    struct __env2_slot
+    {
+      constexpr explicit __env2_slot(_Pred const &, _Env const &) noexcept {}
+    };
+
+    template <class _Tag, class _Pred, class _Env, class... _Ts>
+      requires(__mk_env2_for_t<_Tag, _Ts...>::template __refines<_Pred, _Env>())
+    struct __env2_slot<_Tag, _Pred, _Env, __mlist<_Ts...>>
+    {
+      using __env2_t = __call_result_t<__mk_env2_for_t<_Tag, _Ts...>, _Pred const &, _Env const &>;
+
+      constexpr explicit __env2_slot(_Pred const &__pred, _Env const &__env) noexcept
+        : __env2_(__mk_env2_for_t<_Tag, _Ts...>()(__pred, __env))
+      {}
+
+      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
+      __env2_t const __env2_;
+    };
+
+    // The secondary environments of the operations that an algorithm starts
+    // when its predecessor completes with _Tag: one operation for each list of
+    // results in _Lists (an __mlist of __mlists of decayed types). It keeps the
+    // one that __mk_env2_t<_Tag> makes, which most of them share, and one more
+    // for each list of results whose operation has one of its own. So when the
+    // predecessor's _Tag completions all get their scheduler from one place,
+    // which is the usual case, one scheduler is kept, however many kinds of
+    // results there are. (_Pred and _Env are not references.)
+    template <class _Tag, class _Pred, class _Env, class _Lists>
+    struct __env2s;
+
+    template <class _Tag, class _Pred, class _Env, class... _Lists>
+    struct STDEXEC_ATTRIBUTE(empty_bases)
+      __env2s<_Tag, _Pred, _Env, __mlist<_Lists...>> : __env2_slot<_Tag, _Pred, _Env, _Lists>...
+    {
+      using __env2_t = __call_result_t<__mk_env2_t<_Tag>, _Pred const &, _Env const &>;
+
+      constexpr explicit __env2s(_Pred const &__pred, _Env const &__env) noexcept
+        : __env2_slot<_Tag, _Pred, _Env, _Lists>(__pred, __env)...
+        , __env2_(__mk_env2_t<_Tag>()(__pred, __env))
+      {}
+
+      // The secondary environment of the operation that is started with
+      // results whose decayed types are _Ts: what __mk_env2_for_t<_Tag,
+      // _Ts...> makes
+      template <class... _Ts>
+      STDEXEC_ATTRIBUTE(nodiscard, always_inline, host, device)
+      constexpr auto __get() const noexcept -> decltype(auto)
+      {
+        if constexpr (__mk_env2_for_t<_Tag, _Ts...>::template __refines<_Pred, _Env>())
+          return (
+            static_cast<__env2_slot<_Tag, _Pred, _Env, __mlist<_Ts...>> const &>(*this).__env2_);
+        else
+          return (__env2_);
+      }
+
+      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
+      __env2_t const __env2_;
     };
   }  // namespace __facade
 }  // namespace STDEXEC
