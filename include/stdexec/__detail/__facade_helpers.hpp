@@ -387,8 +387,11 @@ namespace STDEXEC
     // predecessor's _Tag completions all get their scheduler from one place,
     // which is the usual case, one scheduler is kept, however many kinds of
     // results there are. (_Pred and _Env are not references.)
+    //
+    // (MSVC heeds empty_bases on a partial specialization only if the primary
+    // template is declared with it too.)
     template <class _Tag, class _Pred, class _Env, class _Lists>
-    struct __env2s;
+    struct STDEXEC_ATTRIBUTE(empty_bases) __env2s;
 
     template <class _Tag, class _Pred, class _Env, class... _Lists>
     struct STDEXEC_ATTRIBUTE(empty_bases)
