@@ -368,9 +368,19 @@ namespace
     Type& value_;
   };
 
+  //! The way in which a \c per_channel_scheduler_sender completes
+  enum class completion_channel
+  {
+    value,
+    error,
+    stopped
+  };
+
   //! A sender that can complete on any of the three channels, and that
   //! advertises a (possibly different) completion scheduler for each of them.
-  //! Used to test how sender adaptors report completion schedulers.
+  //! Used to test how sender adaptors report completion schedulers. It
+  //! completes with \c set_stopped unless it is told otherwise: with
+  //! \c set_value(42) or \c set_error(13).
   template <class ValueSched, class ErrorSched, class StoppedSched>
   struct per_channel_scheduler_sender
   {
@@ -408,16 +418,28 @@ namespace
     {
       void start() & noexcept
       {
-        ex::set_stopped(static_cast<Receiver&&>(rcvr_));
+        switch (channel_)
+        {
+        case completion_channel::value:
+          ex::set_value(static_cast<Receiver&&>(rcvr_), 42);
+          break;
+        case completion_channel::error:
+          ex::set_error(static_cast<Receiver&&>(rcvr_), 13);
+          break;
+        case completion_channel::stopped:
+          ex::set_stopped(static_cast<Receiver&&>(rcvr_));
+          break;
+        }
       }
 
-      Receiver rcvr_;
+      Receiver           rcvr_;
+      completion_channel channel_;
     };
 
     template <class Receiver>
     auto connect(Receiver rcvr) const -> operation<Receiver>
     {
-      return {static_cast<Receiver&&>(rcvr)};
+      return {static_cast<Receiver&&>(rcvr), channel_};
     }
 
     [[nodiscard]]
@@ -426,17 +448,20 @@ namespace
       return attrs_;
     }
 
-    attrs attrs_;
+    attrs              attrs_;
+    completion_channel channel_ = completion_channel::stopped;
   };
 
   template <class ValueSched, class ErrorSched, class StoppedSched>
-  auto make_per_channel_scheduler_sender(ValueSched   value_sched,
-                                         ErrorSched   error_sched,
-                                         StoppedSched stopped_sched)
+  auto make_per_channel_scheduler_sender(ValueSched         value_sched,
+                                         ErrorSched         error_sched,
+                                         StoppedSched       stopped_sched,
+                                         completion_channel channel = completion_channel::stopped)
     -> per_channel_scheduler_sender<ValueSched, ErrorSched, StoppedSched>
   {
     return {
-      {value_sched, error_sched, stopped_sched}
+      {value_sched, error_sched, stopped_sched},
+      channel
     };
   }
 

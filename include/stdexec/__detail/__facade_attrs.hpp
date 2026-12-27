@@ -317,6 +317,35 @@ namespace STDEXEC
         return __sched_t::template __eval<_Algo>(__sndr_, __env...);
       }
 
+      // Where the sender's completions with the signature _Tag(_Ts...), once
+      // their arguments are decayed, get their completion scheduler from: a
+      // scheduler expression, or none. (__scheduler joins over all the
+      // completions of one kind, and this over those with one signature.) A
+      // sender that a domain that re-tags customizes in the environment does
+      // not say: its completions are the customized sender's.
+      template <class _Tag, class _Args, class... _QEnv>
+      static consteval auto __scheduler_for() noexcept
+      {
+        if constexpr (!__derives<_QEnv...>())
+          return __mtype<void>();
+        else
+          return __facade::__channel_scheduler<__ctx_t<_QEnv...>>(
+            __facade::__sources_of_sig(_Tag(),
+                                       _Args(),
+                                       __facade::__events_of<__ctx_t<_QEnv...>>()));
+      }
+
+      // (See __get_completion_scheduler_for_t.)
+      template <class _Tag, class... _Ts, class... _QEnv>
+        requires(__facade::__known(__scheduler_for<_Tag, __list<_Ts...>, _QEnv...>()))
+      STDEXEC_ATTRIBUTE(nodiscard, host, device)
+      constexpr auto query(__get_completion_scheduler_for_t<_Tag, _Ts...>,
+                           _QEnv const &...__env) const noexcept
+      {
+        using __sched_t = __t<decltype(__scheduler_for<_Tag, __list<_Ts...>, _QEnv...>())>;
+        return __sched_t::template __eval<_Algo>(__sndr_, __env...);
+      }
+
       // In an environment in which a domain that re-tags customizes the sender,
       // the completion queries other than get_completion_domain<>() are
       // answered as the customized sender's are. (Its algorithm computes them

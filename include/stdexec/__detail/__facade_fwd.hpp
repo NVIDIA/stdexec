@@ -60,6 +60,17 @@ namespace STDEXEC
     template <class _Tag, class _Data, class... _Child>
     struct __sender;
 
+    // A query that the attributes of a facade sender answer with the scheduler on which the
+    // sender's completions with one signature happen: _Tag(_Ts...), once the arguments of
+    // the completions are decayed. (get_completion_scheduler<_Tag> asks about all of the
+    // sender's _Tag completions, which can happen on different schedulers.) It is asked as
+    // attrs.query(__get_completion_scheduler_for_t<_Tag, _Ts...>(), env...), and it has no
+    // answer unless those completions all get their scheduler from one place. See
+    // __mk_env2_for_t, which asks it.
+    template <class _Tag, class... _Ts>
+    struct __get_completion_scheduler_for_t
+    {};
+
     ////////////////////////////////////////////////////////////////////////////////////////
     // Access to the parts of a sender. The hooks that run at compile time and during
     // attribute queries are given the sender, as a __sender const &.
