@@ -852,6 +852,16 @@ namespace STDEXEC
 #  define STDEXEC_FWD_DECL_GLOBAL_CONSTANT STDEXEC_FWD_DECL_INLINE
 #endif
 
+// With an MSVC host, nvcc forbids const-qualified __device__ variable templates.
+// Keep the device objects constant-initialized and the host objects constexpr.
+#if STDEXEC_NVCC() && STDEXEC_MSVC() && defined(__CUDA_ARCH__)
+#  define STDEXEC_GLOBAL_CONSTANT_TEMPLATE          STDEXEC_ATTRIBUTE(device) constinit
+#  define STDEXEC_FWD_DECL_GLOBAL_CONSTANT_TEMPLATE STDEXEC_ATTRIBUTE(device)
+#else
+#  define STDEXEC_GLOBAL_CONSTANT_TEMPLATE          STDEXEC_GLOBAL_CONSTANT
+#  define STDEXEC_FWD_DECL_GLOBAL_CONSTANT_TEMPLATE STDEXEC_FWD_DECL_GLOBAL_CONSTANT const
+#endif
+
 #if STDEXEC_CUDA_COMPILATION() || __has_include(<cuda_runtime_api.h>)
 #  define STDEXEC_HAS_CTK() 1
 #else

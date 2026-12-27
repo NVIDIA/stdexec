@@ -543,7 +543,7 @@ namespace STDEXEC
 
 #  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <class _Tag>
-  STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<_Tag> get_completion_domain{};
+  STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_domain_t<_Tag> get_completion_domain{};
 #  else
   template <>
   STDEXEC_GLOBAL_CONSTANT get_completion_domain_t<> get_completion_domain<>{};

@@ -659,7 +659,7 @@ namespace STDEXEC
 
 #  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <__completion_tag _Query>
-  STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<_Query> get_completion_scheduler{};
+  STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_scheduler_t<_Query> get_completion_scheduler{};
 #  else
   template <>
   STDEXEC_GLOBAL_CONSTANT get_completion_scheduler_t<set_value_t>
