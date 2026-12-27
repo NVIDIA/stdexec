@@ -48,9 +48,9 @@ namespace
       return {};
     }
 
-    void return_void() { }
+    void return_void() {}
 
-    void unhandled_exception() { }
+    void unhandled_exception() {}
 
     template <typename... T>
     auto await_transform(T&&...) noexcept
@@ -193,7 +193,7 @@ namespace
   }
 
   struct connect_awaitable_promise : ex::with_awaitable_senders<connect_awaitable_promise>
-  { };
+  {};
 
   template <class Signatures>
   void test_awaitable_sender5(Signatures*)
@@ -246,7 +246,7 @@ namespace
   }
 
   struct awaitable_env
-  { };
+  {};
 
   template <typename Awaiter>
   struct awaitable_with_get_env
@@ -272,7 +272,7 @@ namespace
   {
     exec::static_thread_pool ctx{1};
     ex::scheduler auto       sch = ctx.get_scheduler();
-    ex::sender auto          snd = ex::when_all(ex::then(ex::schedule(sch), []() { }));
+    ex::sender auto          snd = ex::when_all(ex::then(ex::schedule(sch), []() {}));
 
     using _Awaitable = decltype(snd);
     using _Promise   = ex::__detail::__promise<ex::env<>>;
@@ -287,7 +287,7 @@ namespace
   struct typed_await_transform_promise
   {
     struct tag
-    { };
+    {};
 
     auto await_transform(tag) -> ex::__std::suspend_always
     {
@@ -328,13 +328,13 @@ namespace
   };
 
   struct no_await_transform_promise
-  { };
+  {};
 
   struct final_promise final
-  { };
+  {};
 
   struct inherited_await_transform_promise : deleted_await_transform_promise
-  { };
+  {};
 
   struct data_member_await_transform_promise
   {

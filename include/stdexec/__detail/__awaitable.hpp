@@ -54,14 +54,14 @@ namespace STDEXEC
 
   struct __await_transform_base
   {
-    void await_transform() const noexcept { }
+    void await_transform() const noexcept {}
   };
 
   template <class _Promise>
   struct __await_transform_probe
     : _Promise
     , __await_transform_base
-  { };
+  {};
 
   // Detect whether _Promise declares (or inherits) any member named await_transform.
   // C++20 cannot derive from final classes or unions, so those fall back to checking
