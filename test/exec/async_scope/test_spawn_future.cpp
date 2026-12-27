@@ -1,5 +1,6 @@
 #include "test_common/receivers.hpp"
 #include "test_common/schedulers.hpp"
+#include "test_common/senders.hpp"
 #include <exec/async_scope.hpp>
 #include <exec/just_from.hpp>
 #include <exec/static_thread_pool.hpp>
@@ -389,6 +390,76 @@ namespace
 
     // TODO: reenable this
     // REQUIRE(P2519::__scope::empty(scope));
+    expect_empty(scope);
+  }
+
+  TEST_CASE("spawn_future stopping the returned sender stops the work",
+            "[async_scope][spawn_future]")
+  {
+    bool                    executed{false};
+    bool                    stopped{false};
+    bool                    completed{false};
+    async_scope             scope;
+    ex::run_loop            loop;
+    ex::inplace_stop_source source;
+
+    ex::sender auto snd = scope.spawn_future(
+      ex::schedule(loop.get_scheduler()) | ex::then([&]() noexcept { executed = true; })
+      | ex::upon_stopped([&]() noexcept { stopped = true; }));
+    auto op = ex::connect(std::move(snd),
+                          expect_stopped_receiver_ex{
+                            ex::prop{ex::get_stop_token, source.get_token()},
+                            completed
+    });
+    ex::start(op);
+    source.request_stop();
+    loop.finish();
+    loop.run();
+    CHECK(stopped);
+    CHECK_FALSE(executed);
+    CHECK(completed);
+    expect_empty(scope);
+  }
+
+  TEST_CASE("spawn_future work can complete while the returned sender is being stopped",
+            "[async_scope][spawn_future]")
+  {
+    bool                    completed{false};
+    async_scope             scope;
+    ex::inplace_stop_source source;
+
+    // This sender completes inside the stop request, which destroys the spawned state.
+    completes_if    work{false};
+    ex::sender auto snd = scope.spawn_future(work);
+    auto            op  = ex::connect(std::move(snd),
+                          expect_stopped_receiver_ex{
+                            ex::prop{ex::get_stop_token, source.get_token()},
+                            completed
+    });
+    ex::start(op);
+    source.request_stop();
+    CHECK(completed);
+    // If the work is still running, let it finish before the scope is destroyed.
+    scope.request_stop();
+    expect_empty(scope);
+  }
+
+  TEST_CASE("spawn_future work still stops with the scope", "[async_scope][spawn_future]")
+  {
+    bool         executed{false};
+    bool         stopped{false};
+    async_scope  scope;
+    ex::run_loop loop;
+
+    ex::sender auto snd = scope.spawn_future(
+      ex::schedule(loop.get_scheduler()) | ex::then([&]() noexcept { executed = true; })
+      | ex::upon_stopped([&]() noexcept { stopped = true; }));
+    (void) snd;
+    scope.request_stop();
+    loop.finish();
+    loop.run();
+    CHECK(stopped);
+    CHECK_FALSE(executed);
     expect_empty(scope);
   }
 
