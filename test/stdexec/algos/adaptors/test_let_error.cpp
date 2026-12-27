@@ -528,12 +528,20 @@ namespace
                                                channel);
     }
 
-    // The function of a let_error whose sender says where it starts: 1 for val_sched_t, and
-    // 2 for err_sched_t. It does not compile unless an exception_ptr comes with val_sched_t
-    // as the start scheduler, and an int with err_sched_t.
+    // Sends an error of another type where its predecessor completed with a value. So the
+    // errors of the resulting sender are that one, a double, and its predecessor's own,
+    // which can be sent in different places.
+    auto value_as_error()
+    {
+      return ex::let_value([](int) noexcept { return ex::just_error(1.5); });
+    }
+
+    // The function of a let_error whose sender says where it starts. It does not compile
+    // unless a double and an exception_ptr come with val_sched_t as the start scheduler,
+    // and an int with err_sched_t.
     struct handler_t
     {
-      auto operator()(std::exception_ptr) const
+      auto operator()(double) const
       {
         return ex::read_env(ex::get_start_scheduler) | ex::then([](val_sched_t) { return 1; });
       }
@@ -541,6 +549,11 @@ namespace
       auto operator()(int) const
       {
         return ex::read_env(ex::get_start_scheduler) | ex::then([](err_sched_t) { return 2; });
+      }
+
+      auto operator()(std::exception_ptr) const
+      {
+        return ex::read_env(ex::get_start_scheduler) | ex::then([](val_sched_t) { return 3; });
       }
     };
 
@@ -610,6 +623,33 @@ namespace
 
     auto make = [](completion_channel channel)
     {
+      return source(channel) | value_as_error();
+    };
+
+    // set_error_t(double) is sent on val_sched_t and set_error_t(int) on err_sched_t, so
+    // the error channel has no completion scheduler.
+    STATIC_REQUIRE(!has_completion_scheduler<ex::set_error_t,
+                                             decltype(make(completion_channel::value)),
+                                             ex::env<>>);
+
+    auto snd = ex::let_error(make(completion_channel::value), handler_t{});
+    STATIC_REQUIRE(ex::sender_in<decltype(snd), ex::env<>>);
+
+    // The double is sent where the predecessor completed with a value.
+    wait_for_value(ex::let_error(make(completion_channel::value), handler_t{}), 1);
+    // The predecessor's own error is sent on its error scheduler.
+    wait_for_value(ex::let_error(make(completion_channel::error), handler_t{}), 2);
+  }
+
+#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+  TEST_CASE("let_error tells the secondary sender of an exception on which scheduler it was "
+            "thrown",
+            "[adaptors][let_error]")
+  {
+    using namespace per_signature;
+
+    auto make = [](completion_channel channel)
+    {
       return source(channel) | ex::then([](int) -> int { throw std::runtime_error("boom"); });
     };
 
@@ -619,14 +659,12 @@ namespace
                                              decltype(make(completion_channel::value)),
                                              ex::env<>>);
 
-    auto snd = ex::let_error(make(completion_channel::value), handler_t{});
-    STATIC_REQUIRE(ex::sender_in<decltype(snd), ex::env<>>);
-
     // The exception is thrown where the predecessor completed with a value.
-    wait_for_value(ex::let_error(make(completion_channel::value), handler_t{}), 1);
+    wait_for_value(ex::let_error(make(completion_channel::value), handler_t{}), 3);
     // The predecessor's own error is sent on its error scheduler.
     wait_for_value(ex::let_error(make(completion_channel::error), handler_t{}), 2);
   }
+#endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
 
   TEST_CASE("let_error does not tell a secondary sender where it starts when its error is sent "
             "on several schedulers",
@@ -654,10 +692,8 @@ namespace
   {
     using namespace per_signature;
 
-    // The exception is thrown where the operation starts, and the int is sent on
-    // err_sched_t.
-    auto pred = inline_value_sender{}
-              | ex::then([](int) -> int { throw std::runtime_error("boom"); });
+    // The double is sent where the operation starts, and the int on err_sched_t.
+    auto pred = inline_value_sender{} | value_as_error();
 
     // The operation starts on a scheduler whose operations complete on another scheduler,
     // which is where get_completion_scheduler says the sender completes.
@@ -671,7 +707,7 @@ namespace
 
     struct handler_t
     {
-      auto operator()(std::exception_ptr) const
+      auto operator()(double) const
       {
         return ex::read_env(ex::get_start_scheduler) | ex::then([](landing_sched_t) { return 1; });
       }
@@ -701,7 +737,7 @@ namespace
                                                err_sched_t{},
                                                stop_sched_t{},
                                                channel)
-           | ex::then([](int) -> char { throw std::runtime_error("boom"); })
+           | value_as_error()
            | ex::let_error([](auto) noexcept
                            { return ex::just() | ex::bulk(ex::par, 1, [](int) noexcept {}); });
     };
