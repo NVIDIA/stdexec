@@ -202,6 +202,14 @@ namespace STDEXEC
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_start_scheduler_t const get_start_scheduler;
   STDEXEC_MODULE_EXPORT
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_delegation_scheduler_t const get_delegation_scheduler;
+#  if STDEXEC_NVCC() && STDEXEC_MSVC()
+  STDEXEC_MODULE_EXPORT
+  template <__completion_tag _CPO>
+  STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_scheduler_t<_CPO> get_completion_scheduler{};
+  STDEXEC_MODULE_EXPORT
+  template <class _CPO = void>
+  STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_domain_t<_CPO> get_completion_domain{};
+#  else
   STDEXEC_MODULE_EXPORT
   template <__completion_tag _CPO>
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT_TEMPLATE get_completion_scheduler_t<_CPO>
@@ -210,6 +218,7 @@ namespace STDEXEC
   template <class _CPO = void>
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT_TEMPLATE get_completion_domain_t<_CPO>
                                                    get_completion_domain;
+#  endif
   STDEXEC_MODULE_EXPORT
   extern STDEXEC_FWD_DECL_GLOBAL_CONSTANT get_domain_t const get_domain;
   STDEXEC_MODULE_EXPORT
@@ -346,9 +355,20 @@ namespace STDEXEC
   template <class _Sender, class _Receiver>
   using connect_result_t = decltype(STDEXEC::connect(__declval<_Sender>(), __declval<_Receiver>()));
 
+#  if STDEXEC_NVCC() && STDEXEC_MSVC()
+  namespace __detail
+  {
+    template <class _Sender>
+    constexpr bool __enable_sender_impl() noexcept;
+  }  // namespace __detail
+  STDEXEC_MODULE_EXPORT
+  template <class _Sender>
+  inline constexpr bool enable_sender = __detail::__enable_sender_impl<_Sender>();
+#  else
   STDEXEC_MODULE_EXPORT
   template <class _Sender>
   extern STDEXEC_FWD_DECL_INLINE bool const enable_sender;
+#  endif
 
   //////////////////////////////////////////////////////////////////////////////
   STDEXEC_MODULE_EXPORT

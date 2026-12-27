@@ -541,7 +541,9 @@ namespace STDEXEC
     }
   };
 
-#  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
+#  if STDEXEC_NVCC() && STDEXEC_MSVC()
+  // Defined in __execution_fwd.hpp for this compiler pair.
+#  elif !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <class _Tag>
   STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_domain_t<_Tag> get_completion_domain{};
 #  else

@@ -32,6 +32,9 @@ import stdexec;
 #    include <cassert>
 #    include <cstddef>
 #    include <type_traits>
+#    if STDEXEC_NVCC() && STDEXEC_MSVC()
+#      include <tuple>
+#    endif
 #  endif
 
 #  include "__prologue.hpp"
@@ -774,6 +777,15 @@ namespace STDEXEC
 
   template <std::size_t _Np, class... _Ts>
   using __m_at_c = _Ts...[_Np];
+
+#  elif STDEXEC_NVCC() && STDEXEC_MSVC()
+
+  template <std::size_t _Np, class... _Ts>
+    requires(_Np < sizeof...(_Ts))
+  using __m_at_c = std::tuple_element_t<_Np, std::tuple<_Ts...>>;
+
+  template <class _Np, class... _Ts>
+  using __m_at = __m_at_c<_Np::value, _Ts...>;
 
 #  elif !STDEXEC_NO_STDCPP_PACK_INDEXING() || STDEXEC_HAS_BUILTIN(__type_pack_element)
 

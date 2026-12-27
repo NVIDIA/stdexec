@@ -657,7 +657,9 @@ namespace STDEXEC
   STDEXEC_GLOBAL_CONSTANT get_start_scheduler_t      get_start_scheduler{};
   STDEXEC_GLOBAL_CONSTANT get_delegation_scheduler_t get_delegation_scheduler{};
 
-#  if !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
+#  if STDEXEC_NVCC() && STDEXEC_MSVC()
+  // Defined in __execution_fwd.hpp for this compiler pair.
+#  elif !STDEXEC_GCC() || defined(__OPTIMIZE_SIZE__)
   template <__completion_tag _Query>
   STDEXEC_GLOBAL_CONSTANT_TEMPLATE get_completion_scheduler_t<_Query> get_completion_scheduler{};
 #  else
