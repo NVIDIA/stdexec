@@ -459,6 +459,8 @@ namespace STDEXEC
   //!                                completes
   struct on_t
   {
+    using __sender_adaptor = void;
+
     //! @brief Form 1: run @c __sndr on @c __sched, then return to the start
     //!        scheduler.
     //!

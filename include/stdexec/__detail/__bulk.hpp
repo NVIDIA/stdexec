@@ -138,6 +138,8 @@ namespace STDEXEC
     template <class _AlgoTag>
     struct __generic_bulk_t  // NOLINT(bugprone-crtp-constructor-accessibility)
     {
+      using __sender_adaptor = void;
+
       template <sender _Sender,
                 typename _Policy,
                 __std::integral           _Shape,

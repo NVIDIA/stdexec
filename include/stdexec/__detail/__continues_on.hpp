@@ -302,6 +302,8 @@ namespace STDEXEC
   //!                              back
   struct continues_on_t
   {
+    using __sender_adaptor = void;
+
     //! @brief Construct a sender that runs @c __sndr to completion, then
     //!        transfers execution to @c __sched before forwarding the
     //!        completion downstream.

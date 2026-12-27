@@ -48,6 +48,8 @@ namespace STDEXEC
   // [exec.schedule.from]
   struct schedule_from_t
   {
+    using __sender_adaptor = void;
+
     template <sender _Sender>
     constexpr auto operator()(_Sender&& __sndr) const
     {

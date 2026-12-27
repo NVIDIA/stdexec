@@ -122,6 +122,8 @@ namespace STDEXEC
   //!                              sender-returning function
   struct then_t
   {
+    using __sender_adaptor = void;
+
     //! @brief Construct a sender that adapts @c __sndr by invoking @c __fun
     //!        with each value-completion argument pack it produces.
     //!

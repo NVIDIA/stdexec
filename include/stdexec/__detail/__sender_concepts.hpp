@@ -309,6 +309,10 @@ namespace STDEXEC
     template <class _Sender>
     concept __is_sender_adaptor_closure =
       __std::derived_from<__decay_t<_Sender>, sender_adaptor_closure<__decay_t<_Sender>>>;
+
+    // A bare adaptor can opt into the diagnostic at its definition.
+    template <class _Ty>
+    concept __is_sender_adaptor = requires { typename _Ty::__sender_adaptor; };
   }  // namespace __detail
 
   // Used to report a meaningful error message when the sender_in<Sndr, Env>
@@ -323,6 +327,9 @@ namespace STDEXEC
       if constexpr (__detail::__is_sender_adaptor_closure<__decayed_sender>)
         static_assert(enable_sender<__decayed_sender>,
                       STDEXEC_ERROR_SENDER_ADAPTOR_CLOSURE_IS_NOT_A_SENDER);
+      else if constexpr (__detail::__is_sender_adaptor<__decayed_sender>)
+        static_assert(enable_sender<__decayed_sender>,
+                      STDEXEC_ERROR_SENDER_ADAPTOR_IS_NOT_A_SENDER);
       else
         static_assert(enable_sender<__decayed_sender>, STDEXEC_ERROR_ENABLE_SENDER_IS_FALSE);
     }

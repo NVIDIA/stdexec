@@ -121,6 +121,8 @@ namespace STDEXEC
   //!                              sender-returning function
   struct upon_stopped_t
   {
+    using __sender_adaptor = void;
+
     //! @brief Construct a sender that handles a stopped completion of @c __sndr
     //!        by invoking @c __fun and delivering its return value.
     //!

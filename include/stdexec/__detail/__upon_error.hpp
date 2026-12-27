@@ -124,6 +124,8 @@ namespace STDEXEC
   //!                               sender-returning function
   struct upon_error_t
   {
+    using __sender_adaptor = void;
+
     //! @brief Construct a sender that handles each error completion of
     //!        @c __sndr by invoking @c __fun on the error datum.
     //!
