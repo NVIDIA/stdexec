@@ -59,21 +59,21 @@ namespace
   TEST_CASE("if_then_else forwards multiple values after inspecting move-only data",
             "[if_then_else]")
   {
-    auto work     = just(std::make_unique<int>(42), 3)
-                  | exec::if_then_else([](auto const & p, int n) { return *p > n; },
-                                       then([extra = std::make_unique<int>(1)](auto p, int n)
-                                            { return *p + n + *extra; }),
-                                       then([](auto p, int n) { return *p - n; }));
+    auto work = just(std::make_unique<int>(42), 3)
+              | exec::if_then_else([](auto const & p, int n) { return *p > n; },
+                                   then([extra = std::make_unique<int>(1)](auto p, int n)
+                                        { return *p + n + *extra; }),
+                                   then([](auto p, int n) { return *p - n; }));
     auto [result] = sync_wait(std::move(work)).value();
     CHECK(result == 46);
   }
 
   TEST_CASE("if_then_else supports different branch results", "[if_then_else]")
   {
-    auto work   = just()
-                | exec::if_then_else([] { return false; },
-                                     then([] { return 42; }),
-                                     then([] { return true; }));
+    auto work = just()
+              | exec::if_then_else([] { return false; },
+                                   then([] { return 42; }),
+                                   then([] { return true; }));
     auto result = sync_wait_with_variant(std::move(work)).value();
     CHECK(std::get<0>(std::get<std::tuple<bool>>(result)));
   }
@@ -87,7 +87,7 @@ namespace
       called = true;
       return true;
     };
-    auto work = source_t{just_stopped()} | exec::if_then_else(pred, then([] { }), then([] { }));
+    auto work = source_t{just_stopped()} | exec::if_then_else(pred, then([] {}), then([] {}));
     CHECK_FALSE(sync_wait(std::move(work)).has_value());
     CHECK_FALSE(called);
   }
@@ -98,9 +98,9 @@ namespace
   {
     int  calls = 0;
     auto work  = just(1)
-               | exec::if_then_else([](int) -> bool { throw 42; },
-                                    track_apply{{}, calls, 10},
-                                    track_apply{{}, calls, 20});
+              | exec::if_then_else([](int) -> bool { throw 42; },
+                                   track_apply{{}, calls, 10},
+                                   track_apply{{}, calls, 20});
     CHECK_THROWS_AS(sync_wait(std::move(work)), int);
     CHECK(calls == 0);
   }
