@@ -23,10 +23,13 @@ import stdexec;
 
 #else
 
-#  include "../functional.hpp"
 #  include "__concepts.hpp"
 #  include "__config.hpp"
 #  include "__meta.hpp"
+
+#  if !STDEXEC_USE_MODULES()
+#    include <type_traits>
+#  endif
 
 #  include "__prologue.hpp"
 
@@ -47,18 +50,55 @@ namespace STDEXEC
     __awaiter.await_resume();
   };
 
-  template <class _Awaitable, class _Promise>
-  concept __has_await_transform = requires(_Awaitable &&__awaitable, _Promise &__promise) {
+  struct __await_transform_base
+  {
+    void await_transform() const noexcept {}
+  };
+
+  template <class _Promise>
+  struct __await_transform_probe
+    : _Promise
+    , __await_transform_base
+  {};
+
+  // Detect whether _Promise declares (or inherits) any member named
+  // await_transform. C++20 cannot derive from final classes or unions, so those
+  // fall back to checking whether promise.await_transform(awaitable) is
+  // well-formed.
+  template <class _Promise>
+  concept __has_await_transform = requires { sizeof(_Promise); }
+                               && __class<_Promise> && !std::is_final_v<_Promise> && !requires {
+                                    &__await_transform_probe<_Promise>::await_transform;
+                                  };
+
+  // True if _Promise has a well-formed await_transform for _Awaitable.
+  template <class _Promise, class _Awaitable>
+  concept __well_formed_await_transform = requires(_Awaitable &&__awaitable, _Promise &__promise) {
     __promise.await_transform(static_cast<_Awaitable &&>(__awaitable));
   };
 
-  inline constexpr auto __get_awaitable = __first_callable{
-    []<class _Promise, __has_await_transform<_Promise> _Awaitable>(_Awaitable &&__awaitable,
-                                                                   _Promise    &__promise)
-      -> decltype(auto)
-    { return __promise.await_transform(static_cast<_Awaitable &&>(__awaitable)); },
-    []<class _Awaitable>(_Awaitable &&__awaitable, __ignore = {}) noexcept -> decltype(auto)
-    { return static_cast<_Awaitable &&>(__awaitable); }};
+  // True if _Promise does not have an await_transform, well-formed or
+  // otherwise.
+  template <class _Promise, class _Awaitable>
+  concept __no_await_trainsform = !__well_formed_await_transform<_Promise, _Awaitable>
+                               && !__has_await_transform<_Promise>;
+
+  struct __get_awaitable_t
+  {
+    template <class _Awaitable, __no_await_trainsform<_Awaitable>... _Promise>
+    constexpr auto operator()(_Awaitable &&__awaitable, _Promise &...) const noexcept  //
+      -> _Awaitable &&
+    {
+      return static_cast<_Awaitable &&>(__awaitable);
+    }
+
+    template <class _Awaitable, __well_formed_await_transform<_Awaitable> _Promise>
+    constexpr auto operator()(_Awaitable &&__awaitable, _Promise &__promise) const
+      STDEXEC_AUTO_RETURN(__promise.await_transform(static_cast<_Awaitable &&>(__awaitable)))
+  };
+
+  STDEXEC_MODULE_EXPORT_AUTHORING
+  STDEXEC_GLOBAL_CONSTANT __get_awaitable_t __get_awaitable{};
 
   template <class _Awaitable, class _Promise>
   using __awaitable_of_t = decltype(STDEXEC::__get_awaitable(__declval<_Awaitable>(),

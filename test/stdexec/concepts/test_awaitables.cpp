@@ -278,6 +278,108 @@ namespace
     using _Promise   = ex::__detail::__promise<ex::env<>>;
     static_assert(!ex::__awaitable<_Awaitable, _Promise>);
   }
+
+  struct deleted_await_transform_promise
+  {
+    void await_transform(...) = delete;
+  };
+
+  struct typed_await_transform_promise
+  {
+    struct tag
+    {};
+
+    auto await_transform(tag) -> ex::__std::suspend_always
+    {
+      return {};
+    }
+  };
+
+  struct overloaded_await_transform_promise
+  {
+    auto await_transform(int) -> ex::__std::suspend_always
+    {
+      return {};
+    }
+
+    auto await_transform(double) -> ex::__std::suspend_always
+    {
+      return {};
+    }
+  };
+
+  struct template_await_transform_promise
+  {
+    template <class T>
+      requires std::is_integral_v<T>
+    auto await_transform(T) -> ex::__std::suspend_always
+    {
+      return {};
+    }
+  };
+
+  struct private_await_transform_promise
+  {
+   private:
+    auto await_transform(ex::__std::suspend_always) -> ex::__std::suspend_always
+    {
+      return {};
+    }
+  };
+
+  struct no_await_transform_promise
+  {};
+
+  struct final_promise final
+  {};
+
+  struct inherited_await_transform_promise : deleted_await_transform_promise
+  {};
+
+  struct data_member_await_transform_promise
+  {
+    int await_transform = 0;
+  };
+
+  struct incomplete_promise;
+
+  TEST_CASE("__awaitable respects any await_transform declaration on promise",
+            "[sndtraits][awaitables]")
+  {
+    // A promise without await_transform allows awaiting an awaiter directly.
+    static_assert(ex::__awaitable<ex::__std::suspend_always>);
+    static_assert(ex::__awaitable<ex::__std::suspend_always, no_await_transform_promise>);
+    static_assert(ex::__awaitable<ex::__std::suspend_always, final_promise>);
+    static_assert(ex::__awaitable<ex::__std::suspend_always, incomplete_promise>);
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, void>);
+
+    // A promise with a deleted await_transform disables co_await even for awaiters.
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, deleted_await_transform_promise>);
+    static_assert(!ex::__awaitable<awaiter, deleted_await_transform_promise>);
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, inherited_await_transform_promise>);
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, data_member_await_transform_promise>);
+
+    // __get_awaitable is not invocable when await_transform exists but rejects the operand.
+    static_assert(!std::invocable<decltype(ex::__get_awaitable),
+                                  ex::__std::suspend_always,
+                                  deleted_await_transform_promise&>);
+    static_assert(noexcept(ex::__get_awaitable(std::declval<ex::__std::suspend_always>(),
+                                               std::declval<no_await_transform_promise&>())));
+
+    // A promise with typed/overloaded/constrained/private await_transform must not
+    // fall back to direct awaiting when await_transform does not accept the operand.
+    static_assert(
+      ex::__awaitable<typed_await_transform_promise::tag, typed_await_transform_promise>);
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, typed_await_transform_promise>);
+
+    static_assert(ex::__awaitable<int, overloaded_await_transform_promise>);
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, overloaded_await_transform_promise>);
+
+    static_assert(ex::__awaitable<int, template_await_transform_promise>);
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, template_await_transform_promise>);
+
+    static_assert(!ex::__awaitable<ex::__std::suspend_always, private_await_transform_promise>);
+  }
 }  // namespace
 
 #endif  // STDEXEC_NO_STDCPP_COROUTINES()
