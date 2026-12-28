@@ -23,10 +23,13 @@ import stdexec;
 
 #else
 
-#  include "../functional.hpp"
 #  include "__concepts.hpp"
 #  include "__config.hpp"
 #  include "__meta.hpp"
+
+#  if !STDEXEC_USE_MODULES()
+#    include <type_traits>
+#  endif
 
 #  include "__prologue.hpp"
 
