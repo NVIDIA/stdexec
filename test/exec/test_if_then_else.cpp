@@ -34,7 +34,7 @@ namespace
 
   TEST_CASE("if_then_else only applies the selected adaptor at run time", "[if_then_else]")
   {
-    for (int value: {0, 1})
+    for (int value: {1, 2})
     {
       int  predicates = 0, yes = 0, no = 0;
       auto work = just(value)
@@ -42,17 +42,18 @@ namespace
                     [&](int i)
                     {
                       ++predicates;
-                      return i == 1;
+                      return i % 2 == 0;
                     },
                     track_apply{{}, yes, 10},
                     track_apply{{}, no, 20});
       CHECK(predicates == 0);
       CHECK(yes + no == 0);
-      auto [result] = sync_wait(std::move(work)).value();
-      CHECK(result == (value ? 11 : 20));
+      auto [result]   = sync_wait(std::move(work)).value();
+      bool const even = value == 2;
+      CHECK(result == (even ? 12 : 21));
       CHECK(predicates == 1);
-      CHECK(yes == value);
-      CHECK(no == 1 - value);
+      CHECK(yes == (even ? 1 : 0));
+      CHECK(no == (even ? 0 : 1));
     }
   }
 
