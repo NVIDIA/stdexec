@@ -200,7 +200,7 @@ namespace STDEXEC
       {
         for (; __begin != __end; ++__begin)
         {
-          __fun_(__begin, __args...);
+          __fun_(_Shape(__begin), __args...);
         }
       }
     };
