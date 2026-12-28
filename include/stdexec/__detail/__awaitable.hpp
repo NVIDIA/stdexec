@@ -97,7 +97,8 @@ namespace STDEXEC
       STDEXEC_AUTO_RETURN(__promise.await_transform(static_cast<_Awaitable &&>(__awaitable)))
   };
 
-  inline constexpr __get_awaitable_t __get_awaitable{};
+  STDEXEC_MODULE_EXPORT_AUTHORING
+  STDEXEC_GLOBAL_CONSTANT __get_awaitable_t __get_awaitable{};
 
   template <class _Awaitable, class _Promise>
   using __awaitable_of_t = decltype(STDEXEC::__get_awaitable(__declval<_Awaitable>(),
