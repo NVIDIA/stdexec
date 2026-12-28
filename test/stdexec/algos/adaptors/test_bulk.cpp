@@ -629,6 +629,13 @@ namespace
     }
   };
 
+  TEST_CASE("bulk gives each invocation its own index", "[adaptors][bulk]")
+  {
+    auto snd = ex::just(0) | ex::bulk(ex::seq, 4, [](auto&& i, int& sum) noexcept { sum += ++i; });
+    auto [sum] = ex::sync_wait(std::move(snd)).value();
+    CHECK(sum == 10);
+  }
+
   TEST_CASE("bulk index type is deduced from shape type", "[adaptors][bulk]")
   {
     {
