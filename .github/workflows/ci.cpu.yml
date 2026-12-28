@@ -484,11 +484,55 @@ jobs:
           path: ${{ runner.temp }}\cpm
           key: ${{ steps.cpm-cache.outputs.cache-primary-key }}
 
+  build-nvcc-windows:
+    name: CPU (Windows) (nvcc 13.5, MSVC)
+    # The smoke test compiles device code and runs a host pipeline without a GPU.
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout stdexec
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up CUDA 13.5
+        shell: pwsh
+        run: |
+          $cuda = Join-Path $env:RUNNER_TEMP 'cuda-13.5'
+          $base = 'https://developer.download.nvidia.com/compute/cuda/redist'
+          $manifest = Invoke-RestMethod "$base/redistrib_13.5.0.json"
+          New-Item -ItemType Directory -Path $cuda | Out-Null
+          foreach ($name in 'cuda_nvcc', 'cuda_crt', 'cuda_cudart', 'libnvvm', 'cccl') {
+            $component = $manifest.$name.'windows-x86_64'
+            if (-not $component.relative_path) { throw "Missing Windows archive for $name" }
+            $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+            curl.exe -fsSL --retry 3 --retry-all-errors -o "$archive" "$base/$($component.relative_path)"
+            if ($LASTEXITCODE -ne 0) { throw "Download failed for $name" }
+            if ((Get-FileHash "$archive" -Algorithm SHA256).Hash -ne $component.sha256) {
+              throw "SHA-256 mismatch for $name"
+            }
+            tar.exe -xf "$archive" --strip-components 1 -C "$cuda"
+            if ($LASTEXITCODE -ne 0) { throw "Extraction failed for $name" }
+          }
+          "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
+          "$cuda\bin" >> $env:GITHUB_PATH
+
+      - name: Build and run the nvcc/MSVC smoke test
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          nvcc --version || exit /b 1
+          nvcc -std=c++20 -Xcompiler=-Zc:__cplusplus,-Zc:preprocessor,/EHsc --extended-lambda --expt-relaxed-constexpr -arch=sm_89 -Iinclude test/nvexec/windows_nvcc_smoke.cu -o windows_nvcc_smoke.exe || exit /b 1
+          windows_nvcc_smoke.exe || exit /b 1
+
   ci-cpu-windows:
     runs-on: windows-latest
     name: CI (CPU) (Windows)
     needs:
       - build-cpu-windows
+      - build-nvcc-windows
     steps:
       - run: echo "CI (CPU) (Windows) success"
 
