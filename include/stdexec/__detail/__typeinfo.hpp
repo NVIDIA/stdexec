@@ -83,7 +83,10 @@ namespace STDEXEC
     {
       // With nvcc, source_location::function_name() is just the function's unqualified
       // name, without its template arguments.
-#  if STDEXEC_EDG()
+#  if STDEXEC_NVCC() && STDEXEC_MSVC()
+      // Unlike __builtin_FUNCSIG(), this stays usable in the generated MSVC code.
+      return __FUNCSIG__;
+#  elif STDEXEC_EDG()
       return STDEXEC_PRETTY_FUNCTION();
 #  else
       return std::source_location::current().function_name();

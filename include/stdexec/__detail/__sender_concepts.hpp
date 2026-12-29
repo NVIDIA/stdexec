@@ -70,6 +70,14 @@ namespace STDEXEC
     template <class _Sender>
     concept __enable_sender = __std::derived_from<typename _Sender::sender_concept, sender_tag>
                            || __awaitable<_Sender, __detail::__promise<env<>>>;
+
+#  if STDEXEC_NVCC() && STDEXEC_MSVC()
+    template <class _Sender>
+    constexpr bool __enable_sender_impl() noexcept
+    {
+      return __enable_sender<_Sender>;
+    }
+#  endif
   }  // namespace __detail
 
   //! @brief A variable template that opts a class into the @c stdexec::sender
@@ -91,8 +99,10 @@ namespace STDEXEC
   //! By default, `enable_sender<S>` is @c true when @c S has a
   //! @c sender_concept alias deriving from @c sender_tag, *or* when @c S
   //! is awaitable in stdexec's coroutine promise type.
+#  if !(STDEXEC_NVCC() && STDEXEC_MSVC())
   template <class _Sender>
   inline constexpr bool enable_sender = __detail::__enable_sender<_Sender>;
+#  endif
 
   // [exec.snd.concepts]
 
