@@ -365,11 +365,7 @@ namespace experimental::execution
       constexpr __future_state_base(_Env __env, __impl const * __scope)
         : __env_(make_env(static_cast<_Env&&>(__env),
                           STDEXEC::prop{get_stop_token, __scope->__stop_source_.get_token()}))
-      {
-        // Not in the initializer list: if the scope has already been stopped,
-        // this calls on_stop_requested(), which needs __stop_source_.
-        this->register_stoppable(__scope->__stop_source_.get_token());
-      }
+      {}
 
       ~__future_state_base()
       {
@@ -399,6 +395,12 @@ namespace experimental::execution
         [[maybe_unused]]
         auto actual = std::exchange(__step_, __to);
         STDEXEC_ASSERT(actual == __from);
+      }
+
+      void __start_forwarding_scope_(__impl const * __scope) noexcept
+      {
+        // If the scope has already been stopped, this calls on_stop_requested().
+        this->register_stoppable(__scope->__stop_source_.get_token());
       }
 
       void __stop_forwarding_scope_() noexcept
@@ -531,6 +533,8 @@ namespace experimental::execution
                          static_cast<_Env&&>(__env),
                          __scope)
       {
+        // Not before connect(): if that throws, nothing is registered yet.
+        this->__start_forwarding_scope_(__scope);
         // If the operation completes synchronously, then the following line
         // will cause the destruction of *this, which is not a problem because
         // we used a delegating constructor, so *this is considered fully

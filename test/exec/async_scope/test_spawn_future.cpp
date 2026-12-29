@@ -463,6 +463,20 @@ namespace
     expect_empty(scope);
   }
 
+  TEST_CASE("spawn_future work sees that the scope is already stopped when it starts",
+            "[async_scope][spawn_future]")
+  {
+    bool        stop_requested{false};
+    async_scope scope;
+
+    scope.request_stop();
+    (void) scope.spawn_future(
+      ex::read_env(ex::get_stop_token)
+      | ex::then([&](auto token) noexcept { stop_requested = token.stop_requested(); }));
+    CHECK(stop_requested);
+    expect_empty(scope);
+  }
+
   template <typename S>
   concept is_spawn_future_worthy = requires(async_scope& scope, S&& snd) {
     scope.spawn_future(std::move(snd));
