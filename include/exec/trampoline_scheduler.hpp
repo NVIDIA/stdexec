@@ -160,6 +160,7 @@ namespace experimental::execution
           {
             // origin schedule frame on this thread
             __state<__opstate_base> __state{__max_recursion_depth_, __max_recursion_size_};
+            __state.__recursion_origin_ = reinterpret_cast<std::intptr_t>(&__state);
             __execute();
             __state.__drain();
           }

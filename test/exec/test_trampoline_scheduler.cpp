@@ -21,6 +21,8 @@
 
 #include <memory>
 #include <test_common/catch2.hpp>
+#include <utility>
+#include <vector>
 
 namespace ex = STDEXEC;
 
@@ -83,5 +85,61 @@ namespace
     auto                       recurse_deeply = retry(ex::on(sched, fails_alot{}));
     ex::sync_wait(std::move(recurse_deeply));
   }
+
+  // AddressSanitizer can move locals off the stack to detect their use after a
+  // return, and then the stack size that the scheduler measures means nothing.
+#if !defined(__SANITIZE_ADDRESS__) && !STDEXEC_HAS_FEATURE(address_sanitizer)
+  // Schedules itself again until count_ reaches zero, and records how deep each
+  // completion is nested in the ones before it.
+  struct reschedule_state
+  {
+    struct receiver
+    {
+      using receiver_concept = ex::receiver_tag;
+
+      void set_value() noexcept
+      {
+        state_->on_value();
+      }
+
+      reschedule_state* state_;
+    };
+
+    using sender_t = decltype(ex::schedule(std::declval<exec::trampoline_scheduler&>()));
+    using op_t     = ex::connect_result_t<sender_t, receiver>;
+
+    void schedule()
+    {
+      ops_.push_back(
+        std::unique_ptr<op_t>(new op_t(ex::connect(ex::schedule(sched_), receiver{this}))));
+      ex::start(*ops_.back());
+    }
+
+    void on_value() noexcept
+    {
+      depths_.push_back(++depth_);
+      if (--count_ != 0)
+      {
+        schedule();
+      }
+      --depth_;
+    }
+
+    exec::trampoline_scheduler         sched_;
+    int                                count_;
+    int                                depth_ = 0;
+    std::vector<int>                   depths_{};
+    std::vector<std::unique_ptr<op_t>> ops_{};
+  };
+
+  TEST_CASE("trampoline_scheduler runs nested schedules inline up to the maximum depth",
+            "[schedulers][trampoline_scheduler]")
+  {
+    auto const       sched = exec::trampoline_scheduler{3, 1'000'000};
+    reschedule_state state{sched, 4};
+    state.schedule();
+    CHECK(state.depths_ == std::vector<int>{1, 2, 3, 1});
+  }
+#endif
 
 }  // namespace
