@@ -365,11 +365,7 @@ namespace experimental::execution
       constexpr __future_state_base(_Env __env, __impl const * __scope)
         : __env_(make_env(static_cast<_Env&&>(__env),
                           STDEXEC::prop{get_stop_token, __scope->__stop_source_.get_token()}))
-      {
-        // Not in the initializer list: if the scope has already been stopped,
-        // this calls on_stop_requested(), which needs __stop_source_.
-        this->register_stoppable(__scope->__stop_source_.get_token());
-      }
+      {}
 
       ~__future_state_base()
       {
@@ -399,6 +395,12 @@ namespace experimental::execution
         [[maybe_unused]]
         auto actual = std::exchange(__step_, __to);
         STDEXEC_ASSERT(actual == __from);
+      }
+
+      void __start_forwarding_scope_(__impl const * __scope) noexcept
+      {
+        // If the scope has already been stopped, this calls on_stop_requested().
+        this->register_stoppable(__scope->__stop_source_.get_token());
       }
 
       void __stop_forwarding_scope_() noexcept
@@ -507,13 +509,22 @@ namespace experimental::execution
     struct __future_state : __future_state_base<__future_completions_t<_Sender, _Env>, _Env>
     {
       using __completions_t = __future_completions_t<_Sender, _Env>;
+      using __stop_env_t    = prop<get_stop_token_t, inplace_stop_token>;
+      using __nested_t      = __nest_sender<__result_of<STDEXEC::write_env, _Sender, __stop_env_t>>;
 
       constexpr explicit __future_state(connect_t,
                                         _Sender&&      __sndr,
                                         _Env           __env,
                                         __impl const * __scope)
         : __future_state_base<__completions_t, _Env>(static_cast<_Env&&>(__env), __scope)
-        , __op_(static_cast<_Sender&&>(__sndr), __future_receiver_t<_Sender, _Env>{this, __scope})
+        // __nest_sender gives its child the scope's stop token in place of the
+        // receiver's, so the state's token has to be written in underneath it.
+        , __op_(STDEXEC::connect(
+            __nested_t{__scope,
+                       STDEXEC::write_env(static_cast<_Sender&&>(__sndr),
+                                          __stop_env_t{get_stop_token,
+                                                       this->__stop_source_.get_token()})},
+            __future_receiver_t<_Sender, _Env>{this, __scope}))
       {}
 
       constexpr explicit __future_state(_Sender __sndr, _Env __env, __impl const * __scope)
@@ -522,16 +533,16 @@ namespace experimental::execution
                          static_cast<_Env&&>(__env),
                          __scope)
       {
+        // Not before connect(): if that throws, nothing is registered yet.
+        this->__start_forwarding_scope_(__scope);
         // If the operation completes synchronously, then the following line
         // will cause the destruction of *this, which is not a problem because
         // we used a delegating constructor, so *this is considered fully
         // constructed.
-        __op_.submit(static_cast<_Sender&&>(__sndr),
-                     __future_receiver_t<_Sender, _Env>{this, __scope});
+        STDEXEC::start(__op_);
       }
 
-      STDEXEC_ATTRIBUTE(no_unique_address)
-      __submit_result<_Sender, __future_receiver_t<_Sender, _Env>> __op_{};
+      connect_result_t<__nested_t, __future_receiver_t<_Sender, _Env>> __op_;
     };
 
     // __future_opstate is defined after __future_state because it accesses the
@@ -741,7 +752,7 @@ namespace experimental::execution
     };
 
     template <class _Sender, class _Env>
-    using __future_t = __future<__nest_sender<__decay_t<_Sender>>, __decay_t<_Env>>;
+    using __future_t = __future<__decay_t<_Sender>, __decay_t<_Env>>;
 
     ////////////////////////////////////////////////////////////////////////////
     // async_scope::spawn implementation
@@ -880,8 +891,8 @@ namespace experimental::execution
       [[nodiscard]]
       auto spawn_future(_Sender&& __sndr, _Env __env = {}) -> __future_t<_Sender, _Env>
       {
-        using __state_t = __future_state<__nest_sender<__decay_t<_Sender>>, _Env>;
-        auto __state    = std::make_unique<__state_t>(nest(static_cast<_Sender&&>(__sndr)),
+        using __state_t = __future_state<__decay_t<_Sender>, _Env>;
+        auto __state    = std::make_unique<__state_t>(static_cast<_Sender&&>(__sndr),
                                                    static_cast<_Env&&>(__env),
                                                    &__impl_);
         return __future_t<_Sender, _Env>{std::move(__state)};
