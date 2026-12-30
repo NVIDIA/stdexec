@@ -86,6 +86,9 @@ namespace
     ex::sync_wait(std::move(recurse_deeply));
   }
 
+  // AddressSanitizer can move locals off the stack to detect their use after a
+  // return, and then the stack size that the scheduler measures means nothing.
+#if !defined(__SANITIZE_ADDRESS__) && !STDEXEC_HAS_FEATURE(address_sanitizer)
   // Schedules itself again until count_ reaches zero, and records how deep each
   // completion is nested in the ones before it.
   struct reschedule_state
@@ -137,5 +140,6 @@ namespace
     state.schedule();
     CHECK(state.depths_ == std::vector<int>{1, 2, 3, 1});
   }
+#endif
 
 }  // namespace
