@@ -28,6 +28,7 @@
 #include "../stdexec/__detail/__spin_loop_pause.hpp"
 #include "../stdexec/__detail/__stop_token.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <limits>
@@ -243,7 +244,11 @@ namespace experimental::execution
           task->set_stopped_(task);
           return;
         }
-        task->when_ = _time_thrd_sched::when_type{task->time_point_, submission_counter_++};
+        // An operation started here is due now at the earliest. With an earlier time point, one
+        // that keeps rescheduling itself would stay at the front of the heap, and run() would
+        // never get back to the command queue, the other timers, or a request to stop.
+        task->time_point_ = (std::max) (task->time_point_, std::chrono::steady_clock::now());
+        task->when_       = _time_thrd_sched::when_type{task->time_point_, submission_counter_++};
         heap_.insert(task);
         return;
       }
