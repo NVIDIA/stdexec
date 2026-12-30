@@ -88,21 +88,14 @@ namespace STDEXEC
                  && noexcept(__token.wrap(static_cast<_Sender&&>(__sndr)))
                  && noexcept(__token.try_associate()))
         : __sndr_(__token.wrap(static_cast<_Sender&&>(__sndr)))
-        , __assoc_(
-            [&]
-            {
-              __sender_ref guard{std::addressof(__sndr_)};
-
-              auto assoc = __token.try_associate();
-
-              if (assoc)
-              {
-                (void) guard.release();
-              }
-
-              return assoc;
-            }())
-      {}
+        , __assoc_(__token.try_associate())
+      {
+        // If try_associate throws, unwinding already destroys __sndr_.
+        if (!static_cast<bool>(__assoc_))
+        {
+          std::destroy_at(std::addressof(__sndr_));
+        }
+      }
 
       __associate_data(__associate_data const & __other)
         noexcept(__nothrow_copy_constructible<__wrap_sender_t>

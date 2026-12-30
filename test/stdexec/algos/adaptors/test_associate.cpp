@@ -309,6 +309,36 @@ namespace
   }
 
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+  TEST_CASE("associate destroys the wrapped sender once when try_associate throws",
+            "[adaptors][associate]")
+  {
+    struct throwing_token : null_token
+    {
+      auto try_associate() const -> assoc
+      {
+        throw std::logic_error("try_associate");
+      }
+    };
+
+    struct counted_sender
+    {
+      using sender_concept        = ex::sender_tag;
+      using completion_signatures = ex::completion_signatures<ex::set_value_t()>;
+
+      int &destructions;
+
+      ~counted_sender()
+      {
+        ++destructions;
+      }
+    };
+
+    int            destructions = 0;
+    counted_sender sndr{destructions};
+    CHECK_THROWS_AS(ex::associate(sndr, throwing_token{}), std::logic_error);
+    CHECK(destructions == 1);
+  }
+
   struct throws_on_connect
   {
     using sender_concept        = ex::sender_tag;
