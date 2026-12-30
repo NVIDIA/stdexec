@@ -693,8 +693,15 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
     {
       if (STDEXEC::__any::__is_small<_Model>(__storage.__buffer.size()))
       {
-        return *std::construct_at(reinterpret_cast<_Model *>(__storage.__buffer.data()),
-                                  static_cast<_Args &&>(__args)...);
+        auto *const __buffer = __storage.__buffer.data();
+        // Construction can overwrite the empty tag before throwing.
+        auto __guard = __scope_guard{
+          [__buffer]() noexcept
+          { *__std::start_lifetime_as<__tagged_ptr>(__buffer) = __tagged_ptr(); }};
+        auto *const __model = std::construct_at(reinterpret_cast<_Model *>(__buffer),
+                                                static_cast<_Args &&>(__args)...);
+        __guard.__dismiss();
+        return *__model;
       }
       else
       {

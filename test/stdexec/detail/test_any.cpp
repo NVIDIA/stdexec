@@ -363,6 +363,27 @@ namespace
     test_deadly_diamond_of_death<TestType>();
   }
 
+#if !STDEXEC_NO_STDCPP_EXCEPTIONS()
+  TEST_CASE("an any is empty after in-situ construction throws", "[detail][any]")
+  {
+    struct failure
+    {};
+    auto fail = []() -> int
+    {
+      throw failure{};
+    };
+
+    any::__any<any::__icopyable> a = 1;
+    REQUIRE(a.__in_situ_());
+
+    REQUIRE_THROWS_AS(a.emplace<int>(STDEXEC::__in_place_from, fail), failure);
+    REQUIRE(any::__empty(a));
+
+    a.emplace<int>(42);
+    CHECK(any::__any_cast<int>(a) == 42);
+  }
+#endif
+
   TEST_CASE("can swap an in-situ any with an on-heap any", "[detail][any]")
   {
     any::__any<ibaz> a(foobar<Small>{});
