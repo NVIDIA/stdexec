@@ -159,13 +159,28 @@ namespace
     CHECK(exited);
   }
 
-  TEST_CASE("If connecting the work throws, the environment of the exit scope sender says "
-            "where it starts only if the work would have completed there",
+  TEST_CASE("If connecting the work throws, the exit scope sender starts where the scope "
+            "was entered",
             "[within]")
   {
     start_env_report report;
     auto             enter = ::STDEXEC::schedule(runtime_id_scheduler{2})
                | ::STDEXEC::then([&]() noexcept { return start_env_probe{&report}; });
+    auto op = ::STDEXEC::connect(::STDEXEC::write_env(::exec::within(throwing_connect_sender{},
+                                                                     std::move(enter)),
+                                                      start_env(1)),
+                                 expect_error_receiver{});
+    ::STDEXEC::start(op);
+    CHECK(report.started);
+    CHECK(report.start_scheduler_id == 2);
+  }
+
+  TEST_CASE("If connecting the work throws and the scope does not say where it was entered, "
+            "the exit scope sender has no start scheduler",
+            "[within]")
+  {
+    start_env_report report;
+    auto             enter = elsewhere(::STDEXEC::just(start_env_probe{&report}));
     auto op = ::STDEXEC::connect(::STDEXEC::write_env(::exec::within(throwing_connect_sender{},
                                                                      std::move(enter)),
                                                       start_env(1)),
@@ -258,6 +273,20 @@ namespace
     CHECK(report.start_scheduler_id == 1);
   }
 
+  TEST_CASE("Even if connecting the work can throw, the exit scope sender starts where the "
+            "work completed",
+            "[within]")
+  {
+    start_env_report report;
+    auto             enter = ::STDEXEC::schedule(runtime_id_scheduler{2})
+               | ::STDEXEC::then([&]() noexcept { return start_env_probe{&report}; });
+    auto work = ::STDEXEC::schedule(runtime_id_scheduler{3});
+    ::STDEXEC::sync_wait(
+      ::STDEXEC::write_env(::exec::within(std::move(work), std::move(enter)), start_env(1)));
+    CHECK(report.started);
+    CHECK(report.start_scheduler_id == 3);
+  }
+
   TEST_CASE("The environment of the exit scope sender says where the work completed", "[within]")
   {
     start_env_report report;
@@ -312,6 +341,14 @@ namespace
     within_sender_in<decltype(::STDEXEC::just()), decltype(::STDEXEC::just(::STDEXEC::just()))>);
   static_assert(
     !within_sender_in<decltype(::STDEXEC::just()), decltype(::STDEXEC::just(::STDEXEC::just(5)))>);
+
+  // Only a potentially throwing connect requires the exit scope sender to
+  // work in the body's starting environment as well.
+  using scope_requiring_exit_scheduler = decltype(::STDEXEC::just(
+    ::STDEXEC::read_env(::STDEXEC::get_start_scheduler) | ::STDEXEC::then([](auto) noexcept {})));
+  static_assert(within_sender_in<decltype(completes_on(3)), scope_requiring_exit_scheduler>);
+  static_assert(!within_sender_in<decltype(::STDEXEC::schedule(runtime_id_scheduler{3})),
+                                  scope_requiring_exit_scheduler>);
 
   struct non_local_rvalue_sender
   {

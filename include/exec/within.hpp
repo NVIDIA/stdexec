@@ -40,6 +40,11 @@ namespace experimental::execution
     struct exit_op
     {};
 
+    // The same exit scope sender starts in the body's environment if
+    // connecting the body throws, before the body has even started.
+    struct exit_on_connect_error_op : exit_op
+    {};
+
     struct algorithm;
 
     // The scope sender sees the receiver's environment, forwarded. So the exit
@@ -83,32 +88,17 @@ namespace experimental::execution
 
     // Where the body completes is asked in the body's environment. The exit
     // scope sender starts where the operation started if the scope sender and
-    // the body both complete where they start. If connecting the body can throw
-    // (as connecting it to a receiver with its environment says) and the body
-    // does not complete where it starts, the exit scope sender starts in one of
-    // two places, and its environment says neither. (The operation decides
-    // whether to catch an exception by connecting the body to its own
-    // receiver, whose environment is the same, so the two agree unless the
-    // body's connect treats the two receivers differently.)
+    // the body both complete where they start.
     template <class Sender, class Env>
     constexpr auto exit_env2(Sender const & sndr, Env const & env) noexcept
     {
-      using body_t =
-        STDEXEC::__decay_t<STDEXEC::__facade::__nth_child_of_t<STDEXEC::__decay_t<Sender>, 0>>;
       using body_env2_t   = decltype(within::body_env2(sndr, env));
       auto const body_env = within::body_env2(sndr, env).__join(env);
-      using body_env_t    = STDEXEC::__decay_t<decltype(body_env)>;
-      auto env2           = mk_exit_env2_t()(STDEXEC::__facade::__get_child<0>(sndr), body_env);
+      auto       env2     = mk_exit_env2_t()(STDEXEC::__facade::__get_child<0>(sndr), body_env);
       using parts_t       = env2_parts<decltype(env2)>;
-      constexpr bool nothrow_connect =
-        STDEXEC::__nothrow_move_constructible<body_t>
-        && STDEXEC::__nothrow_connectable<body_t, STDEXEC::__receiver_archetype<body_env_t>>;
-      if constexpr (!nothrow_connect && !parts_t::at_start)
-        return STDEXEC::__facade::__env2<STDEXEC::env<>, false>{};
-      else
-        return STDEXEC::__facade::__env2<typename parts_t::where_t,
-                                         env2_parts<body_env2_t>::at_start && parts_t::at_start>{
-          std::move(env2.__where_)};
+      return STDEXEC::__facade::__env2<typename parts_t::where_t,
+                                       env2_parts<body_env2_t>::at_start && parts_t::at_start>{
+        std::move(env2.__where_)};
     }
 
     template <class Sender, class Receiver>
@@ -122,10 +112,12 @@ namespace experimental::execution
         __receiver_t<algorithm, STDEXEC::__facade::__child<1>, state, Sender, Receiver>;
       using body_receiver_t =
         STDEXEC::__facade::__receiver_t<algorithm, body_op, state, Sender, Receiver>;
+      template <class Key>
       using exit_receiver_t =
-        STDEXEC::__facade::__receiver_t<algorithm, exit_op, state, Sender, Receiver>;
+        STDEXEC::__facade::__receiver_t<algorithm, Key, state, Sender, Receiver>;
       using env_t       = STDEXEC::env_of_t<Receiver>;
-      using exit_env_t  = STDEXEC::env_of_t<exit_receiver_t>;
+      using body_env_t  = STDEXEC::env_of_t<body_receiver_t>;
+      using exit_env_t  = STDEXEC::env_of_t<exit_receiver_t<exit_op>>;
       using body_env2_t = decltype(within::body_env2(STDEXEC::__declval<Sender const &>(),
                                                      STDEXEC::__declval<env_t const &>()));
       using exit_env2_t = decltype(within::exit_env2(STDEXEC::__declval<Sender const &>(),
@@ -140,16 +132,20 @@ namespace experimental::execution
           STDEXEC::__facade::__completions_of_t<algorithm, body_op, Sender, Receiver>,
           STDEXEC::__eptr_completion_unless_t<STDEXEC::__mbool<nothrow_connect_body>>>>;
 
+      template <class... ExitKeys>
       struct lazy_ops
       {
-        using __t = STDEXEC::__variant<STDEXEC::connect_result_t<scope_t, enter_receiver_t>,
-                                       STDEXEC::connect_result_t<body_t, body_receiver_t>,
-                                       STDEXEC::connect_result_t<exit_t, exit_receiver_t>>;
+        using __t =
+          STDEXEC::__variant<STDEXEC::connect_result_t<scope_t, enter_receiver_t>,
+                             STDEXEC::connect_result_t<body_t, body_receiver_t>,
+                             STDEXEC::connect_result_t<exit_t, exit_receiver_t<ExitKeys>>...>;
       };
-      using ops_type =
-        STDEXEC::__facade::__lazy_state_ops_t<Receiver,
-                                              lazy_ops,
-                                              STDEXEC::__variant<STDEXEC::__facade::__walk_op>>;
+      using ops_type = STDEXEC::__facade::__lazy_state_ops_t<
+        Receiver,
+        STDEXEC::__if_c<nothrow_connect_body,
+                        lazy_ops<exit_op>,
+                        lazy_ops<exit_op, exit_on_connect_error_op>>,
+        STDEXEC::__variant<STDEXEC::__facade::__walk_op>>;
 
       static constexpr bool walking = STDEXEC::__facade::__walking_receiver<Receiver>;
 
@@ -181,6 +177,12 @@ namespace experimental::execution
       ops_type                    ops{STDEXEC::__no_init};
     };
 
+    template <class State>
+    concept valid_exit_scope_sender =
+      exit_scope_sender_in<typename State::exit_t, typename State::exit_env_t>
+      && (State::nothrow_connect_body
+          || exit_scope_sender_in<typename State::exit_t, typename State::body_env_t>);
+
     struct algorithm : STDEXEC::__facade::__forwarding_defaults
     {
       // The scope sender sees the forwarded environment of the receiver.
@@ -189,15 +191,15 @@ namespace experimental::execution
 
       // The body and the exit scope sender each see where they start (see
       // body_env2 and exit_env2), joined with the receiver's environment.
-      template <class Sender, class Env>
-      static constexpr auto __env_for(body_op, Sender const & sndr, Env&& env) noexcept
+      template <STDEXEC::__one_of<body_op, exit_on_connect_error_op> Key, class Sender, class Env>
+      static constexpr auto __env_for(Key, Sender const & sndr, Env&& env) noexcept
       {
         return within::body_env2(sndr, env).__join(static_cast<Env&&>(env));
       }
 
-      template <class State>
+      template <STDEXEC::__one_of<body_op, exit_on_connect_error_op> Key, class State>
       STDEXEC_ATTRIBUTE(always_inline)
-      static constexpr auto __get_env(body_op, State const & state) noexcept
+      static constexpr auto __get_env(Key, State const & state) noexcept
       {
         return state.body_env2.__join(STDEXEC::get_env(state.__rcvr_));
       }
@@ -256,15 +258,15 @@ namespace experimental::execution
                                        Exit&& exit) noexcept
       {
         using body_started_t = STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<body_op>>;
-        using exit_started_t = STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<exit_op>>;
-        using exit_type      = State::exit_t;
-        if constexpr (!exit_scope_sender_in<exit_type, typename State::exit_env_t>)
+        using exit_started_t =
+          STDEXEC::__facade::__effects<STDEXEC::__facade::__starts<exit_on_connect_error_op>>;
+        if constexpr (!valid_exit_scope_sender<State>)
         {
           return STDEXEC::__facade::__type_error(
             STDEXEC::__mexception<
               STDEXEC::_WHAT_(EXIT_SCOPE_SENDER_IS_NOT_AN_EXIT_SCOPE_SENDER_IN_ITS_ENVIRONMENT),
               STDEXEC::_WHERE_(STDEXEC::_IN_ALGORITHM_, within_t),
-              STDEXEC::_WITH_SENDER_(exit_type)>());
+              STDEXEC::_WITH_SENDER_(typename State::exit_t)>());
         }
         else if constexpr (State::walking)
         {
@@ -290,9 +292,9 @@ namespace experimental::execution
           }
           else
           {
-            using result_type =
-              STDEXEC::__facade::__union_t<decltype(start_body()),
-                                           decltype(algorithm::start_exit(state))>;
+            using result_type = STDEXEC::__facade::__union_t<
+              decltype(start_body()),
+              decltype(algorithm::start_exit<exit_on_connect_error_op>(state))>;
             STDEXEC_TRY
             {
               return result_type(start_body());
@@ -300,7 +302,7 @@ namespace experimental::execution
             STDEXEC_CATCH_ALL
             {
               state.storage.arrive(STDEXEC::set_error, std::current_exception());
-              return result_type(algorithm::start_exit(state));
+              return result_type(algorithm::start_exit<exit_on_connect_error_op>(state));
             }
           }
         }
@@ -323,7 +325,7 @@ namespace experimental::execution
         else
         {
           state.storage.arrive(tag, static_cast<Args&&>(args)...);
-          return algorithm::start_exit(state);
+          return algorithm::start_exit<exit_op>(state);
         }
       }
 
@@ -334,13 +336,13 @@ namespace experimental::execution
       }
 
      private:
-      template <class State>
+      template <class Key, class State>
       static constexpr auto start_exit(State& state) noexcept
       {
         auto& op = state.ops.__emplace_from(STDEXEC::connect,
                                             std::move(*state.exit),
-                                            typename State::exit_receiver_t{&state});
-        return STDEXEC::__facade::__start_nested<exit_op>(op);
+                                            typename State::template exit_receiver_t<Key>{&state});
+        return STDEXEC::__facade::__start_nested<Key>(op);
       }
     };
   }  // namespace detail::within
