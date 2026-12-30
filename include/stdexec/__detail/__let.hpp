@@ -94,6 +94,11 @@ namespace STDEXEC
     struct __result_op
     {};
 
+    // let_value, let_error and let_stopped allow the result sender to borrow
+    // the arguments. An adaptor that takes ownership before connecting can opt out.
+    template <class _LetTag>
+    inline constexpr bool __stores_args = true;
+
     template <class _LetTag, class _SetTag>
     struct __algo;
 
@@ -253,8 +258,10 @@ namespace STDEXEC
       __env2s_t const __env2s_;
       // The results of the child, and the operation of the child, and then of the sender
       // that the function returned
-      typename __variants_t::__args_t __args_{__no_init};
-      __ops_t                         __ops_{__no_init};
+      STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
+      __if_c<__stores_args<_LetTag>, typename __variants_t::__args_t, __ignore>
+              __args_{__no_init};
+      __ops_t __ops_{__no_init};
     };
 
     // let_value(sndr, fn), let_error(sndr, fn), and let_stopped(sndr, fn): when the child
@@ -405,11 +412,20 @@ namespace STDEXEC
             // the sender it returns then destroys the child's operation.
             auto __start_next = [&]()
             {
-              auto&          __tupl  = __state.__args_.__emplace_from(__mktuple,
-                                                            static_cast<_Args&&>(__args)...);
-              decltype(auto) __sndr2 = STDEXEC::__apply(static_cast<__fn_t&&>(__state.__fn_),
-                                                        __tupl);
-              auto&          __op    = __state.__ops_.__emplace_from(STDEXEC::connect,
+              decltype(auto) __sndr2 = [&]() -> decltype(auto)
+              {
+                if constexpr (__stores_args<_LetTag>)
+                {
+                  auto& __tupl = __state.__args_.__emplace_from(__mktuple,
+                                                                static_cast<_Args&&>(__args)...);
+                  return STDEXEC::__apply(static_cast<__fn_t&&>(__state.__fn_), __tupl);
+                }
+                else
+                {
+                  return static_cast<__fn_t&&>(__state.__fn_)(static_cast<_Args&&>(__args)...);
+                }
+              }();
+              auto& __op = __state.__ops_.__emplace_from(STDEXEC::connect,
                                                          static_cast<__sender2_t&&>(__sndr2),
                                                          __receiver2_t{&__state});
               return __facade::__start_nested<__key_t>(__op);

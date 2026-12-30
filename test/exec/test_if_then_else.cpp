@@ -1,10 +1,26 @@
-// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+/*
+ * Copyright (c) 2026 Archit Singh
+ *
+ * Licensed under the Apache License Version 2.0 with LLVM Exceptions
+ * (the "License"); you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *   https://llvm.org/LICENSE.txt
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
 #include <test_common/catch2.hpp>
+#include <test_common/receivers.hpp>
 
 #include <stdexec/execution.hpp>
 
 #include <exec/if_then_else.hpp>
+#include <exec/sender_for.hpp>
 
 #if STDEXEC_USE_MODULES()
 import std;
@@ -19,9 +35,42 @@ namespace
 {
   using namespace STDEXEC;
 
+  struct branch_domain
+  {
+    template <exec::sender_for<exec::if_then_else_t> Sender, class Env>
+    auto transform_sender(start_t, Sender &&, Env const &) const noexcept
+    {
+      return just(42);
+    }
+  };
+
+  TEST_CASE("a domain can customize if_then_else before either branch runs", "[if_then_else]")
+  {
+    auto work   = just() | exec::if_then_else([] { return true; }, then([] {}), then([] {}));
+    auto env    = prop(get_domain, branch_domain{});
+    auto result = transform_sender(std::move(work), env);
+    STATIC_REQUIRE(std::same_as<decltype(result), decltype(just(42))>);
+  }
+
+  TEST_CASE("if_then_else does not retain a second copy of the input", "[if_then_else]")
+  {
+    struct payload
+    {
+      char data[4096];
+    };
+
+    auto work = exec::if_then_else(
+      just(payload{}),
+      [](payload const &) { return true; },
+      then([](payload &&) {}),
+      then([](payload &&) {}));
+    using op_t = connect_result_t<decltype(work), empty_recv::recv0>;
+    STATIC_REQUIRE(sizeof(op_t) < 2 * sizeof(payload));
+  }
+
   struct track_apply : sender_adaptor_closure<track_apply>
   {
-    int& calls;
+    int &calls;
     int  offset;
 
     template <sender S>
@@ -61,7 +110,7 @@ namespace
             "[if_then_else]")
   {
     auto work = just(std::make_unique<int>(42), 3)
-              | exec::if_then_else([](auto const & p, int n) { return *p > n; },
+              | exec::if_then_else([](auto const &p, int n) { return *p > n; },
                                    then([extra = std::make_unique<int>(1)](auto p, int n)
                                         { return *p + n + *extra; }),
                                    then([](auto p, int n) { return *p - n; }));
