@@ -128,16 +128,15 @@ namespace STDEXEC
       -> __stopped_as_optional_sender<_Sender>;
 
   //! @brief A pipeable sender adaptor that converts a predecessor's stopped
-  //!        completion into a value-channel @c std::nullopt, wrapping the
-  //!        value-completion datum in a @c std::optional.
+  //!        completion into a value completion with a disengaged @c std::optional
+  //!        and wraps the predecessor's successful result in an engaged optional.
   //!
   //! @c stopped_as_optional is the value-channel mirror of
   //! @ref stopped_as_error_t. Where @c stopped_as_error turns cancellation
   //! into an error, @c stopped_as_optional turns cancellation into a
   //! "no value" signal *on the value channel*. The resulting sender
-  //! value-completes with a @c std::optional<T>: engaged if the
-  //! predecessor produced a value, disengaged if the predecessor was
-  //! stopped.
+  //! value-completes with an engaged @c std::optional when the predecessor
+  //! sends values, or a disengaged optional when it stops.
   //!
   //! Since it takes only one argument, @c stopped_as_optional is a sender
   //! adaptor closure object ([exec.adapt.obj]/4), so it can be piped
@@ -154,31 +153,30 @@ namespace STDEXEC
   //! `std::optional<std::tuple<...>>` from @c sync_wait or
   //! handling the @c set_stopped channel via an adaptor.
   //!
-  //! **Single value-completion requirement.**
+  //! **Value-completion requirement.**
   //!
   //! @c stopped_as_optional requires the predecessor to have exactly one
-  //! value-completion signature with exactly one argument. (How would we
-  //! wrap multiple values in a *single* @c std::optional?) If the
-  //! predecessor has multiple value completions, or zero/multiple value
-  //! arguments, the program is ill-formed with a focused diagnostic
-  //! ("the sender must have exactly one value completion with one
-  //! argument").
+  //! value-completion signature with at least one argument. With one
+  //! argument of type @c T, the optional holds a @c std::decay_t<T>.
+  //! With two or more arguments, it holds a @c std::tuple of their
+  //! decayed types.
   //!
   //! **Completion signatures.**
   //!
   //! Given a predecessor sender @c sndr with completion signatures
   //!
   //! @code{.cpp}
-  //! set_value_t(T)        // exactly one value-completion with one argument
+  //! set_value_t(Ts...)    // exactly one value-completion with at least one argument
   //! set_error_t(Es)...    // zero or more
   //! set_stopped_t()       // consumed
   //! @endcode
   //!
-  //! the sender produced by `stopped_as_optional(sndr)` has
-  //! completion signatures
+  //! the sender produced by `stopped_as_optional(sndr)` has the following
+  //! completion signatures, where @c V is the single decayed argument
+  //! type or the tuple of decayed argument types described above.
   //!
   //! @code{.cpp}
-  //! set_value_t(std::optional<std::decay_t<T>>)
+  //! set_value_t(std::optional<V>)
   //! set_error_t(Es)...                  // forwarded unchanged
   //! set_error_t(std::exception_ptr)     // added if wrapping may throw
   //!                                     // (no set_stopped_t in the output)
@@ -189,7 +187,7 @@ namespace STDEXEC
   //!
   //! **Exception behavior.**
   //!
-  //! If constructing the @c std::optional from the predecessor's value
+  //! If constructing the @c std::optional from the predecessor's values
   //! throws (e.g., the value type's copy constructor throws), the
   //! exception is delivered through
   //! @c set_error_t(std::exception_ptr).
@@ -197,19 +195,21 @@ namespace STDEXEC
   //! **Example.**
   //!
   //! @code{.cpp}
-  //! using namespace stdexec;
+  //! #include <stdexec/execution.hpp>
   //!
-  //! auto sndr = just(42) | stopped_as_optional;
-  //! auto [opt] = sync_wait(std::move(sndr)).value();
-  //! // opt == std::optional<int>{42}
+  //! #include <cassert>
+  //! #include <tuple>
   //!
-  //! auto sndr2 = just_stopped() | stopped_as_optional();
-  //! // ...but to make stopped_as_optional well-formed here we need to give
-  //! // the predecessor a value-shape; in practice you compose it on a
-  //! // sender that may either succeed or be stopped:
-  //! auto pipeline =
-  //!   /* some sender that produces an int or is stopped */
-  //!   | stopped_as_optional();
+  //! int main()
+  //! {
+  //!   using namespace stdexec;
+  //!
+  //!   auto [single] = sync_wait(just(42) | stopped_as_optional).value();
+  //!   assert(single && *single == 42);
+  //!
+  //!   auto [multiple] = sync_wait(just(3, 4.5) | stopped_as_optional).value();
+  //!   assert(multiple && *multiple == std::make_tuple(3, 4.5));
+  //! }
   //! @endcode
   //!
   //! @see stdexec::stopped_as_error — convert stopped into an error
@@ -226,7 +226,7 @@ namespace STDEXEC
     //!
     //! @tparam _Sender A type satisfying @c stdexec::sender whose
     //!                 completion signatures include exactly one
-    //!                 @c set_value_t(T) signature.
+    //!                 @c set_value_t(Ts...) signature with at least one argument.
     //!
     //! @param __sndr   The predecessor sender. Forwarded into the result.
     template <sender _Sender>
