@@ -35,7 +35,7 @@ namespace experimental::execution
     struct SELECT_INDEX_OUT_OF_RANGE;
     struct SELECT_INDICES_MUST_BE_UNIQUE;
 
-    struct _algo : __facade::__defaults
+    struct _algo : __facade::__forwarding_defaults
     {
       template <class State, class Tag, class... Args>
       static constexpr auto
