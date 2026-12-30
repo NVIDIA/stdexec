@@ -44,7 +44,12 @@
 // with the standard algorithms must still include <execution>, as always; it
 // will find the same policy types.
 #    include <pstl/execution_defs.h>  // IWYU pragma: keep
-#    define STDEXEC_PSTL_POLICIES_FROM_EXECUTION_DEFS 1
+// Until GCC 17 that header defines the policies in __pstl::execution. Since the
+// oneDPL rebase it defines them directly in std::execution. Check its include
+// guard rather than _GLIBCXX_RELEASE, as GCC 17 snapshots have had both.
+#    if defined(_PSTL_EXECUTION_POLICY_DEFS_H)
+#      define STDEXEC_PSTL_POLICIES_FROM_EXECUTION_DEFS 1
+#    endif
 #  else
 #    include <execution>  // IWYU pragma: keep
 #  endif
