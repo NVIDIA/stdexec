@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 NVIDIA Corporation
+ * Copyright (c) 2026 Archit Singh
  *
  * Licensed under the Apache License Version 2.0 with LLVM Exceptions
  * (the "License"); you may not use this file except in compliance with
@@ -17,6 +17,7 @@
 #include "exec/fork_join.hpp"
 #include "exec/just_from.hpp"
 #include "exec/select.hpp"
+#include "exec/sender_for.hpp"
 #include "test_common/senders.hpp"
 #include "test_common/type_helpers.hpp"
 #include <memory>
@@ -26,6 +27,26 @@ using namespace STDEXEC;
 
 namespace
 {
+  struct select_domain
+  {
+    template <exec::sender_for<exec::select_t> Sender, class Env>
+    auto transform_sender(start_t, Sender &&sndr, Env const &) const noexcept
+    {
+      return just(STDEXEC::__get<1>(sndr));
+    }
+  };
+
+  TEST_CASE("one select customization can inspect different index lists", "[adaptors][select]")
+  {
+    auto first      = exec::select<0>(just(1, 2));
+    auto both       = just(1, 2) | exec::select<1, 0>();
+    auto domain_env = prop(get_domain, select_domain{});
+    auto a          = transform_sender(std::move(first), domain_env);
+    auto b          = transform_sender(std::move(both), domain_env);
+    STATIC_REQUIRE(std::same_as<decltype(a), decltype(just(std::index_sequence<0>{}))>);
+    STATIC_REQUIRE(std::same_as<decltype(b), decltype(just(std::index_sequence<1, 0>{}))>);
+  }
+
   TEST_CASE("select preserves references and projects each value completion", "[adaptors][select]")
   {
     using input    = a_sender_of<set_value_t(int &, double, char const &),
