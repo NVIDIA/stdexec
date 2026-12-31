@@ -376,7 +376,73 @@ namespace
     }
     CHECK(count == 3);
   }
-#  endif  // !STDEXEC_NO_STDCPP_EXCEPTIONS()
+
+#    if !STDEXEC_APPLE_CLANG()
+  // A scheduler that never manages to schedule anything.
+  struct failing_scheduler
+  {
+    using scheduler_concept = ex::scheduler_tag;
+
+    struct sender
+    {
+      using sender_concept = ex::sender_tag;
+      using completion_signatures =
+        ex::completion_signatures<ex::set_value_t(), ex::set_error_t(std::exception_ptr)>;
+
+      template <ex::receiver Receiver>
+      struct opstate
+      {
+        void start() & noexcept
+        {
+          ex::set_error(std::move(rcvr_),
+                        std::make_exception_ptr(std::runtime_error("cannot schedule")));
+        }
+
+        Receiver rcvr_;
+      };
+
+      template <ex::receiver Receiver>
+      auto connect(Receiver rcvr) const -> opstate<Receiver>
+      {
+        return {std::move(rcvr)};
+      }
+
+      [[nodiscard]]
+      auto get_env() const noexcept
+      {
+        return ex::prop{ex::get_completion_scheduler<ex::set_value_t>, failing_scheduler{}};
+      }
+    };
+
+    [[nodiscard]]
+    auto schedule() const noexcept -> sender
+    {
+      return {};
+    }
+
+    auto operator==(failing_scheduler const &) const noexcept -> bool = default;
+  };
+
+  TEST_CASE("task - can catch the error of reschedule_coroutine_on", "[types][task]")
+  {
+    auto work = []() -> exec::task<std::string>
+    {
+      try
+      {
+        co_await exec::reschedule_coroutine_on(failing_scheduler{});
+      }
+      catch (std::runtime_error const & e)
+      {
+        co_return e.what();
+      }
+      co_return "";
+    };
+
+    auto [what] = STDEXEC::sync_wait(work()).value();
+    CHECK(what == "cannot schedule");
+  }
+#    endif  // !STDEXEC_APPLE_CLANG()
+#  endif    // !STDEXEC_NO_STDCPP_EXCEPTIONS()
 
   // Regression tests for https://github.com/NVIDIA/stdexec/issues/2134: the
   // schedulers of exec::static_thread_pool and exec::timed_thread_context used
