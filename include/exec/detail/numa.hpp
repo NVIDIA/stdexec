@@ -274,7 +274,7 @@ namespace experimental::execution
     {
       ::bitmask mask;
       mask.maskp = const_cast<unsigned long *>(mask_.n);
-      mask.size  = sizeof(nodemask_t);
+      mask.size  = NUMA_NUM_NODES;
       return ::numa_bitmask_isbitset(&mask, static_cast<unsigned int>(nodemask));
     }
 
@@ -282,7 +282,7 @@ namespace experimental::execution
     {
       ::bitmask mask;
       mask.maskp = const_cast<unsigned long *>(mask_.n);
-      mask.size  = sizeof(nodemask_t);
+      mask.size  = NUMA_NUM_NODES;
       ::numa_bitmask_setbit(&mask, static_cast<unsigned int>(nodemask));
     }
 
@@ -290,7 +290,7 @@ namespace experimental::execution
     {
       ::bitmask mask;
       mask.maskp = const_cast<unsigned long *>(mask_.n);
-      mask.size  = sizeof(nodemask_t);
+      mask.size  = NUMA_NUM_NODES;
       return ::numa_bitmask_isbitset(&mask, static_cast<unsigned int>(nodemask));
     }
 
@@ -299,9 +299,9 @@ namespace experimental::execution
       ::bitmask lhs_mask;
       ::bitmask rhs_mask;
       lhs_mask.maskp = const_cast<unsigned long *>(lhs.mask_.n);
-      lhs_mask.size  = sizeof(nodemask_t);
+      lhs_mask.size  = NUMA_NUM_NODES;
       rhs_mask.maskp = const_cast<unsigned long *>(rhs.mask_.n);
-      rhs_mask.size  = sizeof(nodemask_t);
+      rhs_mask.size  = NUMA_NUM_NODES;
       return ::numa_bitmask_equal(&lhs_mask, &rhs_mask);
     }
 

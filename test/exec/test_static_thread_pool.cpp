@@ -265,6 +265,19 @@ TEST_CASE("bulk on static_thread_pool accepts potentially throwing copies",
 #endif
 }
 
+#if STDEXEC_ENABLE_NUMA
+TEST_CASE("nodemask holds every node that libnuma supports", "[types][static_thread_pool]")
+{
+  constexpr std::size_t last_node = NUMA_NUM_NODES - 1;
+  exec::nodemask        mask;
+  mask.set(last_node);
+  CHECK(mask[last_node]);
+  CHECK(mask.get(last_node));
+  CHECK_FALSE(mask[last_node - 1]);
+  CHECK_FALSE(mask == exec::nodemask());
+}
+#endif
+
 TEST_CASE("schedule_all on static_thread_pool handles empty ranges", "[types][static_thread_pool]")
 {
   auto pool   = exec::static_thread_pool{2};
