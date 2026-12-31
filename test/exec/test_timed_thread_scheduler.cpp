@@ -21,8 +21,10 @@
 #include "test_common/receivers.hpp"
 
 #include <exec/async_scope.hpp>
+#include <exec/repeat_until.hpp>
 #include <exec/when_any.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <concepts>
 #include <future>
@@ -391,6 +393,48 @@ namespace
       context.reset();
       CHECK(stopped);
     }
+  }
+
+  TEST_CASE("timed_thread_scheduler - rescheduling on the context thread does not starve others",
+            "[timed_thread_scheduler][schedule]")
+  {
+    // The loop gives up at some point so that a regression fails the test instead of hanging it.
+    auto const        give_up   = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    bool              timed_out = false;
+    exec::async_scope scope;
+    auto              reschedule_until = [&](exec::timed_thread_scheduler scheduler, auto done)
+    {
+      scope.spawn(exec::repeat_until(STDEXEC::schedule(scheduler)
+                                     | STDEXEC::then(
+                                       [&timed_out, give_up, done]() noexcept
+                                       {
+                                         timed_out = std::chrono::steady_clock::now() > give_up;
+                                         return timed_out || done();
+                                       })));
+    };
+
+    SECTION("a timer and work from another thread run")
+    {
+      exec::timed_thread_context   context;
+      exec::timed_thread_scheduler scheduler = context.get_scheduler();
+      std::atomic<bool>            done{false};
+      reschedule_until(scheduler, [&done]() noexcept { return done.load(); });
+      CHECK(STDEXEC::sync_wait(exec::schedule_after(scheduler, std::chrono::milliseconds(10))));
+      CHECK(STDEXEC::sync_wait(STDEXEC::schedule(scheduler)));
+      done = true;
+      CHECK(STDEXEC::sync_wait(scope.on_empty()));
+    }
+
+    SECTION("the context can be destroyed")
+    {
+      {
+        exec::timed_thread_context context;
+        reschedule_until(context.get_scheduler(), []() noexcept { return false; });
+      }
+      CHECK(STDEXEC::sync_wait(scope.on_empty()));
+    }
+
+    CHECK_FALSE(timed_out);
   }
 
   TEST_CASE("timed_thread_scheduler - many timers with async scope",

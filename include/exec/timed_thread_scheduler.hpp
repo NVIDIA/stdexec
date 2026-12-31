@@ -243,6 +243,12 @@ namespace experimental::execution
           task->set_stopped_(task);
           return;
         }
+        // An operation started here is due now at the earliest. With an earlier time point, one
+        // that keeps rescheduling itself would stay at the front of the heap, and run() would
+        // never get back to the command queue, the other timers, or a request to stop.
+        auto const now = std::chrono::steady_clock::now();
+        if (task->time_point_ < now)
+          task->time_point_ = now;
         task->when_ = _time_thrd_sched::when_type{task->time_point_, submission_counter_++};
         heap_.insert(task);
         return;
