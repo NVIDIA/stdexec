@@ -314,15 +314,22 @@ namespace STDEXEC
 
   namespace __detail
   {
-    // sender_adaptor_closure only accepts class types. In a concept, a type it
-    // rejects (e.g. int) makes the check false instead of a hard error.
+    // Check completeness before testing inheritance. sender_adaptor_closure
+    // also constrains its template argument to class types.
     template <class _Sender>
-    concept __is_sender_adaptor_closure =
-      __std::derived_from<__decay_t<_Sender>, sender_adaptor_closure<__decay_t<_Sender>>>;
+    concept __is_sender_adaptor_closure = requires {
+      sizeof(__decay_t<_Sender>);
+    } && __std::derived_from<__decay_t<_Sender>, sender_adaptor_closure<__decay_t<_Sender>>>;
 
     // A bare adaptor can opt into the diagnostic at its definition.
     template <class _Ty>
     concept __is_sender_adaptor = requires { typename _Ty::__sender_adaptor; };
+
+    // Give constrained adaptor calls a diagnostic without making them viable.
+    template <class _Ty>
+    concept __adaptor_needs_a_sender = !enable_sender<__decay_t<_Ty>>
+                                    && (__is_sender_adaptor<__decay_t<_Ty>>
+                                        || __is_sender_adaptor_closure<_Ty>);
   }  // namespace __detail
 
   // Used to report a meaningful error message when the sender_in<Sndr, Env>

@@ -147,7 +147,8 @@ namespace STDEXEC
     //!      pack of @c __sndr (with appropriate value categories). Otherwise
     //!      the program is ill-formed at the point where the resulting sender
     //!      is connected to a receiver.
-    template <sender _Sender, __movable_value _Fun>
+    template <class _Sender, __movable_value _Fun>
+      requires(!__detail::__adaptor_needs_a_sender<_Sender>) && sender<_Sender>
     STDEXEC_ATTRIBUTE(host, device)
     constexpr auto operator()(_Sender&& __sndr, _Fun __fun) const
       noexcept(__nothrow_decay_copyable<_Sender, _Fun>) -> __well_formed_sender auto;
@@ -186,7 +187,8 @@ namespace STDEXEC
   STDEXEC_HOST_DEVICE_DEDUCTION_GUIDE
     __then_sender(then_t, _Fun, _Sender) -> __then_sender<_Fun, _Sender>;
 
-  template <sender _Sender, __movable_value _Fun>
+  template <class _Sender, __movable_value _Fun>
+    requires(!__detail::__adaptor_needs_a_sender<_Sender>) && sender<_Sender>
   STDEXEC_ATTRIBUTE(host, device)
   inline constexpr auto then_t::operator()(_Sender && __sndr, _Fun __fun) const
     noexcept(__nothrow_decay_copyable<_Sender, _Fun>) -> __well_formed_sender auto

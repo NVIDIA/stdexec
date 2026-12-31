@@ -273,6 +273,10 @@ if(NOT STDEXEC_BUILD_MODULES)
     LIBRARIES stdexec)
 
   stdexec_add_build_failure_test(
+    NAME test_then_fail3 SOURCE stdexec/algos/adaptors/test_then_fail3.cpp
+    LIBRARIES stdexec)
+
+  stdexec_add_build_failure_test(
     NAME test_on_fail1 SOURCE stdexec/algos/adaptors/test_on_fail1.cpp
     LIBRARIES stdexec)
 
