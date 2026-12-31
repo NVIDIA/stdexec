@@ -973,9 +973,9 @@ have written that pattern by hand.
 
 :cpp:member:`stdexec::stopped_as_optional` is the *value-channel*
 analogue. It converts a ``set_stopped`` completion into a
-*value* completion of ``std::optional<T>{std::nullopt}``, wrapping the
-predecessor's value (when it completes successfully) in a
-``std::optional<T>``.
+*value* completion containing a disengaged ``std::optional``. When the
+predecessor completes successfully, its result goes into an engaged
+optional.
 
 .. code-block:: cpp
 
@@ -984,9 +984,11 @@ predecessor's value (when it completes successfully) in a
     // opt == std::optional<int>{42}
 
 The predecessor must have *exactly one* value-completion signature with
-exactly one argument — otherwise the resulting sender wouldn't have a
-unique ``std::optional<T>`` shape to use. The static assertion will
-say so.
+at least one argument. With one argument, the optional holds a value of
+the decayed type. With multiple arguments, it holds a tuple of their
+decayed types. For example, ``stdexec::just(3, 4.5)`` has one
+value-completion signature with two arguments, so adapting it produces
+a sender that sends ``std::optional<std::tuple<int, double>>``.
 
 **Use** ``stopped_as_optional`` **or** ``sync_wait`` **?**
 

@@ -669,10 +669,10 @@ has a stopped channel.
 ``stopped_as_optional`` — translate stopped into a value-channel ``nullopt``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Converts a ``set_stopped`` completion into a value-channel
-``std::optional<T>{std::nullopt}``, wrapping the predecessor's value
-in ``std::optional<T>``. Requires the predecessor to have exactly one
-value completion with one argument.
+Converts a ``set_stopped`` completion into a value completion with a
+disengaged ``std::optional``. Requires exactly one value-completion
+signature with at least one argument. On success, the optional holds a
+single decayed argument or a tuple of decayed arguments.
 
 .. doxygenstruct:: stdexec::stopped_as_optional_t
    :members:
