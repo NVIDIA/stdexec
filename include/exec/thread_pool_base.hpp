@@ -832,8 +832,8 @@ namespace experimental::execution
         {
           Pool* pool_;
 
-          auto
-          query(get_completion_scheduler_t<set_value_t>, __ignore = {}) noexcept -> Pool::scheduler
+          auto query(get_completion_scheduler_t<set_value_t>,
+                     __ignore = {}) const noexcept -> Pool::scheduler
           {
             return pool_->get_scheduler();
           }
