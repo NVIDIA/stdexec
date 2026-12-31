@@ -16,15 +16,20 @@
 
 #include <test_common/catch2.hpp>
 #include <test_common/receivers.hpp>
+#include <test_common/type_helpers.hpp>
 
 #include <stdexec/execution.hpp>
 
 #include <exec/if_then_else.hpp>
 #include <exec/sender_for.hpp>
+#include <exec/split.hpp>
+#include <exec/variant_sender.hpp>
 
 #if STDEXEC_USE_MODULES()
 import std;
 #else
+#  include <concepts>
+#  include <exception>
 #  include <memory>
 #  include <tuple>
 #  include <utility>
@@ -140,6 +145,51 @@ namespace
     auto work = source_t{just_stopped()} | exec::if_then_else(pred, then([] {}), then([] {}));
     CHECK_FALSE(sync_wait(std::move(work)).has_value());
     CHECK_FALSE(called);
+  }
+
+  TEST_CASE("if_then_else passes decayed copies of lvalues to the branches", "[if_then_else]")
+  {
+    auto branch = then(
+      [](auto &&val)
+      {
+        STATIC_REQUIRE(std::same_as<decltype(val), int &&>);
+        return val;
+      });
+    // split sends its results as const lvalues
+    auto work = just(42) | exec::split()
+              | exec::if_then_else([](int const &) { return true; }, branch, branch);
+    auto [result] = sync_wait(std::move(work)).value();
+    CHECK(result == 42);
+  }
+
+  TEST_CASE("if_then_else destroys the predecessor before the branch runs", "[if_then_else]")
+  {
+    auto               token = std::make_shared<int>(0);
+    std::weak_ptr<int> weak  = token;
+
+    auto work = just() | then([token = std::move(token)] { return 1; })
+              | exec::if_then_else([&](int) { return !weak.expired(); },
+                                   then([&](int) { return weak.expired(); }),
+                                   then([](int) { return false; }));
+    auto [result] = sync_wait(std::move(work)).value();
+    CHECK(result);
+  }
+
+  TEST_CASE("if_then_else has an exception completion only if something can throw",
+            "[if_then_else]")
+  {
+    auto nothrow = just(1)
+                 | exec::if_then_else([](int) noexcept { return true; },
+                                      then([](int) noexcept { return 1; }),
+                                      then([](int) noexcept { return true; }));
+    check_val_types<__mset<pack<int>, pack<bool>>>(nothrow);
+    check_err_types<__mset<>>(nothrow);
+
+    auto throws = just(1)
+                | exec::if_then_else([](int) { return true; },
+                                     then([](int) noexcept { return 1; }),
+                                     then([](int) noexcept { return true; }));
+    check_err_types<__mset<std::exception_ptr>>(throws);
   }
 
 #if !STDEXEC_NO_STDCPP_EXCEPTIONS()
