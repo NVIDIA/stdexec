@@ -319,6 +319,7 @@ namespace STDEXEC::__any  // NOLINT(bugprone-std-namespace-modification)
   STDEXEC_MODULE_EXPORT_AUTHORING
   [[maybe_unused]]
   inline constexpr auto __value = __access::__value_t{};
+  STDEXEC_MODULE_EXPORT_AUTHORING
   [[maybe_unused]]
   inline constexpr auto __empty = __access::__empty_t{};
   STDEXEC_MODULE_EXPORT_AUTHORING
