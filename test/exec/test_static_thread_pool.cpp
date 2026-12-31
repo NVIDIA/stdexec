@@ -349,6 +349,31 @@ TEST_CASE("schedule_all on static_thread_pool handles ranges smaller than availa
   CHECK(count.load(std::memory_order_relaxed) == range_size);
   CHECK(sum.load(std::memory_order_relaxed) == 3);
 }
+
+TEST_CASE("bulk on an item of schedule_all executes on multiple threads",
+          "[types][static_thread_pool]")
+{
+  constexpr int const      num_of_threads = 4;
+  exec::static_thread_pool pool{num_of_threads};
+
+  std::mutex                          mtx;
+  std::unordered_set<std::thread::id> thread_ids;
+  auto                                sender = exec::schedule_all(pool, std::views::iota(0, 1))
+              | exec::transform_each(ex::bulk(ex::par,
+                                              num_of_threads,
+                                              [&](int, int)
+                                              {
+                                                std::this_thread::sleep_for(
+                                                  std::chrono::milliseconds(100));
+                                                std::scoped_lock lock(mtx);
+                                                thread_ids.insert(std::this_thread::get_id());
+                                              }))
+              | exec::ignore_all_values();
+
+  CHECK(ex::sync_wait(std::move(sender)));
+  CHECK(thread_ids.size() == num_of_threads);
+}
+
 TEST_CASE("bulk on static_thread_pool executes on multiple threads, take 2",
           "[types][static_thread_pool]")
 {
