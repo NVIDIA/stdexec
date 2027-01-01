@@ -70,7 +70,6 @@ namespace experimental::execution
     {
       using __env_t        = env_of_t<_Receiver>;
       using __env_result_t = __env_with_inplace_stop_token_result_t<__env_t>;
-      using __stop_token_t = stop_token_of_t<__env_t>;
 
       __nested_stop() = default;
 
@@ -93,20 +92,12 @@ namespace experimental::execution
 
       bool stop_requested() const noexcept
       {
-        if constexpr (!unstoppable_token<__stop_token_t>)
-        {
-          return __stop_source_.stop_requested();
-        }
-        return false;
+        return __stop_source_.stop_requested();
       }
 
       bool request_stop() noexcept
       {
-        if constexpr (!unstoppable_token<__stop_token_t>)
-        {
-          return __stop_source_.request_stop();
-        }
-        return false;
+        return __stop_source_.request_stop();
       }
 
       inplace_stop_token get_token() const & noexcept
