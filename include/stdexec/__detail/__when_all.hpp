@@ -174,8 +174,6 @@ namespace STDEXEC
   //!
   //! @see stdexec::when_all_with_variant — for inputs with multiple
   //!                                       value-completion shapes
-  //! @see stdexec::transfer_when_all     — when_all + scheduler transfer
-  //!                                       (stdexec extension)
   //! @see stdexec::spawn_future          — start a sender eagerly and observe
   //!                                       via a sender
   struct when_all_t
