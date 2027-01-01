@@ -109,6 +109,8 @@ namespace experimental::execution
       timed_thread_schedule_operation_base* left_  = nullptr;
       timed_thread_schedule_operation_base* right_ = nullptr;
       void (*set_stopped_)(timed_thread_operation_base*) noexcept;
+      // Set on the context thread by a stop command that does not find the operation in the heap.
+      bool stop_requested_ = false;
     };
 
     struct timed_thread_stop_operation : timed_thread_operation_base
@@ -166,7 +168,12 @@ namespace experimental::execution
       {
         if (op->command_ == command_type::command_type::schedule)
         {
-          auto* task  = static_cast<task_type*>(op);
+          auto* task = static_cast<task_type*>(op);
+          if (task->stop_requested_)
+          {
+            task->set_stopped_(task);
+            continue;
+          }
           task->when_ = _time_thrd_sched::when_type{task->time_point_, submission_counter_++};
           heap_.insert(task);
         }
@@ -177,6 +184,12 @@ namespace experimental::execution
           if (heap_.erase(stop_op->target_))
           {
             stop_op->target_->set_stopped_(stop_op->target_);
+          }
+          else
+          {
+            // The operation has completed, or its schedule command is still to come: start() can
+            // be overtaken between making the operation stoppable and queueing that command.
+            stop_op->target_->stop_requested_ = true;
           }
           stop_op->set_value_(stop_op);
         }
