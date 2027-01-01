@@ -475,6 +475,22 @@ namespace
     CHECK_FALSE(state.stopped_);
   }
 
+  TEST_CASE("merge_each - reports the first error of the nested values",
+            "[sequence_senders][merge_each]")
+  {
+    // iterate destroys the operation of an item, and the error in it, to make the next one.
+    error_state state{};
+    auto        merged = merge_each(range(0, 3)
+                             | then_each([](int i) noexcept { return ex::just_error(42 + i); }));
+    auto        op     = subscribe(std::move(merged), record_error_receiver{&state});
+
+    ex::start(op);
+
+    CHECK(state.nested_error_ == 42);
+    CHECK(state.completed_);
+    CHECK_FALSE(state.stopped_);
+  }
+
   TEST_CASE("merge_each - preserves errors from nested sequences", "[sequence_senders][merge_each]")
   {
     error_state state{};
