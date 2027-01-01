@@ -174,9 +174,12 @@ Sender-side
 Unlike the other entries in this section, ``get_completion_signatures``
 is a *function template* (not a CPO instance), so it has no underlying
 struct. The two forms — environment-free and environment-dependent —
-share documentation:
+share documentation. They are written
+``get_completion_signatures<Sndr>()`` and
+``get_completion_signatures<Sndr, Env>()``:
 
-.. doxygenfunction:: stdexec::get_completion_signatures
+.. doxygenfile:: __get_completion_signatures.hpp
+   :sections: briefdescription detaileddescription
 
 Operation-state-side
 ^^^^^^^^^^^^^^^^^^^^
@@ -569,37 +572,6 @@ requires the single-value-completion form.
    :members:
 
 .. doxygenvariable:: stdexec::into_variant
-
-``transfer_when_all`` *(deprecated)*
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. admonition:: Deprecated
-   :class: warning
-
-   This adaptor is not part of the C++26 working draft and is retained
-   only for backwards compatibility. Write
-   ``when_all(sndrs...) | continues_on(sch)`` instead — the behavior is
-   identical.
-
-.. doxygenstruct:: stdexec::transfer_when_all_t
-   :members:
-
-.. doxygenvariable:: stdexec::transfer_when_all
-
-``transfer_when_all_with_variant`` *(deprecated)*
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. admonition:: Deprecated
-   :class: warning
-
-   This adaptor is not part of the C++26 working draft and is retained
-   only for backwards compatibility. Write
-   ``when_all_with_variant(sndrs...) | continues_on(sch)`` instead.
-
-.. doxygenstruct:: stdexec::transfer_when_all_with_variant_t
-   :members:
-
-.. doxygenvariable:: stdexec::transfer_when_all_with_variant
 
 .. _ref-bulk:
 

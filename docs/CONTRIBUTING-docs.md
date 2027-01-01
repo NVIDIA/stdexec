@@ -548,7 +548,7 @@ If you introduce a new variadic macro in the codebase, mirror it in
 
 ## Marking a CPO as deprecated
 
-When a CPO is deprecated (e.g. `transfer_when_all`), document it both
+When a CPO is deprecated (e.g. a legacy adaptor), document it both
 in the doxygen comment and in the `.rst`:
 
 - **In the doxygen comment**, use `@deprecated` with a one-line

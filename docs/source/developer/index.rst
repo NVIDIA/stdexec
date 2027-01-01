@@ -659,7 +659,7 @@ the error/stopped signatures pass through unchanged. stdexec provides
 :ref:`exec::transform_completion_signatures <ref-transform_completion_signatures>`
 (from ``<exec/completion_signatures.hpp>``) for exactly this. Replace
 the hardcoded type alias with a ``static consteval``
-:cpp:member:`stdexec::get_completion_signatures` member that calls into
+:cpp:func:`stdexec::get_completion_signatures` member that calls into
 that utility (the implementation of the built-in
 :cpp:member:`stdexec::then` does this — see
 ``include/stdexec/__detail/__then.hpp``).
