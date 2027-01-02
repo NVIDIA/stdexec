@@ -156,8 +156,9 @@ import std;
 
 // Not all supported compilers have implemented the resolution of CWG 2428 yet.
 // https://cplusplus.github.io/CWG/issues/2428.html
-#if (STDEXEC_CLANG_VERSION >= 1900) || (STDEXEC_GCC_VERSION >= 1300)                               \
-  || (STDEXEC_MSVC_VERSION >= 1944)
+#if !STDEXEC_EDG()                                                                                 \
+  && ((STDEXEC_CLANG_VERSION >= 1900) || (STDEXEC_GCC_VERSION >= 1300)                             \
+      || (STDEXEC_MSVC_VERSION >= 1944))
 #  define STDEXEC_DEPRECATE_CONCEPT(_MSG) [[deprecated(_MSG)]]
 #else
 #  define STDEXEC_DEPRECATE_CONCEPT(_MSG)

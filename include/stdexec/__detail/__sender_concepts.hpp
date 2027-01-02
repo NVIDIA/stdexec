@@ -149,10 +149,12 @@ namespace STDEXEC
                 && __std::move_constructible<__decay_t<_Sender>>
                 && __std::constructible_from<__decay_t<_Sender>, _Sender>;
 
-#  if STDEXEC_GCC() && STDEXEC_GCC_VERSION < 1303
+#  if STDEXEC_NVCC() || (STDEXEC_GCC() && STDEXEC_GCC_VERSION < 1303)
+  // nvcc lowers decltype(_Completions) to __decltype((_Completions)), turning a
+  // class-type NTTP into a const lvalue reference; GCC < 13.3 adds const.
   template <auto _Completions>
   inline constexpr bool __constant_completion_signatures_v =
-    __valid_completion_signatures<std::remove_const_t<decltype(_Completions)>>;
+    __valid_completion_signatures<std::remove_cvref_t<decltype(_Completions)>>;
 #  else
   template <auto _Completions>
   inline constexpr bool __constant_completion_signatures_v =
