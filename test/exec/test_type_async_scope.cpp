@@ -24,6 +24,13 @@
 #include <test_common/schedulers.hpp>
 #include <test_common/type_helpers.hpp>
 
+#if STDEXEC_USE_MODULES()
+import std;
+#else
+#  include <string>
+#  include <utility>
+#endif
+
 namespace ex = STDEXEC;
 
 STDEXEC_PRAGMA_IGNORE_GNU("-Wdeprecated-declarations")
@@ -129,6 +136,23 @@ namespace
       ex::sync_wait(ex::when_all(scope.on_empty(), std::move(ftr)));
       // Verify the program finishes without crashing
     }
+  }
+
+  TEST_CASE("The sender returned by async_scope::nest can be connected as an lvalue",
+            "[types][type_async_scope]")
+  {
+    exec::async_scope scope;
+    ex::sender auto   nst = scope.nest(ex::just(std::string("value")));
+
+    auto [first]  = ex::sync_wait(nst).value();
+    auto [second] = ex::sync_wait(std::as_const(nst)).value();
+    auto [third]  = ex::sync_wait(std::move(nst)).value();
+    CHECK(first == "value");
+    CHECK(second == "value");
+    CHECK(third == "value");
+
+    ex::sync_wait(scope.on_empty());
+    expect_empty(scope);
   }
 
 #if !STDEXEC_NO_STDCPP_COROUTINES() && !STDEXEC_NO_STDCPP_EXCEPTIONS()
