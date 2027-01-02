@@ -226,10 +226,11 @@ namespace experimental::execution
       STDEXEC_IMMOVABLE_NO_UNIQUE_ADDRESS
       connect_result_t<_Constrained, __nest_rcvr_t> __op_;
 
-      template <__decays_to<_Constrained> _Sender, __decays_to<_Receiver> _Rcvr>
-      constexpr explicit __nest_opstate(__impl const * __scope, _Sender&& __c, _Rcvr&& __rcvr)
-        : __nest_opstate_base<_Receiver>{__scope, static_cast<_Rcvr&&>(__rcvr)}
-        , __op_(STDEXEC::connect(static_cast<_Sender&&>(__c), __nest_rcvr_t{this}))
+      constexpr explicit __nest_opstate(__impl const * __scope,
+                                        _Constrained&& __c,
+                                        _Receiver&&    __rcvr)
+        : __nest_opstate_base<_Receiver>{__scope, static_cast<_Receiver&&>(__rcvr)}
+        , __op_(STDEXEC::connect(static_cast<_Constrained&&>(__c), __nest_rcvr_t{this}))
       {}
 
       STDEXEC_IMMOVABLE(__nest_opstate);
@@ -248,15 +249,18 @@ namespace experimental::execution
     {
       using sender_concept = STDEXEC::sender_tag;
 
+      template <class _Self, class _Receiver>
+      using __nest_opstate_t = __nest_opstate<__copy_cvref_t<_Self, _Constrained>, _Receiver>;
+
       template <__decays_to<__nest_sender> _Self, receiver _Receiver>
         requires sender_to<__copy_cvref_t<_Self, _Constrained>, __nest_receiver<_Receiver>>
       [[nodiscard]]
       auto STDEXEC_EXPLICIT_THIS_BEGIN(connect)(this _Self&& __self, _Receiver __rcvr)
-        -> __nest_opstate<_Constrained, _Receiver>
+        -> __nest_opstate_t<_Self, _Receiver>
       {
-        return __nest_opstate<_Constrained, _Receiver>{__self.__scope_,
-                                                       static_cast<_Self&&>(__self).__c_,
-                                                       static_cast<_Receiver&&>(__rcvr)};
+        return __nest_opstate_t<_Self, _Receiver>{__self.__scope_,
+                                                  static_cast<_Self&&>(__self).__c_,
+                                                  static_cast<_Receiver&&>(__rcvr)};
       }
       STDEXEC_EXPLICIT_THIS_END(connect)
 
