@@ -549,6 +549,20 @@ namespace
     CHECK_FALSE(state.stopped_);
   }
 
+  TEST_CASE("merge_each - an error stops the other nested values", "[sequence_senders][merge_each]")
+  {
+    // The environment of the receiver has no stop token.
+    error_state state{};
+    auto merged = merge_each(merge(ex::just(completes_if{false}), ex::just(ex::just_error(42))));
+    auto op     = subscribe(std::move(merged), record_error_receiver{&state});
+
+    ex::start(op);
+
+    CHECK(state.nested_error_ == 42);
+    CHECK(state.completed_);
+    CHECK_FALSE(state.stopped_);
+  }
+
   TEST_CASE("merge_each - completes with stopped when stop is requested between nested sequences",
             "[sequence_senders][merge_each]")
   {
