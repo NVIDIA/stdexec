@@ -155,6 +155,13 @@ namespace
     // static_assert(!std::invocable<ex::sync_wait_t, decltype(snd)>);
   }
 
+  struct missing_signatures
+  {
+    using sender_concept = ex::sender_tag;
+  };
+
+  static_assert(!std::invocable<ex::sync_wait_with_variant_t, missing_signatures>);
+
   TEST_CASE("sync_wait_with_variant accepts multi-variant senders",
             "[consumers][sync_wait_with_variant]")
   {
