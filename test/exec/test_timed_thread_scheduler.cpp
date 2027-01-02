@@ -395,6 +395,76 @@ namespace
     }
   }
 
+  struct atomic_receiver
+  {
+    using receiver_concept = STDEXEC::receiver_tag;
+
+    enum completion
+    {
+      none,
+      value,
+      stopped
+    };
+
+    void set_value() noexcept
+    {
+      completion_->store(value);
+    }
+
+    void set_stopped() noexcept
+    {
+      completion_->store(stopped);
+    }
+
+    [[nodiscard]]
+    auto get_env() const noexcept
+    {
+      return STDEXEC::prop{STDEXEC::get_stop_token, token_};
+    }
+
+    STDEXEC::inplace_stop_token token_;
+    std::atomic<completion>    *completion_;
+  };
+
+  TEST_CASE("timed_thread_scheduler - stop requested while the operation starts",
+            "[timed_thread_scheduler][stop]")
+  {
+    exec::timed_thread_context                  context;
+    std::atomic<STDEXEC::inplace_stop_source *> to_stop{nullptr};
+    std::atomic<bool>                           done{false};
+    std::thread                                 stopper{[&]
+                        {
+                          while (!done.load())
+                          {
+                            if (auto *source = to_stop.load())
+                            {
+                              source->request_stop();
+                              to_stop.store(nullptr);
+                            }
+                          }
+                        }};
+
+    // The stop command rarely gets into the queue ahead of the schedule command; repeat so a
+    // regression is likely caught.
+    auto       last   = atomic_receiver::stopped;
+    auto const finish = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (last == atomic_receiver::stopped && std::chrono::steady_clock::now() < finish)
+    {
+      STDEXEC::inplace_stop_source             source;
+      std::atomic<atomic_receiver::completion> completion{atomic_receiver::none};
+      auto op = STDEXEC::connect(exec::schedule_after(context.get_scheduler(),
+                                                      std::chrono::seconds(10)),
+                                 atomic_receiver{source.get_token(), &completion});
+      to_stop.store(&source);
+      STDEXEC::start(op);
+      while ((last = completion.load()) == atomic_receiver::none || to_stop.load())
+        std::this_thread::yield();
+    }
+    done.store(true);
+    stopper.join();
+    CHECK(last == atomic_receiver::stopped);
+  }
+
   TEST_CASE("timed_thread_scheduler - rescheduling on the context thread does not starve others",
             "[timed_thread_scheduler][schedule]")
   {
