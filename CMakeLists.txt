@@ -581,8 +581,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
   option(STDEXEC_ENABLE_WINDOWS_THREAD_POOL
          "Enable use of the Windows Thread Pool scheduler"
          ${STDEXEC_FOUND_WINDOWS_HEADER})
-  target_compile_definitions(stdexec
-                             INTERFACE STDEXEC_ENABLE_WINDOWS_THREAD_POOL)
+  if(STDEXEC_ENABLE_WINDOWS_THREAD_POOL)
+    target_compile_definitions(stdexec INTERFACE STDEXEC_ENABLE_WINDOWS_THREAD_POOL)
+  endif()
 endif()
 
 option(STDEXEC_ENABLE_NUMA "Enable NUMA affinity for static_thread_pool" OFF)
