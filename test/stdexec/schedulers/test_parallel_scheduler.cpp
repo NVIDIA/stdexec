@@ -779,6 +779,33 @@ TEST_CASE("can change the implementation of parallel scheduler at runtime, with 
   (void) scr::set_parallel_scheduler_backend(old_factory);
 }
 
+TEST_CASE("a schedule operation of the parallel scheduler releases the backend if nothing is "
+          "scheduled",
+          "[scheduler][parallel_scheduler]")
+{
+  static auto const     backend = std::make_shared<my_inline_scheduler_backend_impl>();
+  backend_factory_guard guard{[]() -> std::shared_ptr<scr::parallel_scheduler_backend>
+                              { return backend; }};
+  auto const            uses  = backend.use_count();
+  int                   state = -1;
+
+  SECTION("the operation is not started")
+  {
+    auto op = ex::connect(ex::schedule(ex::get_parallel_scheduler()), logging_receiver{state});
+    CHECK(state == -1);
+  }
+
+  SECTION("stop is requested before the operation starts")
+  {
+    ex::inplace_stop_source stop_source;
+    stop_source.request_stop();
+    auto env = ex::prop{ex::get_stop_token, stop_source.get_token()};
+    CHECK_FALSE(ex::sync_wait(ex::write_env(ex::schedule(ex::get_parallel_scheduler()), env)));
+  }
+
+  CHECK(backend.use_count() == uses);
+}
+
 TEST_CASE("bulk on parallel_scheduler destroys stored predecessor values",
           "[scheduler][parallel_scheduler]")
 {

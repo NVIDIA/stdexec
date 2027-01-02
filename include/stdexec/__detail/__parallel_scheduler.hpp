@@ -194,8 +194,9 @@ namespace STDEXEC
     - __receiver_adapter::__vtable -- 8
     - __receiver_adapter::__rcvr_ (Rcvr) -- assuming 0
     - __system_op::__preallocated_ (__preallocated) -- 72
+    - __system_op::__holds_backend_ (bool) -- 8 (with padding)
     ---------------------
-    Total: 80; extra 8 bytes compared to backend needs.
+    Total: 88; extra 16 bytes compared to backend needs.
 
     for bulk:
     - __bulk_state_base::__fun_ (_Fn) -- 0 (assuming empty function)
@@ -232,18 +233,29 @@ namespace STDEXEC
 
       STDEXEC_IMMOVABLE(__system_op);
 
+      //! Destroys the scheduler implementation, if the operation was not started.
+      ~__system_op()
+      {
+        if (__holds_backend_)
+        {
+          std::destroy_at(&__preallocated_.__as<__backend_ptr_t>());
+        }
+      }
+
       //! Starts the work stored in `this`.
       void start() & noexcept
       {
+        auto& __sched_impl = __preallocated_.__as<__backend_ptr_t>();
+        auto  __impl       = std::move(__sched_impl);
+        std::destroy_at(&__sched_impl);
+        __holds_backend_ = false;
+
         bool const __stop_requested = __rcvr_.__register_stop_callback();
         if (__stop_requested)
         {
           __rcvr_.set_stopped();
           return;
         }
-        auto& __sched_impl = __preallocated_.__as<__backend_ptr_t>();
-        auto  __impl       = std::move(__sched_impl);
-        std::destroy_at(&__sched_impl);
         __impl->schedule(__rcvr_, __preallocated_.__as_storage());
       }
 
@@ -256,6 +268,9 @@ namespace STDEXEC
       __aligned_storage<STDEXEC_PARALLEL_SCHEDULER_SCHEDULE_OP_SIZE,
                         STDEXEC_PARALLEL_SCHEDULER_SCHEDULE_OP_ALIGN>
         __preallocated_;
+
+      //! Whether `__preallocated_` still holds the scheduler implementation.
+      bool __holds_backend_ = true;
     };
   }  // namespace __detail
 
