@@ -210,6 +210,13 @@ namespace STDEXEC::__sync_wait
     __mupon_error_q<__single_sender_value_t, __q<__too_many_successful_completions_error_t>>,
     _CvSender,
     __env>>;
+
+  // Check the error type before sender_in reduces it to a boolean so constraint
+  // diagnostics can show why the sender could not report its signatures.
+  template <class _CvSender>
+  concept __valid_sync_wait_with_variant_argument =
+    sender<_CvSender> && __ok<decltype(STDEXEC::get_completion_signatures<_CvSender, __env>())>
+    && sender_in<_CvSender, __env>;
 }  // namespace STDEXEC::__sync_wait
 
 STDEXEC_P2300_NAMESPACE_BEGIN(this_thread)
@@ -476,7 +483,7 @@ STDEXEC_P2300_NAMESPACE_BEGIN(this_thread)
     //!
     //! @throws The error datum, if @c __sndr completes with @c set_error,
     //!         using the same rules as @ref sync_wait_t.
-    template <STDEXEC::sender_in<STDEXEC::__sync_wait::__env> _CvSender>
+    template <STDEXEC::__sync_wait::__valid_sync_wait_with_variant_argument _CvSender>
       requires STDEXEC::__callable<STDEXEC::apply_sender_t,
                                    STDEXEC::__completion_domain_of_t<STDEXEC::set_value_t,
                                                                      _CvSender,
