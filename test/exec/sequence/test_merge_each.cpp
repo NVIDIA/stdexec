@@ -655,6 +655,21 @@ namespace
     CHECK_FALSE(state.completed_);
     CHECK_FALSE(state.stopped_);
   }
+
+  TEST_CASE("merge_each - does not wrap an exception_ptr from the outer sequence",
+            "[sequence_senders][merge_each]")
+  {
+    error_state state{};
+    auto        error  = std::make_exception_ptr(std::runtime_error("outer sequence failed"));
+    auto        merged = merge_each(error_sequence<std::exception_ptr>{error});
+    auto        op     = subscribe(std::move(merged), record_error_receiver{&state});
+
+    ex::start(op);
+
+    CHECK(state.outer_error_ == error);
+    CHECK_FALSE(state.completed_);
+    CHECK_FALSE(state.stopped_);
+  }
 #endif
 
   TEST_CASE("merge_each - a dependent nested sequence makes the merge_each dependent",
