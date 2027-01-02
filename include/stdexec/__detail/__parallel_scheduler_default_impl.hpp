@@ -363,11 +363,16 @@ namespace STDEXEC::__parallel_scheduler_default_impl
       // lazy-loading the instance to avoid creating it if it is not needed.
       auto __new_instance = __factory_.load(__std::memory_order_relaxed)();
 
-      // Store the newly created instance.
+      // Store the newly created instance, unless another thread has stored one
+      // in the meantime. Then all threads use that one.
       __acquire_instance_lock();
-      __instance_ = __new_instance;
+      if (!__instance_)
+      {
+        __instance_ = __new_instance;
+      }
+      __rcvr = __instance_;
       __release_instance_lock();
-      return __new_instance;
+      return __rcvr;
     }
 
     //! Set `__new_factory` as the new factory for `_Interface` and return the

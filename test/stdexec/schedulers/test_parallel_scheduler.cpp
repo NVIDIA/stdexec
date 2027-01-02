@@ -563,6 +563,35 @@ TEST_CASE("bulk_chunked skips a negative shape with an inline parallel backend",
   CHECK(calls == 0);
 }
 
+// The default constructor returns once two threads have called it.
+struct backend_created_by_two_threads : my_inline_scheduler_backend_impl
+{
+  backend_created_by_two_threads()
+  {
+    static std::atomic<int> threads{0};
+    ++threads;
+    while (threads.load() < 2)
+      std::this_thread::yield();
+  }
+};
+
+TEST_CASE("threads that ask for the first parallel scheduler backend at the same time get the "
+          "same one",
+          "[scheduler][parallel_scheduler]")
+{
+  ex::__parallel_scheduler_default_impl::__instance_data<scr::parallel_scheduler_backend,
+                                                         backend_created_by_two_threads>
+    data;
+
+  std::shared_ptr<scr::parallel_scheduler_backend> other_backend;
+  std::thread other_thread{[&] { other_backend = data.__get_current_instance(); }};
+  auto        backend = data.__get_current_instance();
+  other_thread.join();
+
+  CHECK(backend == other_backend);
+  CHECK(backend == data.__get_current_instance());
+}
+
 struct destructor_tracked_value
 {
   explicit destructor_tracked_value(std::shared_ptr<std::atomic<int>> live) noexcept
